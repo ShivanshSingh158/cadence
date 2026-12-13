@@ -39,6 +39,7 @@ import com.oshostream.app.ui.components.CadenceMediaAspectFrame
 import com.oshostream.app.ui.components.CadenceOverflowButton
 import com.oshostream.app.ui.components.OshoActionPill
 import com.oshostream.app.ui.design.CadenceTheme
+import com.oshostream.app.ui.util.DisplayMetaFormatter
 import com.oshostream.app.ui.util.cleanEditorialTitle
 
 @Composable
@@ -130,10 +131,9 @@ internal fun HomeJournalEditorialFeature(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = cleanEditorialTitle(title),
-            style = CadenceTheme.typography.pageTitle.copy(fontSize = 18.sp, lineHeight = 22.sp),
+            text = DisplayMetaFormatter.sanitizeTitle(title),
+            style = CadenceTheme.typography.heroTitle,
             color = colors.textPrimary,
-            fontWeight = FontWeight.Bold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )

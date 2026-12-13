@@ -35,10 +35,11 @@ import java.util.concurrent.ConcurrentHashMap
         GenreDiscoveryCursorEntity::class,
         SyncOutboxEntity::class,
         ListeningTransitionEntity::class,
+        BookCoverOverrideEntity::class,
         EpisodeCacheFts::class,
         TranscriptCacheFts::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class OshoDatabase : RoomDatabase() {
@@ -515,6 +516,20 @@ abstract class OshoDatabase : RoomDatabase() {
                                     // Remove synthetic description/VAD fallback rows before building verified FTS index
                                     db.execSQL("DELETE FROM `transcript_cache` WHERE `sourceOrigin` = 'GENERATED_NOTES' OR `fullText` LIKE 'Spoken passage %'")
                                     db.execSQL("INSERT INTO `transcript_cache_fts`(`transcript_cache_fts`) VALUES ('rebuild')")
+                                }
+                            },
+                            object : Migration(18, 19) {
+                                override fun migrate(db: SupportSQLiteDatabase) {
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `book_cover_overrides` (
+                                            `normalizedBookKey` TEXT NOT NULL,
+                                            `title` TEXT NOT NULL,
+                                            `author` TEXT NOT NULL,
+                                            `coverUrl` TEXT NOT NULL,
+                                            `fetchedAt` INTEGER NOT NULL,
+                                            PRIMARY KEY(`normalizedBookKey`)
+                                        )"""
+                                    )
                                 }
                             }
                         )

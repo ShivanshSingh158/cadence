@@ -8,15 +8,15 @@ import androidx.compose.ui.graphics.Color
  * Primitive neutral and semantic palette for the Cadence Quiet Premium system.
  */
 object CadencePalette {
-    val Neutral950 = Color(0xFF09090B)
-    val Neutral900 = Color(0xFF121214)
-    val Neutral850 = Color(0xFF19191D)
-    val Neutral800 = Color(0xFF202025)
-    val Neutral700 = Color(0xFF2A2A30)
-    val Neutral400 = Color(0xFF94949E)
-    val Neutral200 = Color(0xFFB6B6BE)
-    val Neutral100 = Color(0xFFF4F4F5)
-    val Neutral50 = Color(0xFFF7F7F8)
+    val Neutral950 = Color(0xFF0B0B0D)
+    val Neutral900 = Color(0xFF141418)
+    val Neutral850 = Color(0xFF1E1E24)
+    val Neutral800 = Color(0xFF24242C)
+    val Neutral700 = Color(0x12FFFFFF)
+    val Neutral400 = Color(0xFF8E8E9A)
+    val Neutral200 = Color(0xFF8E8E9A)
+    val Neutral100 = Color(0xFFF5F5F7)
+    val Neutral50 = Color(0xFFF5F5F7)
     val White = Color(0xFFFFFFFF)
 
     val BlueAccent = Color(0xFF8DB7FF)
@@ -25,9 +25,9 @@ object CadencePalette {
     val AmberWarning = Color(0xFFE5B96B)
     val CoralError = Color(0xFFFF7B86)
 
-    val SkeletonBase = Color(0xFF151519)
-    val SkeletonPrimary = Color(0xFF212127)
-    val SkeletonSecondary = Color(0xFF1B1B20)
+    val SkeletonBase = Color(0xFF141418)
+    val SkeletonPrimary = Color(0xFF1E1E24)
+    val SkeletonSecondary = Color(0xFF19191F)
 }
 
 /**
@@ -51,7 +51,7 @@ data class CadenceColorScheme(
     val success: Color = CadencePalette.GreenSuccess,
     val warning: Color = CadencePalette.AmberWarning,
     val error: Color = CadencePalette.CoralError,
-    val scrim: Color = Color(0xCC09090B),
+    val scrim: Color = Color(0xCC0B0B0D),
     val skeletonSurface: Color = CadencePalette.SkeletonBase,
     val skeletonTextPrimary: Color = CadencePalette.SkeletonPrimary,
     val skeletonTextSecondary: Color = CadencePalette.SkeletonSecondary

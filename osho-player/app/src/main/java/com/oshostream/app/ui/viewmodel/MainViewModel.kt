@@ -963,7 +963,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val diskPair = if (cachedHome == null && !forceRefresh) recommendationEngine.loadCachedHome(language) else null
             val diskHome = diskPair?.first
             val diskFresh = diskPair != null &&
-                (System.currentTimeMillis() - diskPair.second) < 30 * 60_000L &&
+                (System.currentTimeMillis() - diskPair.second) < com.oshostream.app.data.local.RecommendationEngine.poolTtlMs(language) &&
                 diskPair.second >= dirtyAt
 
             val seedCatalog = catalogByLangCache[catalogLang] ?: _fullSeriesList.value.let { full ->
@@ -976,7 +976,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!keepExistingSnapshot) {
                 _recommendations.value = initialHome
             }
+            // Stale-While-Revalidate: emit Room snapshot immediately (<100ms) and avoid blocking spinner when cached
             _isLoadingHome.value = !keepExistingSnapshot &&
+                diskHome == null &&
                 initialHome.audiobookPicks.isEmpty() &&
                 initialHome.channelPicks.isEmpty() &&
                 _seriesList.value.isEmpty()
@@ -3774,39 +3776,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadRelatedForSeries(series: DiscourseSeries): List<DiscourseSeries> {
-        val seedIsYouTube = series.sourceType != ContentSource.OSHO_WORLD ||
-            series.slug.startsWith("yt") ||
-            series.slug.startsWith("rss")
-        val seedIsChannel = series.sourceType == ContentSource.YOUTUBE_CHANNEL ||
-            series.slug.startsWith("ytch:") ||
-            series.slug.startsWith("rss:")
-        val pool = _fullSeriesList.value.ifEmpty { _seriesList.value } +
-            _recommendations.value.bestOshoCollections +
-            _recommendations.value.audiobookPicks +
-            if (seedIsYouTube) _recommendations.value.channelPicks else emptyList()
-        val tokens = series.title.lowercase().split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
-        return pool.asSequence()
-            .filter { it.slug != series.slug }
-            .filter { !it.imageUrl.isNullOrBlank() }
-            .filter { candidate ->
-                val candidateIsYouTube = candidate.sourceType != ContentSource.OSHO_WORLD ||
-                    candidate.slug.startsWith("yt") ||
-                    candidate.slug.startsWith("rss")
-                val sameFamily = seedIsYouTube == candidateIsYouTube
-                val sameKind = !seedIsChannel || candidate.sourceType == ContentSource.YOUTUBE_CHANNEL
-                sameFamily && sameKind
-            }
-            .sortedByDescending { cand ->
-                var score = 0
-                if (cand.language.equals(series.language, true)) score += 2
-                if (cand.sourceType == series.sourceType) score += 1
-                val low = cand.title.lowercase()
-                tokens.forEach { t -> if (low.contains(t)) score += 4 }
-                score
-            }
-            .distinctBy { it.slug }
-            .take(10)
-            .toList()
+        val candidatePools = buildList {
+            addAll(_fullSeriesList.value.ifEmpty { _seriesList.value })
+            addAll(_recommendations.value.bestOshoCollections)
+            addAll(_recommendations.value.discourseChannels)
+            addAll(_recommendations.value.audiobookPicks)
+            addAll(_recommendations.value.hindiAudiobooks)
+            addAll(_recommendations.value.englishAudiobooks)
+            addAll(_recommendations.value.audiobookPlaylists)
+            addAll(_recommendations.value.channelPicks)
+        }
+        val precomputedSlugs = recommendationEngine.similarSlugsForSeries(series.slug)
+        return com.oshostream.app.data.local.HomeScoringRanker.resolveRelatedSeries(
+            seed = series,
+            precomputedSlugs = precomputedSlugs,
+            candidatePools = candidatePools,
+            limit = 10
+        )
     }
 
     fun handleExternalIntent(intent: Intent?) {

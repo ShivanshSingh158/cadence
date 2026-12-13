@@ -6,6 +6,10 @@
       "destination": "/.well-known/assetlinks.json"
     },
     {
+      "source": "/discovery/latest_v2.json",
+      "destination": "/discovery/latest_v2.json"
+    },
+    {
       "source": "/(s|e|p|m)/(.*)",
       "destination": "/api/share?kind=$1&slug=$2"
     },
@@ -25,6 +29,23 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/discovery/(.*).json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
         }
       ]
     }

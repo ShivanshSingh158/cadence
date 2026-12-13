@@ -39,7 +39,15 @@ data class CadenceTypeScale(
         fontFamily = CadenceInterfaceFamily,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.sp
+    ),
+    val heroTitle: TextStyle = TextStyle(
+        color = CadencePalette.Neutral50,
+        fontFamily = CadenceInterfaceFamily,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.Bold,
         letterSpacing = 0.sp
     ),
     val sectionTitle: TextStyle = TextStyle(
@@ -55,7 +63,7 @@ data class CadenceTypeScale(
         fontFamily = CadenceInterfaceFamily,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp
     ),
     val body: TextStyle = TextStyle(

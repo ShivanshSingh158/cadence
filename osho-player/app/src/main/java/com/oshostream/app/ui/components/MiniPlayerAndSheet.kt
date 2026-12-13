@@ -445,8 +445,8 @@ fun MiniPlayerBar(
                 scaleY = pressScale
             }
             .clip(cardShape)
-            .border(0.8.dp, OshoColors.DividerHairline, cardShape)
-            .background(OshoColors.SurfaceElevatedL2)
+            .border(1.dp, CadenceTheme.colors.divider, cardShape)
+            .background(CadenceTheme.colors.surface2)
             .clickable(interactionSource = interactionSource, indication = null) {
                 if (!state.errorMessage.isNullOrBlank()) onRetryPlayback() else onExpand()
             }
@@ -493,6 +493,7 @@ fun MiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 54.dp)
                     .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2558,34 +2559,112 @@ fun NowPlayingSheet(
                                         )
                                     }
 
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(CadenceTheme.shapes.control)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = if (sleepActive) "Sleep timer active" else "Sleep timer"
-                                            }
-                                            .clickable { showSleepDialog = true }
-                                            .padding(horizontal = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Timer,
-                                                contentDescription = null,
-                                                tint = if (sleepActive) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                            if (state.sleepTimerRemainingMs != null) {
-                                                Text(
-                                                    text = formatDuration(state.sleepTimerRemainingMs),
-                                                    color = CadenceTheme.colors.accent,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    style = OshoTypography.tabular,
-                                                    maxLines = 1
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .clip(CadenceTheme.shapes.control)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = if (sleepActive) "Sleep timer active" else "Sleep timer"
+                                                }
+                                                .clickable { showSleepDialog = true }
+                                                .padding(horizontal = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Timer,
+                                                    contentDescription = null,
+                                                    tint = if (sleepActive) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                                                    modifier = Modifier.size(21.dp)
                                                 )
+                                                if (state.sleepTimerRemainingMs != null) {
+                                                    Text(
+                                                        text = formatDuration(state.sleepTimerRemainingMs),
+                                                        color = CadenceTheme.colors.accent,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        style = OshoTypography.tabular,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val hasActiveSleep = state.sleepTimerRemainingMs != null ||
+                                            state.sleepAtEndOfEpisode ||
+                                            state.sleepAtEndOfChapter
+                                        DropdownMenu(
+                                            expanded = showSleepDialog,
+                                            onDismissRequest = { showSleepDialog = false },
+                                            containerColor = CadenceTheme.colors.surface2,
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, CadenceTheme.colors.divider)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(236.dp)
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Sleep timer",
+                                                    style = CadenceTheme.typography.mediaTitle,
+                                                    color = CadenceTheme.colors.textPrimary,
+                                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    listOf(15, 30, 45).forEach { mins ->
+                                                        OshoSelectableChip(
+                                                            label = "${mins}m",
+                                                            selected = false,
+                                                            tabular = true,
+                                                            onClick = {
+                                                                onSetSleepMinutes(mins)
+                                                                showSleepDialog = false
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    OshoSelectableChip(
+                                                        label = "1h",
+                                                        selected = false,
+                                                        tabular = true,
+                                                        onClick = {
+                                                            onSetSleepMinutes(60)
+                                                            showSleepDialog = false
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    OshoSelectableChip(
+                                                        label = "End Ep",
+                                                        selected = state.sleepAtEndOfEpisode,
+                                                        onClick = {
+                                                            onSetSleepEndOfEpisode(true)
+                                                            showSleepDialog = false
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (hasActiveSleep) {
+                                                        OshoSelectableChip(
+                                                            label = "Off",
+                                                            selected = false,
+                                                            onClick = {
+                                                                onSetSleepMinutes(null)
+                                                                showSleepDialog = false
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -3048,78 +3127,6 @@ fun NowPlayingSheet(
         )
     }
 
-    if (showSleepDialog) {
-        val hasActiveTimer = state.sleepTimerRemainingMs != null ||
-            state.sleepAtEndOfEpisode ||
-            state.sleepAtEndOfChapter
-        OshoBottomSheet(
-            title = "Sleep timer",
-            subtitle = "Stop playback automatically",
-            onDismiss = { showSleepDialog = false }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(15, 30, 45).forEach { mins ->
-                        OshoSelectableChip(
-                            label = "${mins}m",
-                            selected = false,
-                            tabular = true,
-                            onClick = {
-                                onSetSleepMinutes(mins)
-                                showSleepDialog = false
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OshoSelectableChip(
-                        label = "1h",
-                        selected = false,
-                        tabular = true,
-                        onClick = {
-                            onSetSleepMinutes(60)
-                            showSleepDialog = false
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OshoSelectableChip(
-                        label = "End of episode",
-                        selected = state.sleepAtEndOfEpisode,
-                        onClick = {
-                            onSetSleepEndOfEpisode(true)
-                            showSleepDialog = false
-                        },
-                        modifier = Modifier.weight(2f)
-                    )
-                }
-                if (hasActiveTimer) {
-                    HorizontalDivider(color = OshoColors.DividerHairline)
-                    OshoActionPill(
-                        label = "Turn off timer",
-                        filled = false,
-                        onClick = {
-                            onSetSleepMinutes(null)
-                            showSleepDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-
     if (showPlayerOptionsSheet) {
         GlacierModalSheet(
             title = "More",
@@ -3156,8 +3163,8 @@ fun NowPlayingSheet(
                 }
             )
             OshoSheetOptionRow(
-                label = "Audio enhancement",
-                subtitle = "Voice clarity, loudness, equalizer & silence trim",
+                label = "Audio settings",
+                subtitle = "Listening mode, clarity & equalizer",
                 icon = Icons.Default.GraphicEq,
                 isSelected = state.clarityPreset != ClarityPreset.OFF ||
                     state.centeredMonoEnabled ||
@@ -3410,8 +3417,8 @@ fun NowPlayingSheet(
         ModalBottomSheet(
             onDismissRequest = { showQueueDialog = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF121215),
-            contentColor = Color.White,
+            containerColor = CadenceTheme.colors.surface1,
+            contentColor = CadenceTheme.colors.textPrimary,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = {
                 Box(

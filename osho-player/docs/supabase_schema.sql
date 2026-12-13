@@ -80,3 +80,52 @@ CREATE TABLE IF NOT EXISTS public.user_sync_state (
 ALTER TABLE public.user_sync_state ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "user_sync_state_owner" ON public.user_sync_state
     USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+-- =========================================================================
+-- 7. Discovery Catalog & Multilingual Vector Similarity (Pipeline + API)
+-- =========================================================================
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS public.discovery_catalog (
+    slug TEXT PRIMARY KEY,
+    channel_uc_id TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL,                       -- 'PODCASTER' | 'DISCOURSE' | 'AUDIOBOOK'
+    title TEXT NOT NULL,
+    author_or_host TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT 'english',
+    artwork_url TEXT NOT NULL DEFAULT '',
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    embedding vector(384),                    -- paraphrase-multilingual-MiniLM-L12-v2 (Hindi + English)
+    similar_slugs TEXT[] NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.discovery_episodes (
+    slug TEXT PRIMARY KEY,
+    series_slug TEXT NOT NULL REFERENCES public.discovery_catalog(slug) ON DELETE CASCADE,
+    role TEXT NOT NULL,                       -- 'PODCASTER' | 'DISCOURSE' | 'AUDIOBOOK'
+    language TEXT NOT NULL,
+    title TEXT NOT NULL,
+    creator_name TEXT NOT NULL,
+    duration_ms BIGINT NOT NULL,
+    view_count BIGINT NOT NULL DEFAULT 0,
+    published_at TIMESTAMPTZ NOT NULL,
+    velocity_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    thumbnail_url TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    primary_genre_id TEXT NOT NULL DEFAULT '',
+    embedding vector(384),
+    is_hero_eligible BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_disc_ep_role_vel
+    ON public.discovery_episodes (role, language, velocity_score DESC);
+CREATE INDEX IF NOT EXISTS idx_disc_ep_published
+    ON public.discovery_episodes (role, published_at DESC);
+
+ALTER TABLE public.discovery_catalog ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.discovery_episodes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "public_read_catalog" ON public.discovery_catalog FOR SELECT USING (true);
+CREATE POLICY "public_read_episodes" ON public.discovery_episodes FOR SELECT USING (true);
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON public.discovery_catalog, public.discovery_episodes TO anon, authenticated;

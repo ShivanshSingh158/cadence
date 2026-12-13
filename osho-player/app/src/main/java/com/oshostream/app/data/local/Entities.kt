@@ -441,6 +441,16 @@ data class ListeningTransitionEntity(
     val lastAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
+@Entity(tableName = "book_cover_overrides")
+data class BookCoverOverrideEntity(
+    @PrimaryKey val normalizedBookKey: String,
+    val title: String,
+    val author: String,
+    val coverUrl: String,
+    val fetchedAt: Long = System.currentTimeMillis()
+)
+
 fun PlaylistTrackEntity.toDiscourseEpisode(): com.oshostream.app.data.model.DiscourseEpisode {
     val parsedSource = runCatching {
         com.oshostream.app.data.model.ContentSource.valueOf(sourceType)

@@ -259,6 +259,13 @@ interface OshoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHomeFeedCache(cache: HomeFeedCacheEntity)
 
+    // Persistent Open Library Book Cover Overrides
+    @Query("SELECT * FROM book_cover_overrides WHERE normalizedBookKey = :normalizedKey LIMIT 1")
+    suspend fun getBookCoverOverride(normalizedKey: String): BookCoverOverrideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookCoverOverride(entry: BookCoverOverrideEntity)
+
     // Custom Playlists
     @Query("SELECT * FROM custom_playlists ORDER BY updatedAt DESC")
     fun observePlaylists(): Flow<List<CustomPlaylistEntity>>

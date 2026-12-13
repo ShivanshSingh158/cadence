@@ -4,7 +4,16 @@ import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.inferSourceTypeFromSlug
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+
+enum class ChannelRole {
+    PODCASTER,
+    AUDIOBOOK,
+    DISCOURSE
+}
 
 enum class PurityVerdict {
     CLEAN_BOOK,
@@ -116,6 +125,8 @@ object SpokenContentPurityGate {
     private val FAKE_BOOK_SUMMARY_PHRASES = listOf(
         "book summary", "audiobook summary", "hindi book summary", "in 10 minutes",
         "in 15 minutes", "in 20 minutes", "in 5 minutes", "animated summary",
+        "book explained", "novel explained", "chapters explained", "chapter explained",
+        "summary & analysis", "story explained in",
         "animated book", "key takeaways from", "top 5 lessons from", "top 10 lessons",
         "book notes", "book review", "rich dad poor dad", "48 laws of power summary",
         "think and grow rich", "law of attraction", "manifest your dream",
@@ -428,7 +439,9 @@ object SpokenContentPurityGate {
         }
 
         // 7. Generic non-Osho Hindi religious/motivational pravachan & horoscope clutter isolation
-        if (HINDI_DISCOURSE_CLUTTER_TERMS.any { fullText.contains(it) }) {
+        val hasOshoSignal = isOshoMentioned(fullText)
+        val hasHoroscopeOrBabaSpam = HOROSCOPE_OR_BABA_CLUTTER_TERMS.any { fullText.contains(it) }
+        if (hasHoroscopeOrBabaSpam || (!hasOshoSignal && HINDI_DISCOURSE_CLUTTER_TERMS.any { fullText.contains(it) })) {
             return PurityEvaluation(PurityVerdict.ISOLATE_HINDI_DISCOURSE, reason = "Generic Hindi spiritual discourse / katha / horoscope")
         }
 
@@ -737,4 +750,281 @@ object SpokenContentPurityGate {
         sampleTitlesAndDurations: List<Pair<String, Long>>,
         uploaderName: String = ""
     ): Float = auditChannelSamples(sampleTitlesAndDurations, uploaderName).slopScore
+
+    private val OSHO_IDENTITY_TERMS = listOf(
+        "osho", "ओशो", "rajneesh", "रजनीश", "acharya rajneesh", "bhagwan shree rajneesh",
+        "osho international", "osho hindi", "osho world", "sambhog se samadhi"
+    )
+
+    private val CONTEMPLATIVE_DISCOURSE_TERMS = listOf(
+        "sarvapriyananda", "vedanta society", "advaita", "upanishad", "ashtavakra",
+        "j krishnamurti", "jiddu krishnamurti", "krishnamurti foundation",
+        "ramana maharshi", "nisargadatta", "alan watts", "zen master",
+        "tao te ching", "dhammapada", "vigyan bhairav"
+    )
+
+    private val HOROSCOPE_OR_BABA_CLUTTER_TERMS = listOf(
+        "premanand ji", "bageshwar dham", "dhirendra shastri", "jaya kishori",
+        "aniruddhacharya", "pradeep mishra", "baba ji", "santosh santoshi",
+        "horoscope", "rashifal", "राशिफल", "astrology", "astro tak", "astro ",
+        "kundli", "कुंडली", "ज्योतिष", "वास्तु", "टोटका", "vastu",
+        "bhakti times", "bhakti sagar", "bhakti se", "bhakti chamatkar",
+        "राशि के लिए", "शुभ रहेगा आज", "पौराणिक कथा", "शनिदेव", "राहु केतु",
+        "garud puran katha", "aaj ka rashifal", "today horoscope", "zodiac prediction"
+    )
+
+    fun isOshoMentioned(text: String): Boolean {
+        val lower = text.lowercase(Locale.ENGLISH)
+        return OSHO_IDENTITY_TERMS.any { lower.contains(it) }
+    }
+
+    /**
+     * Exact Phase 1 View Velocity ranking formula for Trending Podcasts (<14d old, >=20m long):
+     * VelocityScore = log10(views + 1) / (ageHours + 6)^0.85
+     */
+    fun computeVelocityScore(views: Long, ageHours: Long): Double {
+        val safeViews = views.coerceAtLeast(0L).toDouble()
+        val safeAgeHours = ageHours.coerceAtLeast(0L).toDouble()
+        return kotlin.math.log10(safeViews + 1.0) / Math.pow(safeAgeHours + 6.0, 0.85)
+    }
+
+    /**
+     * Parses upload age in hours from ISO instant/date or relative display strings ("3 hours ago", "2d ago").
+     */
+    fun parseAgeHours(publishedDate: String, nowMs: Long = System.currentTimeMillis()): Long? {
+        val raw = publishedDate.trim()
+        if (raw.isBlank()) return null
+        val lower = raw.lowercase(Locale.ENGLISH)
+            .removePrefix("streamed ")
+            .removePrefix("premiered ")
+            .removePrefix("published ")
+            .trim()
+        if (lower == "just now") return 0L
+        Regex("""(\d+)\s+minute""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return 0L }
+        Regex("""(\d+)\s+hour""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return it.coerceAtLeast(0L) }
+        runCatching {
+            val instant = java.time.OffsetDateTime.parse(raw).toInstant()
+            return ((nowMs - instant.toEpochMilli()) / 3_600_000L).coerceAtLeast(0L)
+        }
+        val today = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        return parseAgeDays(raw, today)?.let { (it * 24L).coerceAtLeast(0L) }
+    }
+
+    /**
+     * Parses upload age in days from ISO dates, display dates ("12 Oct 2026", "Oct 12, 2026"),
+     * or relative strings ("2 days ago", "3 hours ago", "Today"). Returns null if unparseable.
+     */
+    fun parseAgeDays(publishedDate: String, today: LocalDate = LocalDate.now()): Long? {
+        val raw = publishedDate.trim()
+        if (raw.isBlank()) return null
+        val lower = raw.lowercase(Locale.ENGLISH)
+            .removePrefix("streamed ")
+            .removePrefix("premiered ")
+            .removePrefix("published ")
+            .trim()
+        if (lower == "today" || lower.contains("hour ago") || lower.contains("hours ago") ||
+            lower.contains("minute ago") || lower.contains("minutes ago") || lower == "just now"
+        ) {
+            return 0L
+        }
+        if (lower == "yesterday") return 1L
+        Regex("""(\d+)\s+day""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return it.coerceAtLeast(0L) }
+        Regex("""(\d+)\s+week""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return (it * 7L).coerceAtLeast(0L) }
+        Regex("""(\d+)\s+month""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return (it * 30L).coerceAtLeast(0L) }
+        Regex("""(\d+)\s+year""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return (it * 365L).coerceAtLeast(0L) }
+
+        val isoHead = raw.take(10)
+        runCatching { LocalDate.parse(isoHead) }.getOrNull()?.let { date ->
+            return ChronoUnit.DAYS.between(date, today).coerceAtLeast(0L)
+        }
+        val formats = listOf(
+            DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH),
+            DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH),
+            DateTimeFormatter.ofPattern("EEE, d MMM uuuu", Locale.ENGLISH)
+        )
+        for (fmt in formats) {
+            runCatching { LocalDate.parse(raw, fmt) }.getOrNull()?.let { date ->
+                return ChronoUnit.DAYS.between(date, today).coerceAtLeast(0L)
+            }
+        }
+        runCatching {
+            val md = java.time.MonthDay.parse(raw, DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+            var candidate = md.atYear(today.year)
+            if (candidate.isAfter(today)) candidate = md.atYear(today.year - 1)
+            ChronoUnit.DAYS.between(candidate, today).coerceAtLeast(0L)
+        }.getOrNull()?.let { return it }
+        return null
+    }
+
+    /**
+     * Steep recency decay so newly uploaded podcast videos rise cleanly above old catalog uploads.
+     */
+    fun computeRecencyScore(publishedDate: String, today: LocalDate = LocalDate.now()): Float {
+        val ageDays = parseAgeDays(publishedDate, today) ?: return 0.28f
+        return when {
+            ageDays <= 1L -> 1.00f
+            ageDays <= 3L -> 0.95f
+            ageDays <= 7L -> 0.88f
+            ageDays <= 14L -> 0.78f
+            ageDays <= 30L -> 0.66f
+            ageDays <= 90L -> 0.48f
+            else -> 0.28f
+        }
+    }
+
+    fun formatRelativeFreshness(publishedDate: String, today: LocalDate = LocalDate.now()): String? {
+        val raw = publishedDate.trim()
+        if (raw.isBlank()) return null
+        val ageDays = parseAgeDays(raw, today) ?: return raw
+        return when {
+            ageDays == 0L -> "Today"
+            ageDays == 1L -> "Yesterday"
+            ageDays <= 6L -> "${ageDays}d ago"
+            ageDays <= 27L -> "${(ageDays / 7L).coerceAtLeast(1L)}w ago"
+            else -> raw
+        }
+    }
+
+    /**
+     * Strict gate for YouTube talks surfaced inside the Discourses mode: accepts Osho talks and verified
+     * contemplative/spiritual discourses while blocking generic podcasts, audiobooks, clickbait jargon, and spam.
+     */
+    fun isCleanYouTubeDiscourse(
+        title: String,
+        uploader: String = "",
+        description: String = "",
+        tags: List<String> = emptyList(),
+        youtubeCategory: String = "",
+        durationMs: Long = 0L,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        val full = "$title $uploader $description ${tags.joinToString(" ")}".lowercase(Locale.ENGLISH)
+        if (HOROSCOPE_OR_BABA_CLUTTER_TERMS.any { full.contains(it) }) return false
+        if (channelRole == ChannelRole.PODCASTER || channelRole == ChannelRole.AUDIOBOOK) return false
+        if (scoreBookAuthenticity(title, uploader, description, tags, durationMs) >= REAL_BOOK_MIN_SCORE &&
+            !isOshoMentioned(full)
+        ) {
+            return false
+        }
+        val isDiscourseIdentity = channelRole == ChannelRole.DISCOURSE ||
+            isOshoMentioned(full) ||
+            CONTEMPLATIVE_DISCOURSE_TERMS.any { full.contains(it) }
+        if (!isDiscourseIdentity) return false
+        val eval = evaluateTrack(
+            title = title,
+            uploader = uploader,
+            description = description,
+            tags = tags,
+            youtubeCategory = youtubeCategory,
+            durationMs = durationMs,
+            isTrustedTier0 = channelRole == ChannelRole.DISCOURSE || isOshoMentioned(full)
+        )
+        return eval.isClean && !eval.isHindiDiscourseClutter
+    }
+
+    fun isCleanDiscourseEpisode(
+        ep: DiscourseEpisode,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        val inferredSrc = inferSourceTypeFromSlug(ep.slug, ep.sourceType)
+        if (inferredSrc == ContentSource.OSHO_WORLD && !ep.slug.startsWith("yts:") && !ep.seriesSlug.startsWith("yts:")) {
+            return true
+        }
+        if (ep.slug.startsWith("yts:") || ep.seriesSlug.startsWith("yts:")) return false
+        return isCleanYouTubeDiscourse(
+            title = ep.title,
+            uploader = ep.seriesTitle,
+            description = ep.description,
+            tags = ep.tags + ep.subGenres,
+            youtubeCategory = ep.youtubeCategory,
+            durationMs = ep.durationMs,
+            channelRole = channelRole
+        )
+    }
+
+    fun isStrictPodcastChannel(
+        series: DiscourseSeries,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        if (inferSourceTypeFromSlug(series.slug, series.sourceType) == ContentSource.OSHO_WORLD) return false
+        if (series.slug.startsWith("yts:") || series.slug.startsWith("ytp:")) return false
+        if (channelRole == ChannelRole.AUDIOBOOK || channelRole == ChannelRole.DISCOURSE) return false
+        val text = "${series.title} ${series.channelName.orEmpty()} ${series.language}".lowercase(Locale.ENGLISH)
+        if (isOshoMentioned(text)) return false
+        if (text.contains("audiobook") || text.contains("librivox")) return false
+        val eval = evaluateTrack(
+            title = series.title,
+            uploader = series.channelName.orEmpty(),
+            description = series.language,
+            tags = series.tags + series.subGenres,
+            episodeCount = series.episodeCount.coerceAtLeast(4),
+            isAudiobookContext = false,
+            isTrustedTier0 = channelRole == ChannelRole.PODCASTER
+        )
+        return eval.isClean && !eval.isHindiDiscourseClutter && eval.verdict != PurityVerdict.CLEAN_BOOK
+    }
+
+    fun isStrictPodcastEpisode(
+        ep: DiscourseEpisode,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        if (inferSourceTypeFromSlug(ep.slug, ep.sourceType) == ContentSource.OSHO_WORLD) return false
+        if (ep.seriesSlug.startsWith("yts:") || ep.slug.startsWith("yts:")) return false
+        if (channelRole == ChannelRole.AUDIOBOOK || channelRole == ChannelRole.DISCOURSE) return false
+        val text = "${ep.title} ${ep.seriesTitle} ${ep.description} ${ep.spokenFormat}".lowercase(Locale.ENGLISH)
+        if (isOshoMentioned(text)) return false
+        if (ep.spokenFormat.equals("Audiobook", true) ||
+            text.contains("full audiobook") ||
+            text.contains("unabridged")
+        ) {
+            return false
+        }
+        val eval = evaluateTrack(
+            title = ep.title,
+            uploader = ep.seriesTitle,
+            description = ep.description,
+            tags = ep.tags + ep.subGenres,
+            youtubeCategory = ep.youtubeCategory,
+            durationMs = ep.durationMs,
+            isAudiobookContext = false,
+            isTrustedTier0 = channelRole == ChannelRole.PODCASTER
+        )
+        return eval.isClean && !eval.isHindiDiscourseClutter && eval.verdict == PurityVerdict.CLEAN_PODCAST
+    }
+
+    fun isStrictAudiobookSeries(
+        series: DiscourseSeries,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        if (inferSourceTypeFromSlug(series.slug, series.sourceType) == ContentSource.OSHO_WORLD) return false
+        if (channelRole == ChannelRole.PODCASTER || channelRole == ChannelRole.DISCOURSE) return false
+        if (series.slug.startsWith("yts:")) return true
+        val lower = "${series.title} ${series.channelName.orEmpty()} ${series.language}".lowercase(Locale.ENGLISH)
+        if (isOshoMentioned(lower) && !lower.contains("book")) return false
+        if (series.slug.startsWith("rss:")) {
+            return lower.contains("librivox") || lower.contains("audiobook") ||
+                evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+        }
+        if (series.slug.startsWith("ytp:")) {
+            val isNotPodcast = !lower.contains("podcast") && !lower.contains("episode") && !lower.contains("interview")
+            return isNotPodcast && evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+        }
+        if (series.slug.startsWith("ytch:")) return channelRole == ChannelRole.AUDIOBOOK
+        return evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+    }
+
+    fun isStrictAudiobookEpisode(
+        ep: DiscourseEpisode,
+        channelRole: ChannelRole? = null
+    ): Boolean {
+        if (inferSourceTypeFromSlug(ep.slug, ep.sourceType) == ContentSource.OSHO_WORLD) return false
+        if (channelRole == ChannelRole.PODCASTER || channelRole == ChannelRole.DISCOURSE) return false
+        if (ep.seriesSlug.startsWith("yts:")) return true
+        val lower = "${ep.title} ${ep.seriesTitle} ${ep.spokenFormat}".lowercase(Locale.ENGLISH)
+        if (isOshoMentioned(lower) && !lower.contains("audiobook")) return false
+        if (ep.spokenFormat.equals("Audiobook", true)) {
+            return evaluateEpisode(ep, isAudiobookContext = true).isClean
+        }
+        return evaluateEpisode(ep, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+    }
 }

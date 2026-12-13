@@ -11,6 +11,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.oshostream.app.data.local.AuthSessionManager
 import com.oshostream.app.data.local.CloudSyncEngine
+import com.oshostream.app.data.local.DiscoveryCandidateRepository
 import com.oshostream.app.data.local.DownloadHelper
 import com.oshostream.app.data.local.LruDiskCache
 import com.oshostream.app.data.local.OshoDatabase
@@ -71,8 +72,11 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
         val playerController: PlayerController by lazy {
             PlayerController(this@OshoStreamApp, database.oshoDao(), oshoClient, youtubeClient, preferences)
         }
+        val discoveryRepository: DiscoveryCandidateRepository by lazy {
+            DiscoveryCandidateRepository(oshoClient.httpClient, diskCache, preferences)
+        }
         val recommendationEngine: RecommendationEngine by lazy {
-            RecommendationEngine(database.oshoDao(), oshoClient, youtubeClient, preferences)
+            RecommendationEngine(database.oshoDao(), oshoClient, youtubeClient, preferences, discoveryRepository)
         }
         val cloudSyncEngine: CloudSyncEngine by lazy {
             CloudSyncEngine(this@OshoStreamApp, database.oshoDao(), preferences, profileManager, authSessionManager)

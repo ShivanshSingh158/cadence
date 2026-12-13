@@ -564,22 +564,35 @@ fun HomeScreen(
         }
     }
 
-    fun matchesFormatSource(src: ContentSource, slug: String = ""): Boolean = when (formatFilter) {
-        "osho" -> src == ContentSource.OSHO_WORLD && !slug.startsWith("yts:")
-        "channels" -> src == ContentSource.YOUTUBE_CHANNEL || src == ContentSource.YOUTUBE_VIDEO || slug.startsWith("ytch:")
-        "books" -> src == ContentSource.YOUTUBE_PLAYLIST || slug.startsWith("yts:") || (src == ContentSource.YOUTUBE_VIDEO && slug.startsWith("yt:"))
-        else -> true
+    fun matchesFormatSource(src: ContentSource, slug: String = ""): Boolean {
+        val role = YouTubeSpokenClient.channelRoleForHandle(slug)
+        return when (formatFilter) {
+            "osho" -> (src == ContentSource.OSHO_WORLD && !slug.startsWith("yts:")) ||
+                role == com.oshostream.app.data.local.ChannelRole.DISCOURSE ||
+                recommendations.youtubeDiscourses.any { it.slug == slug || it.seriesSlug == slug }
+            "channels" -> (src == ContentSource.YOUTUBE_CHANNEL || src == ContentSource.YOUTUBE_VIDEO || slug.startsWith("ytch:")) &&
+                role != com.oshostream.app.data.local.ChannelRole.AUDIOBOOK &&
+                role != com.oshostream.app.data.local.ChannelRole.DISCOURSE
+            "books" -> (src == ContentSource.YOUTUBE_PLAYLIST || slug.startsWith("yts:") ||
+                (src == ContentSource.YOUTUBE_VIDEO && slug.startsWith("yt:")) ||
+                (slug.startsWith("rss:") && !slug.startsWith("rss_ep:")) ||
+                role == com.oshostream.app.data.local.ChannelRole.AUDIOBOOK) &&
+                src != ContentSource.OSHO_WORLD
+            else -> true
+        }
     }
 
     val cleanAudiobookPool = remember(recommendations.audiobookPicks, recommendations.hindiAudiobooks, recommendations.englishAudiobooks, dislikedKeys, langFilter) {
-        (recommendations.audiobookPicks + recommendations.hindiAudiobooks + recommendations.englishAudiobooks)
+        val filtered = (recommendations.audiobookPicks + recommendations.hindiAudiobooks + recommendations.englishAudiobooks)
             .distinctBy { it.slug }
             .filter {
+                val role = YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
                 !dislikedKeys.contains(it.slug) &&
                     matchesLangSeries(it) &&
-                    SpokenContentPurityGate.evaluateSeries(it, isAudiobookContext = true).isClean
+                    SpokenContentPurityGate.isStrictAudiobookSeries(it, role)
             }
-            .sortedByDescending { if (!it.imageUrl.isNullOrBlank()) 1 else 0 }
+        // Preserve preference rank order within illustrated vs unillustrated items
+        filtered.filter { !it.imageUrl.isNullOrBlank() } + filtered.filter { it.imageUrl.isNullOrBlank() }
     }
     val hasOshoEngagement = remember(continueListening, savedSeries, tasteSummary) {
         continueListening.any { inferSourceTypeFromSlug(it.seriesSlug) == ContentSource.OSHO_WORLD && it.positionMs >= 120_000L } ||
@@ -591,6 +604,10 @@ fun HomeScreen(
         val curatedById = YouTubeSpokenClient.CURATED_CHANNELS.associateBy { it.channelHandleOrId }
         val map = LinkedHashMap<String, DiscourseSeries>()
         followedChannels.forEach { fc ->
+            val role = YouTubeSpokenClient.channelRoleForHandle(fc.channelId)
+            if (role == com.oshostream.app.data.local.ChannelRole.AUDIOBOOK ||
+                role == com.oshostream.app.data.local.ChannelRole.DISCOURSE
+            ) return@forEach
             val existing = recommendations.channelPicks.firstOrNull { (it.channelId ?: it.slug.removePrefix("ytch:")) == fc.channelId }
             val cur = curatedById[fc.channelId]
             val candidate = existing ?: DiscourseSeries(
@@ -603,18 +620,16 @@ fun HomeScreen(
                 channelId = fc.channelId,
                 channelName = fc.channelName
             )
-            if (matchesLangSeries(candidate)) map[fc.channelId] = candidate
+            if (matchesLangSeries(candidate) && SpokenContentPurityGate.isStrictPodcastChannel(candidate, role)) {
+                map[fc.channelId] = candidate
+            }
         }
         recommendations.channelPicks.forEach { ch ->
             val chId = ch.channelId ?: ch.slug.removePrefix("ytch:")
-            val isTier0 = YouTubeSpokenClient.isCuratedHandle(chId) || ch.recommendationReason.startsWith("Audited Podcast")
-            if (!map.containsKey(chId) && matchesLangSeries(ch) && SpokenContentPurityGate.evaluateTrack(
-                    title = ch.title,
-                    uploader = ch.channelName.orEmpty(),
-                    description = "${ch.language} ${ch.recommendationReason}",
-                    episodeCount = 4,
-                    isTrustedTier0 = isTier0
-                ).isClean
+            val role = YouTubeSpokenClient.channelRoleForHandle(chId)
+            if (!map.containsKey(chId) &&
+                matchesLangSeries(ch) &&
+                SpokenContentPurityGate.isStrictPodcastChannel(ch, role)
             ) {
                 map[chId] = ch
             }
@@ -911,14 +926,20 @@ fun HomeScreen(
                     matchesLangSeries(it) &&
                     matchesHomeGenreSeries(it)
             }
-        val ytTalkPool = (genreEpInjection + recommendations.trendingPodcasts)
+        val ytTalkPool = (genreEpInjection + if (formatFilter == "osho") recommendations.youtubeDiscourses else recommendations.trendingPodcasts)
             .distinctBy { it.slug }
-            .filter {
-                it.slug !in usedEps &&
-                    !dislikedKeys.contains(it.slug) &&
-                    matchesLangEpisode(it) &&
-                    matchesHomeGenreEpisode(it) &&
-                    SpokenContentPurityGate.evaluateEpisode(it).isClean
+            .filter { ep ->
+                val role = YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                val domainClean = if (formatFilter == "osho") {
+                    SpokenContentPurityGate.isCleanDiscourseEpisode(ep, role)
+                } else {
+                    SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)
+                }
+                ep.slug !in usedEps &&
+                    !dislikedKeys.contains(ep.slug) &&
+                    matchesLangEpisode(ep) &&
+                    matchesHomeGenreEpisode(ep) &&
+                    domainClean
             }
         val rawBooks = (cleanAudiobookPool + genreSeriesInjection.filter { it.slug.startsWith("yts:") })
             .distinctBy { it.slug }
@@ -927,17 +948,18 @@ fun HomeScreen(
                     !dislikedKeys.contains(it.slug) &&
                     matchesLangSeries(it) &&
                     matchesHomeGenreSeries(it) &&
-                    SpokenContentPurityGate.evaluateSeries(it, isAudiobookContext = true).isClean
+                    SpokenContentPurityGate.isStrictAudiobookSeries(it, YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug))
             }
-        val bookPool = rawBooks.filter { !it.imageUrl.isNullOrBlank() }.ifEmpty { rawBooks }
+        val bookPool = rawBooks.filter { !it.imageUrl.isNullOrBlank() } + rawBooks.filter { it.imageUrl.isNullOrBlank() }
         val channelPool = (liveChannelPicks + genreSeriesInjection.filter { it.slug.startsWith("ytch:") })
             .distinctBy { it.slug }
             .filter {
+                val role = YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
                 it.slug !in used &&
                     !dislikedKeys.contains(it.slug) &&
                     matchesLangSeries(it) &&
                     matchesHomeGenreSeries(it) &&
-                    SpokenContentPurityGate.evaluateSeries(it).isClean
+                    SpokenContentPurityGate.isStrictPodcastChannel(it, role)
             }
 
         val targetGridMax = when {
@@ -947,27 +969,34 @@ fun HomeScreen(
         }
 
         when (formatFilter) {
-            "osho" -> oshoPool.take(targetGridMax).forEach {
-                if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, if (it.episodeCount > 0) "${it.episodeCount}pt" else null)
+            "osho" -> {
+                oshoPool.take(targetGridMax - 4.coerceAtMost(ytTalkPool.size)).forEach {
+                    if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, if (it.episodeCount > 0) "${it.episodeCount}pt" else null)
+                }
+                ytTalkPool.forEach {
+                    if (pool.size < targetGridMax && usedEps.add(it.slug)) {
+                        pool += HomeGridEntry.EpisodeCard(it, it.durationText.takeIf { d -> d.isNotBlank() } ?: "Discourse")
+                    }
+                }
             }
             "channels" -> {
                 val chCap = if (ytTalkPool.size < 2) targetGridMax else (targetGridMax / 2).coerceAtLeast(4)
                 channelPool.take(chCap).forEach {
-                    if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, "Channel")
+                    if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, "Podcast")
                 }
                 ytTalkPool.forEach {
                     if (pool.size < targetGridMax && usedEps.add(it.slug)) {
-                        pool += HomeGridEntry.EpisodeCard(it, it.durationText.takeIf { d -> d.isNotBlank() } ?: "Talk")
+                        pool += HomeGridEntry.EpisodeCard(it, it.durationText.takeIf { d -> d.isNotBlank() } ?: "Episode")
                     }
                 }
                 channelPool.forEach {
                     if (pool.size < targetGridMax && used.add(it.slug)) {
-                        pool += HomeGridEntry.SeriesCard(it, "Channel")
+                        pool += HomeGridEntry.SeriesCard(it, "Podcast")
                     }
                 }
             }
             "books" -> bookPool.take(targetGridMax).forEach {
-                if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, "Real Book")
+                if (used.add(it.slug)) pool += HomeGridEntry.SeriesCard(it, "Book")
             }
             else -> {
                 // High-signal purity balance: Real Books + Deep Talks + Clean Thinker Channels + strictly capped Philosophy
@@ -1133,25 +1162,62 @@ fun HomeScreen(
     }
 
     val heroPick = remember(recommendations, formatFilter, langFilter, dislikedKeys, cleanAudiobookPool, selectedHomeGenre, dedupeEpisodeSlugs, dedupeSeriesSlugs, followedChannelIds) {
-        val epPool = (recommendations.channelEpisodes + recommendations.trendingPodcasts)
-            .filter {
-                !dislikedKeys.contains(it.slug) &&
-                    it.slug !in dedupeEpisodeSlugs &&
-                    it.seriesSlug !in dedupeSeriesSlugs &&
-                    matchesLangEpisode(it) &&
-                    matchesHomeGenreEpisode(it) &&
-                    isHeroEligibleEpisode(it)
+        val podcastEpPool = (recommendations.channelEpisodes + recommendations.trendingPodcasts)
+            .filter { ep ->
+                val role = YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                !dislikedKeys.contains(ep.slug) &&
+                    ep.slug !in dedupeEpisodeSlugs &&
+                    ep.seriesSlug !in dedupeSeriesSlugs &&
+                    matchesLangEpisode(ep) &&
+                    matchesHomeGenreEpisode(ep) &&
+                    SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
+                    isHeroEligibleEpisode(ep)
+            }
+            .sortedByDescending { SpokenContentPurityGate.computeRecencyScore(it.publishedDate) }
+        val ytDiscoursePool = recommendations.youtubeDiscourses
+            .filter { ep ->
+                !dislikedKeys.contains(ep.slug) &&
+                    ep.slug !in dedupeEpisodeSlugs &&
+                    matchesLangEpisode(ep) &&
+                    matchesHomeGenreEpisode(ep) &&
+                    SpokenContentPurityGate.isCleanDiscourseEpisode(
+                        ep,
+                        YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                    )
             }
         when (formatFilter) {
             "books" -> cleanAudiobookPool.firstOrNull { !it.imageUrl.isNullOrBlank() && it.slug !in dedupeSeriesSlugs }?.let { SpotlightEntry.SeriesEntry(it) }
-            "osho" -> recommendations.previewCards.firstOrNull { matchesLangEpisode(it.episode) && it.episode.slug !in dedupeEpisodeSlugs }?.let { SpotlightEntry.PreviewEntry(it) }
-            else -> epPool.firstOrNull()?.let { ep ->
+            "osho" -> recommendations.previewCards.firstOrNull {
+                matchesLangEpisode(it.episode) && it.episode.slug !in dedupeEpisodeSlugs
+            }?.let { SpotlightEntry.PreviewEntry(it) }
+                ?: ytDiscoursePool.firstOrNull()?.let { ep ->
+                    SpotlightEntry.PreviewEntry(
+                        LecturePreviewCard(
+                            episode = ep,
+                            synopsis = ep.recommendationReason.ifBlank { ep.seriesTitle },
+                            previewStartMs = 0L,
+                            reasonTag = "Discourse pick"
+                        )
+                    )
+                }
+            "channels" -> podcastEpPool.firstOrNull()?.let { ep ->
+                val freshness = SpokenContentPurityGate.formatRelativeFreshness(ep.publishedDate)
                 SpotlightEntry.PreviewEntry(
                     LecturePreviewCard(
                         episode = ep,
                         synopsis = ep.recommendationReason.ifBlank { ep.seriesTitle },
                         previewStartMs = 0L,
-                        reasonTag = if (ep.publishedDate.isNotBlank()) ep.publishedDate else "Fresh pick"
+                        reasonTag = freshness ?: "Recent episode"
+                    )
+                )
+            }
+            else -> podcastEpPool.firstOrNull()?.let { ep ->
+                SpotlightEntry.PreviewEntry(
+                    LecturePreviewCard(
+                        episode = ep,
+                        synopsis = ep.recommendationReason.ifBlank { ep.seriesTitle },
+                        previewStartMs = 0L,
+                        reasonTag = SpokenContentPurityGate.formatRelativeFreshness(ep.publishedDate) ?: "Recent episode"
                     )
                 )
             } ?: recommendations.previewCards.firstOrNull { it.episode.slug !in dedupeEpisodeSlugs }?.let { SpotlightEntry.PreviewEntry(it) }
@@ -1356,12 +1422,12 @@ fun HomeScreen(
                         label = label,
                         selected = formatFilter == key,
                         onClick = {
-                            langFilter = "all"
                             formatFilter = if (formatFilter == key) "all" else key
                             when (formatFilter) {
                                 "books" -> onSelectLanguage("audiobooks")
-                                "channels" -> onSelectLanguage("channels")
-                                else -> onSelectLanguage("all")
+                                "channels" -> onSelectLanguage(if (langFilter == "hindi" || langFilter == "english") langFilter else "channels")
+                                "osho" -> onSelectLanguage(if (langFilter == "hindi" || langFilter == "english") langFilter else "osho")
+                                else -> onSelectLanguage(langFilter)
                             }
                         }
                     )
@@ -1452,18 +1518,94 @@ fun HomeScreen(
                 val journalUpdates = remember(channelFeedItems, formatFilter, journalHeroEpisode?.slug) {
                     if (formatFilter != "all" && formatFilter != "channels") emptyList()
                     else channelFeedItems
+                        .filter { item ->
+                            val ep = item.toDiscourseEpisode()
+                            val role = YouTubeSpokenClient.channelRoleForHandle(item.channelId)
+                            SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
+                                matchesLangEpisode(ep) &&
+                                matchesHomeGenreEpisode(ep)
+                        }
                         .sortedWith(
                             compareByDescending<com.oshostream.app.data.local.ChannelFeedItemEntity> {
-                                !(it.thumbnailUrl ?: it.channelAvatarUrl).isNullOrBlank()
+                                SpokenContentPurityGate.computeRecencyScore(it.publishedLabel)
                             }
+                                .thenByDescending { !(it.thumbnailUrl ?: it.channelAvatarUrl).isNullOrBlank() }
                                 .thenByDescending { it.discoveredAt }
                         )
                         .filter { it.toDiscourseEpisode().slug != journalHeroEpisode?.slug }
                         .distinctBy { it.videoId }
-                        .take(4)
+                        .take(if (formatFilter == "channels") 6 else 4)
                 }
                 val journalUpdateSlugs = remember(journalUpdates) {
                     journalUpdates.map { it.toDiscourseEpisode().slug }.toSet()
+                }
+                val journalPodcastDrops = remember(
+                    channelFeedItems,
+                    recommendations.channelEpisodes,
+                    recommendations.trendingPodcasts,
+                    formatFilter,
+                    langFilter,
+                    selectedHomeGenre,
+                    dislikedKeys,
+                    continueListening
+                ) {
+                    if (formatFilter != "channels") emptyList()
+                    else {
+                        val continued = continueListening.map { it.episodeSlug }.toSet()
+                        val rawDrops = (
+                            channelFeedItems.map { it.toDiscourseEpisode() } +
+                                recommendations.channelEpisodes +
+                                recommendations.trendingPodcasts
+                            )
+                            .distinctBy { it.slug }
+                            .filter { ep ->
+                                val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
+                                val role = YouTubeSpokenClient.channelRoleForHandle(cid)
+                                !dislikedKeys.contains(ep.slug) &&
+                                    !dislikedKeys.contains(ep.seriesSlug) &&
+                                    ep.slug !in continued &&
+                                    SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
+                                    matchesLangEpisode(ep) &&
+                                    matchesHomeGenreEpisode(ep)
+                            }
+                        rawDrops
+                            .sortedWith(
+                                compareByDescending<DiscourseEpisode> {
+                                    SpokenContentPurityGate.computeRecencyScore(it.publishedDate)
+                                }.thenByDescending { !it.imageUrl.isNullOrBlank() }
+                            )
+                            .take(12)
+                    }
+                }
+                val journalPodcastDropSlugs = remember(journalPodcastDrops) {
+                    journalPodcastDrops.map { it.slug }.toSet()
+                }
+                val journalYouTubeDiscourses = remember(
+                    recommendations.youtubeDiscourses,
+                    recommendations.standoutOshoEpisodes,
+                    formatFilter,
+                    langFilter,
+                    selectedHomeGenre,
+                    dislikedKeys,
+                    continueListening,
+                    journalHeroEpisode?.slug
+                ) {
+                    if (formatFilter != "osho" && formatFilter != "all") emptyList()
+                    else {
+                        val continued = continueListening.map { it.episodeSlug }.toSet()
+                        recommendations.youtubeDiscourses
+                            .distinctBy { it.slug }
+                            .filter { ep ->
+                                val role = YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                                !dislikedKeys.contains(ep.slug) &&
+                                    ep.slug !in continued &&
+                                    ep.slug != journalHeroEpisode?.slug &&
+                                    SpokenContentPurityGate.isCleanDiscourseEpisode(ep, role) &&
+                                    matchesLangEpisode(ep) &&
+                                    matchesHomeGenreEpisode(ep)
+                            }
+                            .take(if (formatFilter == "osho") 12 else 6)
+                    }
                 }
                 val journalSeries = remember(
                     recommendations.bestOshoCollections,
@@ -1478,7 +1620,8 @@ fun HomeScreen(
                     journalHeroSeries?.slug,
                     journalHeroEpisode?.seriesSlug
                 ) {
-                    (genreExploreSeries + recommendations.bestOshoCollections + recommendations.deepDives + recommendations.quickListens)
+                    if (formatFilter != "osho" && formatFilter != "all") emptyList()
+                    else (genreExploreSeries + recommendations.bestOshoCollections + recommendations.deepDives + recommendations.quickListens)
                         .distinctBy { it.slug }
                         .filter {
                             it.slug !in continueSeriesSlugs &&
@@ -1489,86 +1632,174 @@ fun HomeScreen(
                                 matchesLangSeries(it) &&
                                 matchesHomeGenreSeries(it)
                         }
-                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
-                        .take(8)
+                        .let { list -> list.filter { !it.imageUrl.isNullOrBlank() } + list.filter { it.imageUrl.isNullOrBlank() } }
+                        .take(if (formatFilter == "osho") 14 else 8)
                 }
-                val journalBooks = remember(cleanAudiobookPool, continueSeriesSlugs, formatFilter) {
-                    cleanAudiobookPool
-                        .filter { it.slug !in continueSeriesSlugs }
-                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
-                        .take(if (formatFilter == "books") 10 else 6)
+                val journalBooks = remember(cleanAudiobookPool, continueSeriesSlugs, formatFilter, selectedHomeGenre) {
+                    if (formatFilter != "all" && formatFilter != "books") emptyList()
+                    else cleanAudiobookPool
+                        .filter {
+                            it.slug !in continueSeriesSlugs &&
+                                matchesHomeGenreSeries(it)
+                        }
+                        .take(if (formatFilter == "books") 14 else 6)
+                }
+                val journalHindiBooks = remember(recommendations.hindiAudiobooks, cleanAudiobookPool, formatFilter, langFilter, selectedHomeGenre, dislikedKeys) {
+                    if (formatFilter != "books" || langFilter == "english") emptyList()
+                    else (recommendations.hindiAudiobooks + cleanAudiobookPool)
+                        .distinctBy { it.slug }
+                        .filter {
+                            val isHindi = it.language.contains("hindi", true) ||
+                                it.slug.startsWith("yts:hindi:") ||
+                                it.title.any { c -> c in '\u0900'..'\u097F' }
+                            isHindi &&
+                                !dislikedKeys.contains(it.slug) &&
+                                matchesHomeGenreSeries(it) &&
+                                SpokenContentPurityGate.isStrictAudiobookSeries(
+                                    it,
+                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                )
+                        }
+                        .take(10)
+                }
+                val journalEnglishBooks = remember(recommendations.englishAudiobooks, cleanAudiobookPool, formatFilter, langFilter, selectedHomeGenre, dislikedKeys) {
+                    if (formatFilter != "books" || langFilter == "hindi") emptyList()
+                    else (recommendations.englishAudiobooks + cleanAudiobookPool)
+                        .distinctBy { it.slug }
+                        .filter {
+                            val isHindi = it.language.contains("hindi", true) ||
+                                it.slug.startsWith("yts:hindi:") ||
+                                it.title.any { c -> c in '\u0900'..'\u097F' }
+                            !isHindi &&
+                                !dislikedKeys.contains(it.slug) &&
+                                matchesHomeGenreSeries(it) &&
+                                SpokenContentPurityGate.isStrictAudiobookSeries(
+                                    it,
+                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                )
+                        }
+                        .take(10)
+                }
+                val journalBookPlaylists = remember(recommendations.audiobookPlaylists, formatFilter, langFilter, selectedHomeGenre, dislikedKeys) {
+                    if (formatFilter != "books") emptyList()
+                    else recommendations.audiobookPlaylists
+                        .distinctBy { it.slug }
+                        .filter {
+                            !dislikedKeys.contains(it.slug) &&
+                                matchesLangSeries(it) &&
+                                matchesHomeGenreSeries(it) &&
+                                SpokenContentPurityGate.isStrictAudiobookSeries(
+                                    it,
+                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                )
+                        }
+                        .take(10)
                 }
                 val journalPaths = remember(recommendations.madeForYouMixes, formatFilter) {
-                    if (formatFilter == "books" || formatFilter == "channels") emptyList()
-                    else recommendations.madeForYouMixes.take(6)
+                    when (formatFilter) {
+                        "books", "channels" -> emptyList()
+                        "osho" -> recommendations.madeForYouMixes.filter { mix ->
+                            mix.seriesList.any { inferSourceTypeFromSlug(it.slug, it.sourceType) == ContentSource.OSHO_WORLD }
+                        }.take(6)
+                        else -> recommendations.madeForYouMixes.take(6)
+                    }
                 }
                 val journalBridge = remember(recommendations.crossSourceBridgePairs, formatFilter) {
-                    if (formatFilter == "all" || formatFilter == "osho") recommendations.crossSourceBridgePairs.firstOrNull() else null
+                    if (formatFilter == "all") recommendations.crossSourceBridgePairs.firstOrNull() else null
                 }
                 val journalVideos = remember(
                     spotlightEpisodes,
+                    recommendations.trendingPodcasts,
                     formatFilter,
                     langFilter,
                     selectedHomeGenre,
                     journalHeroEpisode?.slug,
                     journalUpdateSlugs
                 ) {
-                    if (formatFilter != "all" && formatFilter != "channels") emptyList()
-                    else spotlightEpisodes.filter {
-                        isLandscapeVideoMedia(resolveEpisodeFrameSource(it), it.slug, it.imageUrl) &&
-                            it.slug != journalHeroEpisode?.slug &&
-                            it.slug !in journalUpdateSlugs &&
-                            matchesFormatSource(it.sourceType, it.seriesSlug) &&
-                            matchesLangEpisode(it) &&
-                            matchesHomeGenreEpisode(it)
-                    }.take(4)
+                    if (formatFilter != "all") emptyList()
+                    else (spotlightEpisodes + recommendations.trendingPodcasts)
+                        .distinctBy { it.slug }
+                        .filter { ep ->
+                            val role = YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                            isLandscapeVideoMedia(resolveEpisodeFrameSource(ep), ep.slug, ep.imageUrl) &&
+                                ep.slug != journalHeroEpisode?.slug &&
+                                ep.slug !in journalUpdateSlugs &&
+                                SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
+                                matchesLangEpisode(ep) &&
+                                matchesHomeGenreEpisode(ep)
+                        }.take(4)
                 }
                 val journalPaceEpisodes = remember(
                     combinedFeedEntries,
                     recommendations.trendingPodcasts,
+                    recommendations.channelEpisodes,
+                    recommendations.standoutOshoEpisodes,
                     spotlightEpisodes,
                     feedSort,
                     journalContinue,
                     journalHeroEpisode?.slug,
                     journalUpdateSlugs,
+                    journalPodcastDropSlugs,
                     formatFilter,
                     langFilter,
                     selectedHomeGenre,
                     dislikedKeys
                 ) {
-                    val continuedEpisodes = journalContinue.map { it.episodeSlug }.toSet()
-                    val primary = combinedFeedEntries.filterIsInstance<HomeFeedEntry.EpisodeItem>().map { it.episode }
-                    val filtered = (primary + recommendations.trendingPodcasts + spotlightEpisodes)
-                        .distinctBy { it.slug }
-                        .filter {
-                            it.slug !in continuedEpisodes &&
-                                it.slug != journalHeroEpisode?.slug &&
-                                it.slug !in journalUpdateSlugs &&
-                                !dislikedKeys.contains(it.seriesSlug) &&
-                                matchesFormatSource(it.sourceType, it.seriesSlug) &&
-                                matchesLangEpisode(it) &&
-                                matchesHomeGenreEpisode(it) &&
-                                SpokenContentPurityGate.evaluateEpisode(
-                                    it,
-                                    isAudiobookContext = formatFilter == "books"
-                                ).isClean
+                    if (formatFilter == "books") emptyList()
+                    else {
+                        val continuedEpisodes = journalContinue.map { it.episodeSlug }.toSet()
+                        val candidateEps = when (formatFilter) {
+                            "channels" -> (recommendations.channelEpisodes + recommendations.trendingPodcasts)
+                            "osho" -> emptyList()
+                            else -> (combinedFeedEntries.filterIsInstance<HomeFeedEntry.EpisodeItem>().map { it.episode } +
+                                recommendations.trendingPodcasts + spotlightEpisodes)
                         }
-                    when (feedSort) {
-                        "short" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isShortRuntime(it.durationMs) }
-                        "deep" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isDeepRuntime(it.durationMs) }
-                        else -> filtered
+                        val filtered = candidateEps
+                            .distinctBy { it.slug }
+                            .filter { ep ->
+                                val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
+                                val role = YouTubeSpokenClient.channelRoleForHandle(cid)
+                                val domainOk = when (formatFilter) {
+                                    "channels" -> SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)
+                                    else -> SpokenContentPurityGate.evaluateEpisode(ep, isAudiobookContext = false).isClean
+                                }
+                                ep.slug !in continuedEpisodes &&
+                                    ep.slug != journalHeroEpisode?.slug &&
+                                    ep.slug !in journalUpdateSlugs &&
+                                    (formatFilter != "channels" || ep.slug !in journalPodcastDropSlugs || candidateEps.size > journalPodcastDropSlugs.size) &&
+                                    !dislikedKeys.contains(ep.seriesSlug) &&
+                                    !dislikedKeys.contains(ep.slug) &&
+                                    domainOk &&
+                                    matchesLangEpisode(ep) &&
+                                    matchesHomeGenreEpisode(ep)
+                            }
+                        when (feedSort) {
+                            "short" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isShortRuntime(it.durationMs) }
+                            "deep" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isDeepRuntime(it.durationMs) }
+                            else -> filtered
+                        }
+                            .sortedWith(
+                                compareByDescending<DiscourseEpisode> {
+                                    if (formatFilter == "channels") SpokenContentPurityGate.computeRecencyScore(it.publishedDate)
+                                    else 0f
+                                }.thenByDescending { !it.imageUrl.isNullOrBlank() }
+                            )
+                            .take(if (formatFilter == "channels") 8 else 5)
                     }
-                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
-                        .take(5)
                 }
                 val journalChannels = remember(liveChannelPicks, formatFilter) {
                     if (formatFilter == "channels" || formatFilter == "all") {
-                        liveChannelPicks.sortedByDescending { !it.imageUrl.isNullOrBlank() }.take(8)
+                        val list = liveChannelPicks
+                        (list.filter { !it.imageUrl.isNullOrBlank() } + list.filter { it.imageUrl.isNullOrBlank() })
+                            .take(if (formatFilter == "channels") 14 else 8)
                     } else emptyList()
                 }
                 val journalHasContent = journalContinue.isNotEmpty() || journalHeroPick != null || journalUpdates.isNotEmpty() ||
-                    journalPaceEpisodes.isNotEmpty() || journalBooks.isNotEmpty() || journalSeries.isNotEmpty() ||
-                    journalPaths.isNotEmpty() || journalVideos.isNotEmpty() || journalChannels.isNotEmpty() || journalBridge != null
+                    journalPodcastDrops.isNotEmpty() || journalYouTubeDiscourses.isNotEmpty() ||
+                    journalPaceEpisodes.isNotEmpty() || journalBooks.isNotEmpty() || journalHindiBooks.isNotEmpty() ||
+                    journalEnglishBooks.isNotEmpty() || journalBookPlaylists.isNotEmpty() ||
+                    journalSeries.isNotEmpty() || journalPaths.isNotEmpty() || journalVideos.isNotEmpty() ||
+                    journalChannels.isNotEmpty() || journalBridge != null
 
                 PullToRefreshBox(
                     isRefreshing = isRefreshing,
@@ -1581,6 +1812,40 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                         contentPadding = PaddingValues(top = 12.dp, bottom = dockPad)
                     ) {
+                        if (selectedHomeGenre != "all" || langFilter != "all") {
+                            val modeTitle = when (formatFilter) {
+                                "osho" -> "Discourses"
+                                "channels" -> "Podcasts"
+                                "books" -> "Books"
+                                else -> "For you"
+                            }
+                            val activeDetails = buildList {
+                                if (selectedHomeGenre != "all") {
+                                    add(OshoGenreTaxonomy.shortLabelForGenreId(selectedHomeGenre))
+                                }
+                                if (langFilter != "all") {
+                                    add(langFilter.replaceFirstChar { it.uppercase() })
+                                }
+                            }.joinToString("  ·  ")
+                            item(key = "journal_context_strip", contentType = "context_strip") {
+                                HomeModeContextStrip(
+                                    modeLabel = modeTitle,
+                                    activeDetailLabel = activeDetails,
+                                    onResetFilters = {
+                                        langFilter = "all"
+                                        onSelectHomeGenre("all")
+                                        when (formatFilter) {
+                                            "books" -> onSelectLanguage("audiobooks")
+                                            "channels" -> onSelectLanguage("channels")
+                                            "osho" -> onSelectLanguage("osho")
+                                            else -> onSelectLanguage("all")
+                                        }
+                                    },
+                                    modifier = Modifier.padding(horizontal = screenMargin)
+                                )
+                            }
+                        }
+
                         if (journalContinue.isNotEmpty()) {
                             item(key = "journal_continue", contentType = "continue_listening") {
                                 Column(
@@ -1630,6 +1895,40 @@ fun HomeScreen(
                             }
                         }
 
+                        if (journalPodcastDrops.isNotEmpty() && formatFilter == "channels") {
+                            item(key = "journal_podcast_drops", contentType = "podcast_drops") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "New drops & recent videos",
+                                        modifier = Modifier.padding(horizontal = screenMargin),
+                                        actionLabel = "Inbox",
+                                        onActionClick = {
+                                            showWhatsNewSheet = true
+                                            onMarkWhatsNewSeen()
+                                        }
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalPodcastDrops, key = { "journal_pod_drop_${it.slug}" }) { ep ->
+                                            val isCurrent = ep.slug == activeEpisodeSlug
+                                            HomePodcastDropCard(
+                                                episode = ep,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onPlay = {
+                                                    if (isCurrent && isPlayerPlaying) onTogglePlayPause() else onPlayEpisodeDirect(ep)
+                                                },
+                                                onMoreClick = { quickActionEpisode = ep },
+                                                isTrending = ep.viewCount >= 1_000L
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         journalHeroPick?.let { entry ->
                             item(key = "journal_editorial_${entry.key}", contentType = "editorial") {
                                 val episode = (entry as? SpotlightEntry.PreviewEntry)?.card?.episode
@@ -1661,10 +1960,11 @@ fun HomeScreen(
                                 } ?: series?.let { formatSeriesMeta(it) } ?: entry.subtitle
                                 Column(modifier = Modifier.padding(horizontal = screenMargin)) {
                                     HomeJournalSectionHeader(
-                                        title = if (entry.sourceType == ContentSource.OSHO_WORLD) {
-                                            "Today's inquiry"
-                                        } else {
-                                            "Featured today"
+                                        title = when {
+                                            formatFilter == "books" -> "Featured audiobook"
+                                            formatFilter == "channels" -> "Featured conversation"
+                                            entry.sourceType == ContentSource.OSHO_WORLD -> "Today's inquiry"
+                                            else -> "Featured today"
                                         }
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
@@ -1713,7 +2013,7 @@ fun HomeScreen(
                             }
                         }
 
-                        if (journalUpdates.isNotEmpty()) {
+                        if (journalUpdates.isNotEmpty() && formatFilter == "all") {
                             item(key = "journal_updates", contentType = "followed_updates") {
                                 Column(
                                     modifier = Modifier.padding(horizontal = screenMargin),
@@ -1757,7 +2057,7 @@ fun HomeScreen(
                             }
                         }
 
-                        if (journalPaceEpisodes.isNotEmpty() && formatFilter != "books" && formatFilter != "channels") {
+                        if (journalPaceEpisodes.isNotEmpty() && (formatFilter == "all" || formatFilter == "channels")) {
                             item(key = "journal_pace", contentType = "pace_list") {
                                 Column(
                                     modifier = Modifier.padding(horizontal = screenMargin),
@@ -1769,7 +2069,7 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "For your pace",
+                                            text = if (formatFilter == "channels") "More podcast episodes" else "For your pace",
                                             style = OshoTypography.sectionHeader,
                                             color = CadenceTheme.colors.textPrimary,
                                             maxLines = 1,
@@ -1830,7 +2130,7 @@ fun HomeScreen(
                             item(key = "journal_discourse_series", contentType = "discourse_series") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     HomeJournalSectionHeader(
-                                        title = "Discourse series",
+                                        title = if (formatFilter == "osho") "Osho discourse series" else "Discourse series",
                                         modifier = Modifier.padding(horizontal = screenMargin),
                                         actionLabel = "Explore",
                                         onActionClick = onBrowseAllClick
@@ -1854,6 +2154,34 @@ fun HomeScreen(
                                                 artworkSlug = series.slug,
                                                 onClick = { onOpenSeries(series) },
                                                 onMoreClick = { quickActionSeries = series }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalYouTubeDiscourses.isNotEmpty() && (formatFilter == "osho" || (formatFilter == "all" && hasOshoEngagement))) {
+                            item(key = "journal_yt_discourses", contentType = "youtube_discourses") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Osho & spiritual talks on YouTube",
+                                        modifier = Modifier.padding(horizontal = screenMargin)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalYouTubeDiscourses, key = { "journal_yt_disc_${it.slug}" }) { episode ->
+                                            val isCurrent = episode.slug == activeEpisodeSlug
+                                            HomeDiscourseTalkCard(
+                                                episode = episode,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onPlay = {
+                                                    if (isCurrent && isPlayerPlaying) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                                                },
+                                                onMoreClick = { quickActionEpisode = episode }
                                             )
                                         }
                                     }
@@ -1894,7 +2222,7 @@ fun HomeScreen(
                             item(key = "journal_books", contentType = "bookshelf") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     HomeJournalSectionHeader(
-                                        title = "Bookshelf",
+                                        title = if (formatFilter == "books") "Picked for your taste" else "Bookshelf",
                                         modifier = Modifier.padding(horizontal = screenMargin),
                                         actionLabel = if (formatFilter == "books") null else "See all",
                                         onActionClick = if (formatFilter == "books") null else {
@@ -1910,19 +2238,90 @@ fun HomeScreen(
                                     ) {
                                         items(journalBooks, key = { "journal_book_${it.slug}" }) { book ->
                                             val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
-                                            CadenceShelfCard(
-                                                title = book.title,
-                                                metadata = book.channelName?.takeIf { it.isNotBlank() } ?: "Audiobook",
-                                                imageUrl = book.imageUrl,
-                                                sourceType = inferSourceTypeFromSlug(book.slug, book.sourceType),
-                                                width = 132.dp,
-                                                aspectRatio = 2f / 3f,
+                                            HomeBookCoverCard(
+                                                book = book,
                                                 isCurrent = isCurrent,
                                                 isPlaying = isCurrent && isPlayerPlaying,
-                                                preserveArtworkAspect = true,
-                                                containArtwork = true,
-                                                artworkSlug = book.slug,
-                                                onClick = { onOpenSeries(book) }
+                                                onOpen = { onOpenSeries(book) },
+                                                onMoreClick = { quickActionSeries = book }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalHindiBooks.isNotEmpty() && formatFilter == "books") {
+                            item(key = "journal_hindi_books", contentType = "hindi_bookshelf") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Hindi audiobooks",
+                                        modifier = Modifier.padding(horizontal = screenMargin)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalHindiBooks, key = { "journal_hi_book_${it.slug}" }) { book ->
+                                            val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
+                                            HomeBookCoverCard(
+                                                book = book,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onOpen = { onOpenSeries(book) },
+                                                onMoreClick = { quickActionSeries = book }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalEnglishBooks.isNotEmpty() && formatFilter == "books") {
+                            item(key = "journal_english_books", contentType = "english_bookshelf") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "English audiobooks",
+                                        modifier = Modifier.padding(horizontal = screenMargin)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalEnglishBooks, key = { "journal_en_book_${it.slug}" }) { book ->
+                                            val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
+                                            HomeBookCoverCard(
+                                                book = book,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onOpen = { onOpenSeries(book) },
+                                                onMoreClick = { quickActionSeries = book }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalBookPlaylists.isNotEmpty() && formatFilter == "books") {
+                            item(key = "journal_book_playlists", contentType = "book_playlists") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Complete book series",
+                                        modifier = Modifier.padding(horizontal = screenMargin)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalBookPlaylists, key = { "journal_pl_book_${it.slug}" }) { book ->
+                                            val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
+                                            HomeBookCoverCard(
+                                                book = book,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onOpen = { onOpenSeries(book) },
+                                                onMoreClick = { quickActionSeries = book }
                                             )
                                         }
                                     }
@@ -1963,10 +2362,15 @@ fun HomeScreen(
                             item(key = "journal_channels", contentType = "channel_rail") {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     HomeJournalSectionHeader(
-                                        title = "Thinkers and channels",
+                                        title = if (formatFilter == "channels") "Podcasters for you" else "Thinkers and channels",
                                         modifier = Modifier.padding(horizontal = screenMargin),
-                                        actionLabel = "Discover",
-                                        onActionClick = { onSelectLanguage("channels") }
+                                        actionLabel = if (formatFilter == "channels") null else "Discover",
+                                        onActionClick = if (formatFilter == "channels") null else {
+                                            {
+                                                formatFilter = "channels"
+                                                onSelectLanguage("channels")
+                                            }
+                                        }
                                     )
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = screenMargin),
@@ -4119,8 +4523,14 @@ fun HomeScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     langFilter = key
-                                    if (key != "all") formatFilter = "all"
-                                    onSelectLanguage(key)
+                                    val targetFetchLang = when {
+                                        key != "all" -> key
+                                        formatFilter == "books" -> "audiobooks"
+                                        formatFilter == "channels" -> "channels"
+                                        formatFilter == "osho" -> "osho"
+                                        else -> "all"
+                                    }
+                                    onSelectLanguage(targetFetchLang)
                                 }
                         ) {
                             Text(
@@ -4607,7 +5017,7 @@ private fun formatCompactRemaining(positionMs: Long, durationMs: Long): String {
 }
 
 private fun formatHomeEpisodeMetadata(episode: DiscourseEpisode): String {
-    val cleanSeries = cleanEditorialTitle(episode.seriesTitle)
+    val cleanSeries = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(episode.seriesTitle)
     val resolvedSource = resolveEpisodeFrameSource(episode)
     val seriesRepeatsTitle = subtitleKey(episode.title).let { titleKey ->
         val seriesKey = subtitleKey(cleanSeries)
@@ -4622,30 +5032,38 @@ private fun formatHomeEpisodeMetadata(episode: DiscourseEpisode): String {
             resolvedSource == ContentSource.YOUTUBE_CHANNEL -> "Podcast"
         else -> ""
     }
-    val duration = formatMediaDuration(episode.durationText, episode.durationMs)
-        .ifBlank { "Duration unavailable" }
-    return listOf(identity, duration)
-        .filter { it.isNotBlank() }
-        .joinToString("  ·  ")
-}
-
-private fun formatChannelDisplayMetadata(channel: DiscourseSeries): String {
-    val language = formatLanguageLabel(channel.language)
-    val isPodcastChannel = channel.sourceType == ContentSource.YOUTUBE_CHANNEL ||
-        channel.slug.startsWith("ytch:")
     return when {
-        isPodcastChannel && language.isNotBlank() -> "$language podcast"
-        isPodcastChannel -> "Podcast channel"
-        language.isNotBlank() -> "$language channel"
-        else -> "Spoken channel"
+        resolvedSource == ContentSource.OSHO_WORLD ->
+            com.oshostream.app.ui.util.DisplayMetaFormatter.formatDiscourseMeta(
+                speaker = identity.ifBlank { "Osho" },
+                durationText = episode.durationText,
+                durationMs = episode.durationMs,
+                isSeries = false
+            )
+        resolvedSource == ContentSource.YOUTUBE_PLAYLIST || episode.seriesSlug.startsWith("yts:") ->
+            com.oshostream.app.ui.util.DisplayMetaFormatter.formatBookMeta(
+                author = identity.ifBlank { "Audiobook" },
+                durationText = episode.durationText,
+                durationMs = episode.durationMs
+            )
+        else -> com.oshostream.app.ui.util.DisplayMetaFormatter.formatPodcastMeta(
+            creator = identity.ifBlank { "Podcast" },
+            publishedDate = episode.publishedDate,
+            durationText = episode.durationText,
+            durationMs = episode.durationMs,
+            viewCount = episode.viewCount,
+            isTrending = false
+        )
     }
 }
 
+private fun formatChannelDisplayMetadata(channel: DiscourseSeries): String =
+    com.oshostream.app.ui.util.DisplayMetaFormatter.formatChannelMeta(channel.language)
+
 private fun formatLanguageLabel(raw: String): String {
-    val value = raw
-        .substringBefore('•')
-        .substringBefore('|')
-        .trim()
+    val value = com.oshostream.app.ui.util.DisplayMetaFormatter.stripInternalJargon(
+        raw.substringBefore('•').substringBefore('|').trim()
+    )
     if (value.isBlank() || value.equals("all", true) || value.equals("channel", true) ||
         value.equals("unknown", true) || value.equals("n/a", true)
     ) {
@@ -4656,35 +5074,28 @@ private fun formatLanguageLabel(raw: String): String {
         .joinToString(", ") { part -> part.replaceFirstChar { it.titlecase() } }
 }
 
-private fun subtitleKey(raw: String): String = cleanEditorialTitle(raw)
+private fun subtitleKey(raw: String): String = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(raw)
     .lowercase()
     .replace(Regex("""\b(?:part|pt|episode|ep)?\s*\d+\s*$"""), "")
     .replace(Regex("""[^a-z0-9]+"""), "")
 
 private fun formatSeriesMeta(series: DiscourseSeries): String = when (series.sourceType) {
-    ContentSource.YOUTUBE_CHANNEL -> formatLanguageLabel(series.language).ifBlank { "Channel" }
-    ContentSource.YOUTUBE_VIDEO -> {
-        series.channelName?.takeIf { it.isNotBlank() }?.let(::cleanEditorialTitle)
-            ?: formatLanguageLabel(series.language).ifBlank { "Spoken Talk" }
-    }
-    ContentSource.YOUTUBE_PLAYLIST -> {
-        val format = when {
-            series.episodeCount == 1 -> "1 part • Book"
-            series.episodeCount > 1 -> "${series.episodeCount} parts • Book"
-            else -> "Audiobook"
-        }
-        val language = formatLanguageLabel(series.language)
-        listOf(format, language).filter { it.isNotBlank() }.joinToString(" • ")
-    }
-    ContentSource.OSHO_WORLD -> {
-        val parts = when {
-            series.episodeCount == 1 -> "1 part"
-            series.episodeCount > 1 -> "${series.episodeCount} parts"
-            else -> "Series"
-        }
-        val language = formatLanguageLabel(series.language).ifBlank { "Audio" }
-        "$parts • $language"
-    }
+    ContentSource.YOUTUBE_CHANNEL -> com.oshostream.app.ui.util.DisplayMetaFormatter.formatChannelMeta(series.language)
+    ContentSource.YOUTUBE_VIDEO -> com.oshostream.app.ui.util.DisplayMetaFormatter.formatBookMeta(
+        author = series.channelName?.takeIf { it.isNotBlank() } ?: "Audiobook",
+        language = series.language
+    )
+    ContentSource.YOUTUBE_PLAYLIST -> com.oshostream.app.ui.util.DisplayMetaFormatter.formatBookMeta(
+        author = series.channelName?.takeIf { it.isNotBlank() } ?: "Audiobook",
+        episodeCount = series.episodeCount,
+        language = series.language
+    )
+    ContentSource.OSHO_WORLD -> com.oshostream.app.ui.util.DisplayMetaFormatter.formatDiscourseMeta(
+        speaker = "Osho",
+        episodeCount = series.episodeCount,
+        language = series.language,
+        isSeries = true
+    )
 }
 
 @Composable

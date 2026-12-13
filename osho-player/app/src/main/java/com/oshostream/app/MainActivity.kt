@@ -579,7 +579,12 @@ fun CadenceRoot(
         { series: DiscourseSeries -> pushSeries(series.slug, series) }
     }
 
-    CompositionLocalProvider(LocalBottomDockInset provides measuredDockHeightDp) {
+    val effectiveDockInset = maxOf(
+        measuredDockHeightDp,
+        116.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    )
+
+    CompositionLocalProvider(LocalBottomDockInset provides effectiveDockInset) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1108,6 +1113,7 @@ private fun SearchTabRoute(
     val allSeries by vm.seriesList.collectAsStateWithLifecycle()
     val fullSeriesList by vm.fullSeriesList.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
+    val followedChannels by vm.followedChannels.collectAsStateWithLifecycle()
     val followedChannelIds by vm.followedChannelIds.collectAsStateWithLifecycle()
     val savedSlugs by vm.savedSeriesSlugs.collectAsStateWithLifecycle()
     val isSearching by vm.isSearching.collectAsStateWithLifecycle()
@@ -1119,11 +1125,54 @@ private fun SearchTabRoute(
     val pinnedSearches by vm.pinnedSearches.collectAsStateWithLifecycle()
     val pastedLinkTarget by vm.pastedLinkTarget.collectAsStateWithLifecycle()
     val recentSearchEntities by vm.recentSearchEntities.collectAsStateWithLifecycle()
+    val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+    val channelPicks = recommendations.channelPicks
+    val recommendedSeries = remember(recommendations) {
+        val buckets = listOf(
+            recommendations.audiobookPicks,
+            recommendations.deepDives,
+            recommendations.quickListens,
+            recommendations.becauseSeries,
+            recommendations.bestOshoCollections
+        )
+        buildList {
+            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (b in buckets) {
+                    if (i < b.size) add(b[i])
+                }
+            }
+        }.distinctBy { it.slug }
+    }
+    val previewCandidates = remember(recommendations) {
+        val buckets = listOf(
+            recommendations.trendingPodcasts,
+            recommendations.channelEpisodes,
+            recommendations.previewCards.map { it.episode },
+            recommendations.standoutOshoEpisodes
+        )
+        buildList {
+            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (b in buckets) {
+                    if (i < b.size) add(b[i])
+                }
+            }
+        }.distinctBy { it.slug }
+            .filter { !it.imageUrl.isNullOrBlank() }
+            .take(8)
+    }
     val playbackState by remember(vm) {
         vm.playerController.uiState
             .map { Triple(it.currentEpisode?.slug, it.currentEpisode?.seriesSlug, it.isPlaying) }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = Triple(null, null, false))
+    val previewState by remember(vm) {
+        vm.playerController.uiState
+            .map { it.previewEpisodeSlug to it.isPreviewPlaying }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+    val tasteSummary by vm.profileTasteSummary.collectAsStateWithLifecycle()
     val genreExploreSeries by vm.genreExploreSeries.collectAsStateWithLifecycle()
     val genreExploreEpisodes by vm.genreExploreEpisodes.collectAsStateWithLifecycle()
     val isLoadingGenreExplore by vm.isLoadingGenreExplore.collectAsStateWithLifecycle()
@@ -1136,13 +1185,17 @@ private fun SearchTabRoute(
         quoteResults = quoteResults,
         allSeries = fullSeriesList.ifEmpty { allSeries },
         searchHistory = searchHistory,
+        followedChannels = followedChannels,
         followedChannelIds = followedChannelIds,
         savedSlugs = savedSlugs,
         isSearching = isSearching,
+        channelPicks = channelPicks,
+        recommendedSeries = recommendedSeries,
         downloadedSeriesSlugs = downloadedSeriesSlugs,
         searchDownloadedOnly = searchDownloadedOnly,
         searchLengthFilter = searchLengthFilter,
         pinnedSearches = pinnedSearches,
+        personalizedThemes = tasteSummary.topThemes,
         pastedLinkTarget = pastedLinkTarget,
         searchFocusTick = searchFocusTick,
         activeEpisodeSlug = playbackState.first,
@@ -1175,9 +1228,14 @@ private fun SearchTabRoute(
             vm.recordSearchEngagement()
             vm.playOrToggleEpisodeDirect(ep)
         },
+        onRecordSearchEngagement = vm::recordSearchEngagement,
         recentSearchEntities = recentSearchEntities,
+        previewCandidates = previewCandidates,
+        activePreviewSlug = previewState.first,
+        isPreviewPlaying = previewState.second,
         onRecordSearchEntityHit = vm::recordSearchEntityHit,
         onRemoveRecentEntity = vm::removeRecentSearchEntity,
+        onTogglePreviewClip = vm::toggleSearchPreviewClip,
         onExplainSearchMatch = vm::explainSearchMatch,
         onAddSeriesToQueueNext = vm::addSearchSeriesToQueueNext,
         onDismissRecommendation = vm::dismissRecommendation,

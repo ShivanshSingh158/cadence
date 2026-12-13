@@ -123,7 +123,8 @@ data class DiscourseEpisode(
     val spokenFormat: String = "",
     val likeRatio: Float = 0f,
     val recommendationReason: String = "",
-    val creatorHandle: String = ""
+    val creatorHandle: String = "",
+    val viewCount: Long = 0L
 )
 
 @Serializable

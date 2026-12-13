@@ -1210,11 +1210,7 @@ fun SeriesDetailScreen(
                                     }
                                     Text(
                                         text = cleanEditorialTitle(decodeHtmlEntities(ep.title)),
-                                        color = when {
-                                            isCurrent -> OshoColors.AccentGlow
-                                            isCompleted -> OshoColors.TextSecondary
-                                            else -> Color.White
-                                        },
+                                        color = if (isCurrent) CadenceTheme.colors.accent else CadenceTheme.colors.textPrimary,
                                         fontSize = 14.5.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 2,
@@ -1463,11 +1459,7 @@ fun SeriesDetailScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = cleanEditorialTitle(decodeHtmlEntities(ep.title)),
-                                        color = when {
-                                            isCurrent -> OshoColors.AccentGlow
-                                            isCompleted -> OshoColors.TextSecondary
-                                            else -> Color.White
-                                        },
+                                        color = if (isCurrent) CadenceTheme.colors.accent else CadenceTheme.colors.textPrimary,
                                         fontSize = 14.5.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 1,

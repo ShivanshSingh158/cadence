@@ -1,0 +1,130 @@
+"""Publishes Supabase catalog/vectors and builds Vercel CDN static latest_v2.json bundle."""
+
+import gzip
+import json
+import os
+from pathlib import Path
+from typing import Dict, List
+import requests
+
+from .purity_gate import MIN_TRENDING_PODCAST_SEC
+
+
+def build_home_bundle(
+    collected: Dict,
+    similar_map: Dict[str, List[str]],
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+) -> Dict:
+    episodes = collected.get("episodes", [])
+    channels = collected.get("channels", [])
+    audiobooks = collected.get("audiobooks", [])
+
+    pod_eps = [e for e in episodes if e.get("role") == "PODCASTER"]
+    disc_eps = [e for e in episodes if e.get("role") == "DISCOURSE"]
+
+    podcasts_fresh = sorted(pod_eps, key=lambda e: e.get("age_hours", 999.0))[:32]
+    trending_podcasts = sorted(
+        [
+            e for e in pod_eps
+            if e.get("age_hours", 999.0) <= 336.0
+            and (e.get("duration_ms", 0) == 0 or e.get("duration_ms", 0) >= MIN_TRENDING_PODCAST_SEC * 1000)
+        ],
+        key=lambda e: e.get("velocity_score", 0.0),
+        reverse=True,
+    )[:24]
+    youtube_discourses = sorted(disc_eps, key=lambda e: e.get("age_hours", 999.0))[:20]
+
+    for item in channels + audiobooks:
+        item["similar_slugs"] = similar_map.get(item["slug"], [])
+
+    return {
+        "schema_version": 2,
+        "generated_at": collected.get("generated_at", ""),
+        "embedding_model": embedding_model,
+        "podcasts_fresh": podcasts_fresh,
+        "trending_podcasts": trending_podcasts,
+        "youtube_discourses": youtube_discourses,
+        "audiobooks": audiobooks,
+        "channels": [c for c in channels if c.get("role") == "PODCASTER"],
+        "discourse_channels": [c for c in channels if c.get("role") == "DISCOURSE"],
+        "similar_by_slug": similar_map,
+    }
+
+
+def write_vercel_bundle(bundle: Dict, output_path: Path) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+    output_path.write_text(serialized, encoding="utf-8")
+    # Also emit .json.gz alongside for R2/CDN inspection when needed
+    gz_path = output_path.with_suffix(".json.gz")
+    with gzip.open(gz_path, "wb") as f:
+        f.write(serialized.encode("utf-8"))
+
+
+def upsert_supabase_catalog(
+    supabase_url: str,
+    service_role_key: str,
+    collected: Dict,
+    embeddings: Dict[str, List[float]],
+    similar_map: Dict[str, List[str]],
+) -> None:
+    if not supabase_url or not service_role_key:
+        return
+    base = supabase_url.rstrip("/")
+    if base.endswith("/rest/v1"):
+        base = base[: -len("/rest/v1")]
+    headers = {
+        "apikey": service_role_key,
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates",
+    }
+    # Modern `sb_secret_...` keys are non-JWT opaque keys rejected if passed as Bearer; legacy JWTs need Bearer.
+    if not service_role_key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {service_role_key}"
+    catalog_rows = []
+    for item in collected.get("channels", []) + collected.get("audiobooks", []):
+        slug = item["slug"]
+        vec = embeddings.get(slug)
+        catalog_rows.append({
+            "slug": slug,
+            "channel_uc_id": item.get("channel_uc_id", ""),
+            "role": item["role"],
+            "title": item["title"],
+            "author_or_host": item.get("author_or_host", ""),
+            "language": item.get("language", "english"),
+            "artwork_url": item.get("artwork_url", ""),
+            "metadata_json": {"subtitle": item.get("subtitle", "")},
+            **({"embedding": vec} if vec else {}),
+            "similar_slugs": similar_map.get(slug, []),
+        })
+    if catalog_rows:
+        requests.post(
+            f"{base}/rest/v1/discovery_catalog",
+            headers=headers,
+            json=catalog_rows,
+            timeout=25,
+        )
+
+    ep_rows = []
+    for ep in collected.get("episodes", [])[:150]:
+        ep_rows.append({
+            "slug": ep["slug"],
+            "series_slug": ep["series_slug"],
+            "role": ep["role"],
+            "language": ep["language"],
+            "title": ep["title"],
+            "creator_name": ep["series_title"],
+            "duration_ms": ep.get("duration_ms", 0),
+            "view_count": ep.get("view_count", 0),
+            "published_at": ep["published_at"],
+            "velocity_score": ep.get("velocity_score", 0.0),
+            "thumbnail_url": ep.get("thumbnail_url", ""),
+            "is_hero_eligible": ep.get("is_hero_eligible", False),
+        })
+    if ep_rows:
+        requests.post(
+            f"{base}/rest/v1/discovery_episodes",
+            headers=headers,
+            json=ep_rows,
+            timeout=25,
+        )

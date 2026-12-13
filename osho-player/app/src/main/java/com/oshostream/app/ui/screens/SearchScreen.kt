@@ -42,9 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
@@ -88,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -113,12 +113,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oshostream.app.data.local.FollowedChannelEntity
 import com.oshostream.app.data.local.OshoGenreTaxonomy
+import com.oshostream.app.data.local.RecommendationEngine
 import com.oshostream.app.data.local.SearchHistoryEntity
+import com.oshostream.app.data.local.SpokenContentPurityGate
 import com.oshostream.app.data.local.SpokenGenreL1
 import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
+import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.ui.components.AnimatedEqualizerBars
 import com.oshostream.app.ui.components.CadenceFilterChip
 import com.oshostream.app.ui.components.CadenceFollowButton
@@ -133,8 +137,10 @@ import com.oshostream.app.ui.components.SkeletonMediaVariant
 import com.oshostream.app.ui.components.rememberDelayedSkeletonVisible
 import com.oshostream.app.ui.components.OshoBottomSheet
 import com.oshostream.app.ui.components.OshoEmptyState
+import com.oshostream.app.ui.components.OshoFollowPill
 import com.oshostream.app.ui.components.OshoPlayCircleButton
 import com.oshostream.app.ui.components.OshoSectionHeader
+import com.oshostream.app.ui.components.OshoSeriesCoverCard
 import com.oshostream.app.ui.components.OshoSheetOptionRow
 import com.oshostream.app.ui.components.OshoTopTabHeader
 import com.oshostream.app.ui.components.OshoTrackRowSkeletonList
@@ -150,23 +156,15 @@ import com.oshostream.app.ui.util.formatDuration
 import com.oshostream.app.ui.viewmodel.QuoteSearchHit
 import kotlin.math.roundToInt
 
-private data class SearchLandingFormat(
-    val label: String,
+private data class CategoryTileStyle(
+    val title: String,
+    val subtitle: String,
+    val tintHex: Long,
     val icon: ImageVector,
-    val onClick: () -> Unit
+    val coverUrl: String? = null,
+    val sourceType: ContentSource = ContentSource.OSHO_WORLD,
+    val onClickAction: () -> Unit
 )
-
-private fun searchTopicIcon(genreId: String): ImageVector = when (genreId) {
-    "eastern_wisdom" -> Icons.Default.SelfImprovement
-    "philosophy_ideas" -> Icons.Default.Explore
-    "psychology_mind" -> Icons.Default.Psychology
-    "science_cosmos" -> Icons.Default.Science
-    "history_society" -> Icons.Default.Public
-    "founders_wealth" -> Icons.AutoMirrored.Filled.TrendingUp
-    "literature_epics" -> Icons.AutoMirrored.Filled.MenuBook
-    "calm_focus" -> Icons.Default.Bedtime
-    else -> Icons.Default.Search
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -178,13 +176,17 @@ fun SearchScreen(
     quoteResults: List<QuoteSearchHit>,
     allSeries: List<DiscourseSeries>,
     searchHistory: List<SearchHistoryEntity>,
+    followedChannels: List<FollowedChannelEntity>,
     followedChannelIds: Set<String>,
     savedSlugs: Set<String>,
     isSearching: Boolean,
+    channelPicks: List<DiscourseSeries> = emptyList(),
+    recommendedSeries: List<DiscourseSeries> = emptyList(),
     downloadedSeriesSlugs: Set<String> = emptySet(),
     searchDownloadedOnly: Boolean = false,
     searchLengthFilter: String = "all",
     pinnedSearches: List<String> = emptyList(),
+    personalizedThemes: List<String> = emptyList(),
     pastedLinkTarget: DiscourseSeries? = null,
     searchFocusTick: Int = 0,
     activeEpisodeSlug: String? = null,
@@ -218,9 +220,14 @@ fun SearchScreen(
     isLoadingGenreExplore: Boolean = false,
     onExploreGenre: (String) -> Unit = {},
     onPlayEpisodeDirect: (DiscourseEpisode) -> Unit = {},
+    onRecordSearchEngagement: () -> Unit = {},
     recentSearchEntities: List<DiscourseSeries> = emptyList(),
+    previewCandidates: List<DiscourseEpisode> = emptyList(),
+    activePreviewSlug: String? = null,
+    isPreviewPlaying: Boolean = false,
     onRecordSearchEntityHit: (DiscourseSeries, Boolean) -> Unit = { _, _ -> },
     onRemoveRecentEntity: (String) -> Unit = {},
+    onTogglePreviewClip: (DiscourseEpisode) -> Unit = {},
     onExplainSearchMatch: (DiscourseSeries) -> String = { "Matched your search" },
     onAddSeriesToQueueNext: (DiscourseSeries) -> Unit = {},
     onDismissRecommendation: (String, String) -> Unit = { _, _ -> },
@@ -246,12 +253,15 @@ fun SearchScreen(
     val headerCollapseRangePx = with(density) { 52.dp.toPx() }
     var idleCollapseOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(results, genreExploreEpisodes) {
+    LaunchedEffect(results, channelPicks, recommendedSeries, genreExploreEpisodes, previewCandidates) {
         val urls = buildList {
             results.take(18).forEach { add(it.imageUrl) }
+            previewCandidates.take(8).forEach { add(it.imageUrl) }
             genreExploreEpisodes.take(10).forEach { add(it.imageUrl) }
+            channelPicks.take(8).forEach { add(it.imageUrl) }
+            recommendedSeries.take(8).forEach { add(it.imageUrl) }
         }
-        ThumbnailPrefetcher.prefetch(context, urls, targetSizePx = 280, maxCount = 20)
+        ThumbnailPrefetcher.prefetch(context, urls, targetSizePx = 280, maxCount = 28)
     }
 
     LaunchedEffect(searchFocusTick) {
@@ -736,6 +746,15 @@ fun SearchScreen(
 
                     "focused_recents" -> {
                         val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
+                        val starterTopics = remember(personalizedThemes) {
+                            val dynamicSeeds = personalizedThemes.mapNotNull { tid ->
+                                RecommendationEngine.MASTER_THEMES.firstOrNull { it.id == tid }?.queryKeyword
+                            }
+                            (dynamicSeeds + listOf(
+                                "carl jung", "ashtavakra gita", "dostoevsky",
+                                "vedanta", "marcus aurelius", "zen meditation", "philosophize this"
+                            )).distinct().take(8)
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 10.dp, bottom = dockPad),
@@ -756,10 +775,9 @@ fun SearchScreen(
                             if (recentSearchEntities.isNotEmpty() || validTextHistory.isNotEmpty()) {
                                 item(key = "focused_recents_hdr") {
                                     OshoSectionHeader(
-                                        title = "Recent searches",
+                                        title = "Recents",
                                         actionLabel = "Clear all",
-                                        onActionClick = onClearAllHistory,
-                                        showActionChevron = false
+                                        onActionClick = onClearAllHistory
                                     )
                                 }
                                 items(
@@ -802,7 +820,7 @@ fun SearchScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             val kindLabel = when {
-                                                isCh -> "Channel"
+                                                isCh -> "Channel • ${ent.channelName ?: "Podcast"}"
                                                 isDirectPlayItem(ent) -> "Talk • ${ent.channelName ?: ent.language}"
                                                 ent.sourceType == ContentSource.OSHO_WORLD -> "Discourse Series • ${ent.episodeCount} talks"
                                                 else -> "Audiobook • ${ent.channelName ?: ent.language}"
@@ -875,6 +893,14 @@ fun SearchScreen(
                                             )
                                         }
                                         CadenceIconButton(
+                                            icon = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = "Fill query ${hist.queryText}",
+                                            onClick = { onQueryChange(hist.queryText) },
+                                            tint = OshoColors.TextTertiary,
+                                            iconSize = 16.dp,
+                                            modifier = Modifier.rotate(-135f)
+                                        )
+                                        CadenceIconButton(
                                             icon = Icons.Default.Clear,
                                             contentDescription = "Remove ${hist.queryText}",
                                             onClick = { onDeleteHistory(hist.queryText) },
@@ -883,98 +909,215 @@ fun SearchScreen(
                                         )
                                     }
                                 }
+                            } else {
+                                item(key = "focused_starters_hdr") {
+                                    OshoSectionHeader("Explore Spoken Ideas")
+                                }
+                                items(starterTopics, key = { "st_$it" }) { topic ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                focusManager.clearFocus()
+                                                isSearchFocused = false
+                                                onQueryChange(topic)
+                                                onSubmitSearch()
+                                            }
+                                            .padding(horizontal = OshoSpacing.ScreenGutter, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(OshoColors.SurfaceCardL1),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Search,
+                                                contentDescription = null,
+                                                tint = OshoColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = topic.replaceFirstChar { it.uppercase() },
+                                            color = Color.White,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
                     "idle" -> {
-                        val landingDockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
-                        val formatOptions = listOf(
-                            SearchLandingFormat("Discourses", Icons.Default.SelfImprovement) {
-                                focusManager.clearFocus()
-                                activeCategoryHeader = "Discourses" to "Talks and series from Osho and trusted teachers"
-                                onBrowseCategorySearch("all", "Osho")
-                            },
-                            SearchLandingFormat("Audiobooks", Icons.AutoMirrored.Filled.MenuBook) {
-                                focusManager.clearFocus()
-                                activeCategoryHeader = "Audiobooks" to "Full-length books and long-form narration"
-                                onBrowseCategorySearch("audiobooks", "Audiobooks")
-                            },
-                            SearchLandingFormat("Podcasts", Icons.Default.Podcasts) {
-                                focusManager.clearFocus()
-                                activeCategoryHeader = "Podcasts" to "Conversations, interviews and verified channels"
-                                onBrowseCategorySearch("channels", "Podcast")
-                            },
-                            SearchLandingFormat("Quotes", Icons.Default.FormatQuote) {
-                                focusManager.clearFocus()
-                                activeCategoryHeader = "Quotes" to "Search ideas inside available transcripts"
-                                onBrowseCategorySearch("quotes", "meditation")
+                        val searchDockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
+                        // Strictly MMR-diverse Cross-Source picks: max 3 Osho, max 1 per series family & creator!
+                        val explorePicks = remember(recommendedSeries, allSeries) {
+                            val pool = (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
+                                .distinctBy { it.slug }
+                            val seenFamilies = HashSet<String>()
+                            val seenCreators = HashSet<String>()
+                            var oshoAdded = 0
+                            val diverse = mutableListOf<DiscourseSeries>()
+                            for (s in pool) {
+                                if (diverse.size >= 12) break
+                                if (s.sourceType == ContentSource.OSHO_WORLD && oshoAdded >= 3) continue
+                                val titleBase = s.title.lowercase()
+                                    .substringBefore(" vol")
+                                    .substringBefore(":")
+                                    .replace(Regex("[^a-z0-9 ]"), " ")
+                                    .trim()
+                                    .split(Regex("\\s+"))
+                                    .take(2)
+                                    .joinToString("-")
+                                val famKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
+                                    "osho_${titleBase.ifBlank { s.slug }}"
+                                } else {
+                                    s.slug.replace(Regex("-vol-?\\d+"), "").replace(Regex("-\\d+$"), "").lowercase()
+                                }
+                                val crKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
+                                    famKey
+                                } else {
+                                    (s.channelId ?: s.channelName ?: famKey).lowercase()
+                                }
+                                if (famKey in seenFamilies || crKey in seenCreators) continue
+                                if (s.sourceType != ContentSource.OSHO_WORLD &&
+                                    !SpokenContentPurityGate.evaluateTrack(
+                                        title = s.title,
+                                        uploader = s.channelName.orEmpty(),
+                                        episodeCount = s.episodeCount.coerceAtLeast(2),
+                                        isTrustedTier0 = s.slug.startsWith("rss:") || YouTubeSpokenClient.isCuratedHandle(s.channelId)
+                                    ).isClean
+                                ) continue
+                                seenFamilies.add(famKey)
+                                seenCreators.add(crKey)
+                                if (s.sourceType == ContentSource.OSHO_WORLD) oshoAdded++
+                                diverse.add(s)
                             }
-                        )
-                        val topicLabels = mapOf(
-                            "eastern_wisdom" to "Eastern Wisdom",
-                            "philosophy_ideas" to "Philosophy & Ideas",
-                            "psychology_mind" to "Mind & Psychology",
-                            "science_cosmos" to "Science & Cosmos",
-                            "history_society" to "History & Culture",
-                            "founders_wealth" to "Founders & Wealth",
-                            "literature_epics" to "World Literature",
-                            "calm_focus" to "Calm & Sleep"
-                        )
+                            diverse
+                        }
 
                         LazyColumn(
                             state = idleListState,
-                            verticalArrangement = Arrangement.spacedBy(28.dp),
-                            contentPadding = PaddingValues(top = 14.dp, bottom = landingDockPad)
+                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = searchDockPad)
                         ) {
-                            if (pastedLinkTarget != null) {
-                                item(key = "landing_pasted_link") {
-                                    DirectLinkBanner(
-                                        target = pastedLinkTarget,
-                                        onOpen = {
-                                            focusManager.clearFocus()
-                                            isSearchFocused = false
-                                            onOpenSeries(pastedLinkTarget)
-                                        }
-                                    )
-                                }
-                            }
-
-                            item(key = "landing_formats") {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    OshoSectionHeader("Browse by format")
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        items(formatOptions, key = { it.label }) { format ->
-                                            Surface(
-                                                color = OshoColors.SurfaceElevatedL2,
-                                                shape = CircleShape,
-                                                border = BorderStroke(1.dp, OshoColors.DividerHairline),
-                                                modifier = Modifier
-                                                    .height(40.dp)
-                                                    .clip(CircleShape)
-                                                    .oshoPressClickable(pressedScale = 0.95f, onClick = format.onClick)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            // Zone 1: Recent Entities / Queries Strip (only shown when clean recents exist)
+                            if (recentSearchEntities.isNotEmpty() || validTextHistory.isNotEmpty()) {
+                                item(key = "sec_history") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        val idleHistoryChips = remember(validTextHistory) { validTextHistory.take(6) }
+                                        OshoSectionHeader(
+                                            title = "Recently Searched",
+                                            actionLabel = "Clear all",
+                                            onActionClick = onClearAllHistory
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            items(
+                                                recentSearchEntities.take(6),
+                                                key = { "rent_${it.slug}" }
+                                            ) { ent ->
+                                                val isCh = ent.sourceType == ContentSource.YOUTUBE_CHANNEL
+                                                val chId = ent.channelId ?: ent.slug.removePrefix("ytch:")
+                                                val art = if (isCh) {
+                                                    ent.imageUrl?.takeIf { it.isNotBlank() } ?: resolveChannelAvatar(chId)
+                                                } else ent.imageUrl
+                                                Surface(
+                                                    color = OshoColors.SurfaceCardL1,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(0.65.dp, OshoColors.DividerHairline),
+                                                    modifier = Modifier
+                                                        .width(172.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            focusManager.clearFocus()
+                                                            onRecordSearchEntityHit(ent, isDirectPlayItem(ent))
+                                                            if (isDirectPlayItem(ent)) onPlaySeriesDirect(ent)
+                                                            else onOpenSeries(ent)
+                                                        }
                                                 ) {
-                                                    Icon(
-                                                        imageVector = format.icon,
-                                                        contentDescription = null,
-                                                        tint = OshoColors.TextSecondary,
-                                                        modifier = Modifier.size(17.dp)
-                                                    )
-                                                    Text(
-                                                        text = format.label,
-                                                        color = OshoColors.TextPrimary,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.padding(start = 8.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        DiscourseArtwork(
+                                                            imageUrl = art,
+                                                            sourceType = ent.sourceType,
+                                                            fallbackTitle = ent.title,
+                                                            modifier = Modifier.size(36.dp),
+                                                            cornerRadius = if (isCh) 18 else 6
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text(
+                                                            text = ent.title,
+                                                            color = Color.White,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        CadenceIconButton(
+                                                            icon = Icons.Default.Clear,
+                                                            contentDescription = "Remove ${ent.title}",
+                                                            onClick = { onRemoveRecentEntity(ent.slug) },
+                                                            tint = OshoColors.TextTertiary,
+                                                            iconSize = 15.dp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            items(
+                                                idleHistoryChips,
+                                                key = { "rchip_${it.queryText}" }
+                                            ) { hist ->
+                                                val isPinned = pinnedSearches.any { it.equals(hist.queryText, true) }
+                                                Surface(
+                                                    color = if (isPinned) OshoColors.AccentGlowSoft else OshoColors.SurfaceElevatedL2,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .combinedClickable(
+                                                            onClick = {
+                                                                focusManager.clearFocus()
+                                                                onQueryChange(hist.queryText)
+                                                                onSubmitSearch()
+                                                            },
+                                                            onLongClick = { onTogglePinSearch(hist.queryText) }
+                                                        )
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(start = 11.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            if (isPinned) Icons.Default.PushPin else Icons.Default.History,
+                                                            contentDescription = null,
+                                                            tint = if (isPinned) OshoColors.AccentGlow else OshoColors.TextSecondary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            hist.queryText,
+                                                            color = OshoColors.TextPrimary,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                        CadenceIconButton(
+                                                            icon = Icons.Default.Clear,
+                                                            contentDescription = "Remove ${hist.queryText}",
+                                                            onClick = { onDeleteHistory(hist.queryText) },
+                                                            tint = OshoColors.TextSecondary,
+                                                            iconSize = 15.dp
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -982,65 +1125,159 @@ fun SearchScreen(
                                 }
                             }
 
-                            item(key = "landing_topics") {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    OshoSectionHeader("Explore by topic")
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        OshoGenreTaxonomy.ALL_L1_GENRES.chunked(2).forEach { pair ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                pair.forEach { genre ->
-                                                    val tileShape = RoundedCornerShape(12.dp)
-                                                    Surface(
-                                                        color = OshoColors.SurfaceCardL1,
-                                                        shape = tileShape,
-                                                        border = BorderStroke(1.dp, OshoColors.DividerHairline),
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(80.dp)
-                                                            .clip(tileShape)
-                                                            .oshoPressClickable(pressedScale = 0.96f) {
-                                                                focusManager.clearFocus()
-                                                                isSearchFocused = false
-                                                                selectedAtlasL1 = genre
-                                                                val defaultL2 = OshoGenreTaxonomy.L2_BY_L1[genre.id]?.firstOrNull()?.id
-                                                                selectedAtlasL2Id = defaultL2
-                                                                if (defaultL2 != null) onExploreGenre(defaultL2)
-                                                            }
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            // Zone 2: Talks & Essays You Can Preview (tall visual story cards)
+                            if (previewCandidates.isNotEmpty()) {
+                                item(key = "sec_preview_stories") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OshoSectionHeader("Talks & essays you can preview")
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            items(
+                                                previewCandidates,
+                                                key = { "prev_${it.slug}" }
+                                            ) { ep ->
+                                                val isActivePrev = activePreviewSlug == ep.slug && isPreviewPlaying
+                                                Surface(
+                                                    color = OshoColors.SurfaceCardL1,
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    border = BorderStroke(
+                                                        width = if (isActivePrev) 1.dp else 0.7.dp,
+                                                        color = if (isActivePrev) OshoColors.AccentGlow else OshoColors.DividerHairline
+                                                    ),
+                                                    modifier = Modifier
+                                                        .size(width = 152.dp, height = 204.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .clickable {
+                                                            focusManager.clearFocus()
+                                                            onTogglePreviewClip(ep)
+                                                        }
+                                                ) {
+                                                    Box(modifier = Modifier.fillMaxSize()) {
+                                                        DiscourseArtwork(
+                                                            imageUrl = ep.imageUrl,
+                                                            sourceType = ep.sourceType,
+                                                            fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            cornerRadius = 14
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .background(
+                                                                    Brush.verticalGradient(
+                                                                        listOf(
+                                                                            Color.Black.copy(alpha = 0.25f),
+                                                                            Color.Black.copy(alpha = 0.12f),
+                                                                            Color.Black.copy(alpha = 0.88f)
+                                                                        )
+                                                                    )
+                                                                )
+                                                        )
+                                                        // Top-left compact preview pill
+                                                        Surface(
+                                                            color = if (isActivePrev) OshoColors.AccentPrimary else Color.Black.copy(alpha = 0.56f),
+                                                            shape = CircleShape,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopStart)
+                                                                .padding(8.dp)
                                                         ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(36.dp)
-                                                                    .clip(RoundedCornerShape(10.dp))
-                                                                    .background(OshoColors.SurfaceElevatedL2),
-                                                                contentAlignment = Alignment.Center
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                             ) {
                                                                 Icon(
-                                                                    imageVector = searchTopicIcon(genre.id),
+                                                                    imageVector = if (isActivePrev) Icons.Default.Pause else Icons.AutoMirrored.Filled.VolumeUp,
                                                                     contentDescription = null,
-                                                                    tint = OshoColors.TextSecondary,
-                                                                    modifier = Modifier.size(19.dp)
+                                                                    tint = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
+                                                                    modifier = Modifier.size(11.dp)
+                                                                )
+                                                                Text(
+                                                                    text = if (isActivePrev) "Playing" else "Preview",
+                                                                    color = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold
                                                                 )
                                                             }
+                                                        }
+                                                        // Top-right explicit "Full talk" action
+                                                        Surface(
+                                                            color = Color.Black.copy(alpha = 0.62f),
+                                                            shape = CircleShape,
+                                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)),
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(8.dp)
+                                                                .semantics(mergeDescendants = true) {
+                                                                    role = Role.Button
+                                                                    contentDescription = "Play full talk ${ep.title}"
+                                                                }
+                                                                .clip(CircleShape)
+                                                                .clickable {
+                                                                    focusManager.clearFocus()
+                                                                    onPlayEpisodeDirect(ep)
+                                                                }
+                                                        ) {
                                                             Text(
-                                                                text = topicLabels[genre.id] ?: genre.title,
-                                                                color = OshoColors.TextPrimary,
-                                                                fontSize = 14.sp,
+                                                                text = "Full",
+                                                                color = Color.White,
+                                                                fontSize = 10.sp,
                                                                 fontWeight = FontWeight.SemiBold,
-                                                                lineHeight = 18.sp,
-                                                                maxLines = 2,
-                                                                overflow = TextOverflow.Ellipsis
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                                             )
+                                                        }
+                                                        // Bottom title + audible toggle button
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomStart)
+                                                                .fillMaxWidth()
+                                                                .padding(10.dp),
+                                                            verticalAlignment = Alignment.Bottom
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = ep.title,
+                                                                    color = Color.White,
+                                                                    fontSize = 12.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    lineHeight = 15.5.sp,
+                                                                    maxLines = 2,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                if (ep.seriesTitle.isNotBlank()) {
+                                                                    Text(
+                                                                        text = ep.seriesTitle,
+                                                                        color = OshoColors.TextSecondary,
+                                                                        fontSize = 10.5.sp,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Surface(
+                                                                color = if (isActivePrev) OshoColors.AccentGlow else Color.White.copy(alpha = 0.22f),
+                                                                shape = CircleShape,
+                                                                modifier = Modifier
+                                                                    .size(36.dp)
+                                                                    .semantics(mergeDescendants = true) {
+                                                                        role = Role.Button
+                                                                        contentDescription = if (isActivePrev) "Pause preview of ${ep.title}" else "Play 30 second preview of ${ep.title}"
+                                                                    }
+                                                                    .clip(CircleShape)
+                                                                    .clickable { onTogglePreviewClip(ep) }
+                                                            ) {
+                                                                Box(contentAlignment = Alignment.Center) {
+                                                                    Icon(
+                                                                        imageVector = if (isActivePrev) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                                        contentDescription = null,
+                                                                        tint = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
+                                                                        modifier = Modifier.size(18.dp)
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1050,11 +1287,401 @@ fun SearchScreen(
                                 }
                             }
 
-                            item(key = "landing_catalog_cta") {
+                            // Zone 3: Voices & Thinkers For You (Compact Sleek Creator Cards)
+                            item(key = "sec_channels") {
+                                val dynamicChannels = remember(channelPicks, followedChannels) {
+                                    if (channelPicks.isNotEmpty()) {
+                                        channelPicks
+                                    } else {
+                                        YouTubeSpokenClient.CURATED_CHANNELS.map { cur ->
+                                            val cachedAvatar = followedChannels.firstOrNull {
+                                                it.channelId == cur.channelHandleOrId
+                                            }?.avatarUrl?.takeIf { it.isNotBlank() }
+                                                ?: resolveChannelAvatar(cur.channelHandleOrId)
+                                            DiscourseSeries(
+                                                slug = "ytch:${cur.channelHandleOrId}",
+                                                title = cur.title,
+                                                language = "${cur.language.replaceFirstChar { it.uppercase() }} • ${cur.subtitle}",
+                                                episodeCount = 0,
+                                                imageUrl = cachedAvatar,
+                                                sourceType = ContentSource.YOUTUBE_CHANNEL,
+                                                channelId = cur.channelHandleOrId,
+                                                channelName = cur.title
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OshoSectionHeader("Voices & Thinkers For You")
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(
+                                            dynamicChannels,
+                                            key = { "rec_ch_${it.slug}" },
+                                            contentType = { "channel_card_compact" }
+                                        ) { ch ->
+                                            val chId = ch.channelId ?: ch.slug.removePrefix("ytch:")
+                                            val isFollowed = followedChannelIds.contains(chId)
+                                            val liveAvatar = ch.imageUrl?.takeIf { it.isNotBlank() }
+                                                ?: followedChannels.firstOrNull { it.channelId == chId }?.avatarUrl?.takeIf { it.isNotBlank() }
+                                                ?: resolveChannelAvatar(chId)
+                                            val resolvedChannel = if (ch.imageUrl == liveAvatar) ch else ch.copy(imageUrl = liveAvatar)
+                                            val curatedSubtitle = YouTubeSpokenClient.CURATED_CHANNELS
+                                                .firstOrNull { it.channelHandleOrId == chId }?.subtitle
+                                            val cleanDesc = curatedSubtitle
+                                                ?: ch.language.substringAfter(" • ", "")
+                                                    .takeIf { it.isNotBlank() && !it.equals("Trending Podcast", true) }
+                                                ?: "Podcast & Talks"
+                                            Surface(
+                                                color = OshoColors.SurfaceCardL1,
+                                                shape = RoundedCornerShape(14.dp),
+                                                border = BorderStroke(0.65.dp, OshoColors.DividerHairline),
+                                                modifier = Modifier
+                                                    .width(154.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        focusManager.clearFocus()
+                                                        onRecordSearchEntityHit(resolvedChannel, false)
+                                                        onOpenSeries(resolvedChannel)
+                                                    }
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    DiscourseArtwork(
+                                                        imageUrl = liveAvatar,
+                                                        sourceType = ContentSource.YOUTUBE_CHANNEL,
+                                                        fallbackTitle = ch.title,
+                                                        modifier = Modifier.size(62.dp),
+                                                        cornerRadius = 31
+                                                    )
+                                                    Text(
+                                                        text = ch.title,
+                                                        color = Color.White,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = cleanDesc,
+                                                        color = OshoColors.TextSecondary,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    OshoFollowPill(
+                                                        isFollowed = isFollowed,
+                                                        onClick = { onToggleFollowChannel(chId, ch.title, liveAvatar) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Zone 4: Cross-Source Picks (MMR Diverse — Never 3x Same Series!)
+                            if (searchLanguage == "quotes") {
+                                item(key = "sec_quote_starters") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OshoSectionHeader("Search Spoken Quotes & Insights")
+                                        Text(
+                                            text = "Tap a theme to search across opened transcripts:",
+                                            style = OshoTypography.meta,
+                                            modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            items(listOf("meditation", "silence", "love", "awareness", "freedom")) { sample ->
+                                                Surface(
+                                                    color = OshoColors.SurfaceElevatedL2,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            focusManager.clearFocus()
+                                                            onQueryChange(sample)
+                                                            onSubmitSearch()
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        text = "\"$sample\"",
+                                                        color = OshoColors.AccentGlow,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (explorePicks.isNotEmpty()) {
+                                item(key = "sec_explore_picks") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OshoSectionHeader(
+                                            if (recommendedSeries.isNotEmpty()) "Cross-Source Picks For You" else "Explore Series"
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            items(explorePicks, key = { "exp_${it.slug}" }) { item ->
+                                                val itemSub = when (item.sourceType) {
+                                                    ContentSource.YOUTUBE_VIDEO -> item.channelName?.takeIf { it.isNotBlank() } ?: "Audiobook"
+                                                    ContentSource.YOUTUBE_PLAYLIST -> if (item.episodeCount > 0) "Book • ${item.episodeCount} ch" else "Audio Book"
+                                                    ContentSource.YOUTUBE_CHANNEL -> "Podcast Channel"
+                                                    ContentSource.OSHO_WORLD -> buildString {
+                                                        append(item.language.replaceFirstChar { it.uppercase() })
+                                                        if (item.episodeCount > 0) append(" • ${item.episodeCount} talks")
+                                                    }
+                                                }
+                                                OshoSeriesCoverCard(
+                                                    series = item,
+                                                    subtitle = itemSub,
+                                                    width = 134.dp,
+                                                    isCurrent = isItemCurrent(item),
+                                                    isPlaying = isItemCurrent(item) && isPlayerPlaying,
+                                                    onClick = {
+                                                        focusManager.clearFocus()
+                                                        onRecordSearchEntityHit(item, false)
+                                                        onOpenSeries(item)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Zone 5: Tinted Editorial Browse Categories (2-Line Clean Wrap + Tilted Artwork)
+                            item(key = "sec_categories") {
+                                val tileTints = remember {
+                                    listOf(
+                                        0xFF194B3B, // Deep Sage
+                                        0xFF563218, // Warm Copper
+                                        0xFF4B1E38, // Plum Rose
+                                        0xFF282259, // Midnight Indigo
+                                        0xFF134252, // Teal Slate
+                                        0xFF4F3B12, // Ochre Umber
+                                        0xFF3E2049, // Velvet Violet
+                                        0xFF144542  // Pine Emerald
+                                    )
+                                }
+
+                                val categoryTiles = remember(allSeries, recommendedSeries, channelPicks) {
+                                    buildList {
+                                        val tilePool = (recommendedSeries + allSeries).distinctBy { it.slug }
+                                        val bookSample = tilePool.firstOrNull {
+                                            (it.sourceType == ContentSource.YOUTUBE_PLAYLIST || it.sourceType == ContentSource.YOUTUBE_VIDEO) &&
+                                                !it.imageUrl.isNullOrBlank()
+                                        }
+                                        val channelSample = (channelPicks + tilePool).firstOrNull {
+                                            it.sourceType == ContentSource.YOUTUBE_CHANNEL && !it.imageUrl.isNullOrBlank()
+                                        }
+                                        add(
+                                            CategoryTileStyle(
+                                                title = "Full\nAudiobooks",
+                                                subtitle = "LibriVox & classics",
+                                                tintHex = tileTints[0],
+                                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                                coverUrl = bookSample?.imageUrl,
+                                                sourceType = bookSample?.sourceType ?: ContentSource.YOUTUBE_PLAYLIST,
+                                                onClickAction = {
+                                                    focusManager.clearFocus()
+                                                    activeCategoryHeader = "Full Audiobooks" to "Curated unabridged Hindi & English books"
+                                                    onBrowseCategorySearch("audiobooks", "Audiobooks")
+                                                }
+                                            )
+                                        )
+                                        add(
+                                            CategoryTileStyle(
+                                                title = "Verified\nPodcasts",
+                                                subtitle = "Channels & RSS",
+                                                tintHex = tileTints[1],
+                                                icon = Icons.Default.Podcasts,
+                                                coverUrl = channelSample?.imageUrl,
+                                                sourceType = ContentSource.YOUTUBE_CHANNEL,
+                                                onClickAction = {
+                                                    focusManager.clearFocus()
+                                                    activeCategoryHeader = "Verified Podcasts" to "Spoken podcasts, interviews & essays"
+                                                    onBrowseCategorySearch("channels", "Podcast")
+                                                }
+                                            )
+                                        )
+                                        OshoGenreTaxonomy.ALL_L1_GENRES.forEachIndexed { idx, l1 ->
+                                            val tint = tileTints[(idx + 2) % tileTints.size]
+                                            val firstL2 = OshoGenreTaxonomy.L2_BY_L1[l1.id]?.firstOrNull()
+                                            val matchedSeries = tilePool.firstOrNull { s ->
+                                                !s.imageUrl.isNullOrBlank() && (
+                                                    s.primaryGenreId == firstL2?.id ||
+                                                        s.title.contains(firstL2?.searchSeedEn?.substringBefore(' ') ?: l1.title, ignoreCase = true)
+                                                    )
+                                            } ?: tilePool.getOrNull(idx % tilePool.size.coerceAtLeast(1))
+                                            val iconVec = when (l1.id) {
+                                                "eastern_wisdom" -> Icons.Default.SelfImprovement
+                                                "philosophy_ideas" -> Icons.Default.Psychology
+                                                "psychology_mind" -> Icons.Default.Spa
+                                                "science_cosmos" -> Icons.Default.Science
+                                                "history_society" -> Icons.Default.Public
+                                                "literature_epics" -> Icons.AutoMirrored.Filled.MenuBook
+                                                else -> Icons.Default.Explore
+                                            }
+                                            val cleanTileTitle = when (l1.id) {
+                                                "eastern_wisdom" -> "Eastern\nWisdom"
+                                                "philosophy_ideas" -> "Philosophy &\nIdeas"
+                                                "psychology_mind" -> "Mind &\nPsychology"
+                                                "science_cosmos" -> "Science &\nCosmos"
+                                                "history_society" -> "History &\nCulture"
+                                                "literature_epics" -> "World\nLiterature"
+                                                "founders_craft" -> "Founders &\nCraft"
+                                                "calm_sleep" -> "Calm, Sleep &\nStillness"
+                                                else -> l1.title
+                                            }
+                                            add(
+                                                CategoryTileStyle(
+                                                    title = cleanTileTitle,
+                                                    subtitle = firstL2?.shortLabel ?: l1.subtitle.substringBefore(","),
+                                                    tintHex = tint,
+                                                    icon = iconVec,
+                                                    coverUrl = matchedSeries?.imageUrl,
+                                                    sourceType = matchedSeries?.sourceType ?: ContentSource.OSHO_WORLD,
+                                                    onClickAction = {
+                                                        focusManager.clearFocus()
+                                                        selectedAtlasL1 = l1
+                                                        val defaultL2 = OshoGenreTaxonomy.L2_BY_L1[l1.id]?.firstOrNull()?.id
+                                                        selectedAtlasL2Id = defaultL2
+                                                        if (defaultL2 != null) onExploreGenre(defaultL2)
+                                                    }
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            CategoryTileStyle(
+                                                title = "Spoken\nQuotes",
+                                                subtitle = "Inside transcripts",
+                                                tintHex = tileTints[7],
+                                                icon = Icons.Default.FormatQuote,
+                                                onClickAction = {
+                                                    focusManager.clearFocus()
+                                                    activeCategoryHeader = "Spoken Quotes" to "Search insights inside talk transcripts"
+                                                    onBrowseCategorySearch("quotes", "meditation")
+                                                }
+                                            )
+                                        )
+                                    }
+                                }
+                                val categoryPairs = remember(categoryTiles) { categoryTiles.chunked(2) }
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OshoSectionHeader("Browse all")
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        categoryPairs.forEach { pair ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                pair.forEach { tile ->
+                                                    val tileShape = RoundedCornerShape(14.dp)
+                                                    val tintColor = Color(tile.tintHex)
+                                                    Surface(
+                                                        color = OshoColors.SurfaceCardL1,
+                                                        shape = tileShape,
+                                                        border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.08f)),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(92.dp)
+                                                            .clip(tileShape)
+                                                            .oshoPressClickable(pressedScale = 0.96f, onClick = tile.onClickAction)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .background(
+                                                                    Brush.linearGradient(
+                                                                        listOf(
+                                                                            tintColor.copy(alpha = 0.86f),
+                                                                            tintColor.copy(alpha = 0.36f)
+                                                                        )
+                                                                    )
+                                                                )
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(0.66f)
+                                                                    .align(Alignment.TopStart)
+                                                                    .padding(start = 12.dp, top = 11.dp, bottom = 8.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = tile.title,
+                                                                    color = Color.White,
+                                                                    fontSize = 14.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    lineHeight = 17.5.sp,
+                                                                    maxLines = 2,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                Text(
+                                                                    text = tile.subtitle,
+                                                                    color = Color.White.copy(alpha = 0.72f),
+                                                                    fontSize = 10.5.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                            // Framed Tilted Right-Corner Thumbnail (Spotify clarity + Cadence cover frames)
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .offset(x = 8.dp, y = 8.dp)
+                                                                    .size(56.dp)
+                                                                    .rotate(18f)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(Color.Black.copy(alpha = 0.32f)),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                if (!tile.coverUrl.isNullOrBlank()) {
+                                                                    DiscourseArtwork(
+                                                                        imageUrl = tile.coverUrl,
+                                                                        sourceType = tile.sourceType,
+                                                                        fallbackTitle = tile.title,
+                                                                        modifier = Modifier.fillMaxSize(),
+                                                                        cornerRadius = 8
+                                                                    )
+                                                                } else {
+                                                                    Icon(
+                                                                        imageVector = tile.icon,
+                                                                        contentDescription = null,
+                                                                        tint = Color.White.copy(alpha = 0.82f),
+                                                                        modifier = Modifier.size(26.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            item(key = "sec_browse_catalog_cta") {
                                 Surface(
                                     color = OshoColors.SurfaceCardL1,
                                     shape = CircleShape,
-                                    border = BorderStroke(1.dp, OshoColors.DividerHairline),
+                                    border = BorderStroke(0.65.dp, OshoColors.DividerHairline),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = OshoSpacing.ScreenGutter)
@@ -1066,23 +1693,23 @@ fun SearchScreen(
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Explore all ${allSeries.size} series and channels",
+                                            text = "Explore All ${allSeries.size} Series & Channels",
                                             color = OshoColors.AccentGlow,
-                                            fontSize = 13.sp,
+                                            fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        Spacer(Modifier.width(6.dp))
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                             contentDescription = null,
                                             tint = OshoColors.AccentGlow,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -1233,7 +1860,7 @@ fun SearchScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("BROWSING", style = OshoTypography.microBadge, color = OshoColors.AccentGlow)
+                                                Text("CURATED CATEGORY", style = OshoTypography.microBadge, color = OshoColors.AccentGlow)
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(catTitle, color = OshoColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                                 Text(catSub, style = OshoTypography.meta)

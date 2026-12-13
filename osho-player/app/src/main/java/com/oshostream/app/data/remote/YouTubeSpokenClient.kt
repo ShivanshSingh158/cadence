@@ -1,6 +1,8 @@
 package com.oshostream.app.data.remote
 
 import androidx.compose.runtime.Immutable
+import com.oshostream.app.data.local.BookCoverOverrideEntity
+import com.oshostream.app.data.local.ChannelRole
 import com.oshostream.app.data.local.DiscoveredChannelEntity
 import com.oshostream.app.data.local.EntityEdgeEntity
 import com.oshostream.app.data.local.EpisodeCacheEntity
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Base64
 import com.oshostream.app.data.model.ContentSource
@@ -85,7 +88,9 @@ data class CuratedSpokenChannel(
     val title: String,
     val subtitle: String,
     val language: String,
-    val channelUrl: String
+    val channelUrl: String,
+    val role: ChannelRole = ChannelRole.PODCASTER,
+    val channelId: String = ""
 )
 
 @Serializable
@@ -257,6 +262,7 @@ class YouTubeSpokenClient(
     private val channelAvatarCache = ConcurrentHashMap<String, Pair<String?, Long>>()
     private val channelEpisodesCache = ConcurrentHashMap<String, Pair<List<DiscourseEpisode>, Long>>()
     private val trendingPodcastCache = ConcurrentHashMap<String, Pair<List<DiscourseEpisode>, Long>>()
+    private val discourseYtCache = ConcurrentHashMap<String, Pair<List<DiscourseEpisode>, Long>>()
     private val relatedGraphCache = ConcurrentHashMap<String, Pair<List<YouTubeRelatedEntity>, Long>>()
     private val discoveredChannelsCache = ConcurrentHashMap<String, Pair<List<DiscourseSeries>, Long>>()
     private val discoverySearchCursors = ConcurrentHashMap<String, Page?>()
@@ -272,7 +278,7 @@ class YouTubeSpokenClient(
 
     companion object {
         private const val MIN_SPOKEN_SECONDS = 360L       // 6 minutes: minimum spoken segment
-        private const val MIN_PODCAST_DISCOVERY_SECONDS = 900L // 15 minutes: filter out short hype clips in Home feed
+        private const val MIN_PODCAST_DISCOVERY_SECONDS = 1200L // 20 minutes: long-form Trending & discovery filter
         private const val MIN_AUDIOBOOK_SECONDS = 2700L   // 45 minutes: real human audiobooks (rejects 10m AI summaries)
         private const val STREAM_CACHE_TTL_MS = 2 * 60 * 60 * 1000L
         private const val HOME_BOOKS_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
@@ -494,143 +500,268 @@ class YouTubeSpokenClient(
         }
 
         val CURATED_CHANNELS = listOf(
+            // Dedicated Podcasters & Long-Form Conversation Shows (English + Hindi)
             CuratedSpokenChannel(
                 channelHandleOrId = "@SyllabuswithRohit",
                 title = "Syllabus with Rohit",
                 subtitle = "Philosophy, classic books, geopolitics & deep thinking",
                 language = "hindi",
-                channelUrl = "https://www.youtube.com/@SyllabuswithRohit"
+                channelUrl = "https://www.youtube.com/@SyllabuswithRohit",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCNZnK6NfDQ9VM5prellZhPw"
             ),
             CuratedSpokenChannel(
-                channelHandleOrId = "@GreatestAudioBooks",
-                title = "Greatest AudioBooks",
-                subtitle = "Unabridged classic literature & philosophy",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@GreatestAudioBooks"
+                channelHandleOrId = "@TheLallantop",
+                title = "The Lallantop Baithak & Kitabwala",
+                subtitle = "Long-form Hindi conversations with authors, historians & thinkers",
+                language = "hindi",
+                channelUrl = "https://www.youtube.com/@TheLallantop",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCx8Z14PpntdaxCt2hakbQLQ"
             ),
             CuratedSpokenChannel(
-                channelHandleOrId = "@DwarkeshPatel",
-                title = "Dwarkesh Podcast",
-                subtitle = "History, science, AI & deep long-form interviews",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@DwarkeshPatel"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@lexfridman",
-                title = "Lex Fridman Podcast",
-                subtitle = "Science, philosophy, history & consciousness talks",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@lexfridman"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@hubermanlab",
-                title = "Huberman Lab",
-                subtitle = "Neuroscience, focus, sleep & cognition",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@hubermanlab"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@Vox",
-                title = "Vox",
-                subtitle = "Deep-dive audio explainers & essays",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@Vox"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@kurzgesagt",
-                title = "Kurzgesagt",
-                subtitle = "Philosophy, cosmos & big-picture science",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@kurzgesagt"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@ThinkSchool",
-                title = "Think School",
-                subtitle = "Indian history, geopolitics & structural case studies",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@ThinkSchool"
+                channelHandleOrId = "@Dostcast",
+                title = "Dostcast",
+                subtitle = "Candid Hindi podcasts on culture, ideas, science & society",
+                language = "hindi",
+                channelUrl = "https://www.youtube.com/@Dostcast",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCpeRzRS1b1NvY4og1huE7jw"
             ),
             CuratedSpokenChannel(
                 channelHandleOrId = "@nikhil.kamath",
                 title = "WTF with Nikhil Kamath",
                 subtitle = "Long-form debates on tech, economics & society",
                 language = "english",
-                channelUrl = "https://www.youtube.com/@nikhil.kamath"
+                channelUrl = "https://www.youtube.com/@nikhil.kamath",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCnC8SAZzQiBGYVSKZ_S3y4Q"
             ),
             CuratedSpokenChannel(
-                channelHandleOrId = "@PhilosophizeThis",
+                channelHandleOrId = "@DwarkeshPatel",
+                title = "Dwarkesh Podcast",
+                subtitle = "History, science, AI & deep long-form interviews",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@DwarkeshPatel",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCXl4i9dYBrFOabk0xGmbkRA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@lexfridman",
+                title = "Lex Fridman Podcast",
+                subtitle = "Science, philosophy, history & consciousness talks",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@lexfridman",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCSHZKyawb77ixDdsGog4iWA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@hubermanlab",
+                title = "Huberman Lab",
+                subtitle = "Neuroscience, focus, sleep & cognition",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@hubermanlab",
+                role = ChannelRole.PODCASTER,
+                channelId = "UC2D2CMWXMOVWx7giW1n3LIg"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@philosophizethispodcast",
                 title = "Philosophize This!",
                 subtitle = "Deep accessible history of world philosophy & thinkers",
                 language = "english",
-                channelUrl = "https://www.youtube.com/@PhilosophizeThis"
+                channelUrl = "https://www.youtube.com/@philosophizethispodcast",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCjnpuIGovFFUBLG5BeHzTag"
             ),
             CuratedSpokenChannel(
-                channelHandleOrId = "@TheRestIsHistoryPod",
+                channelHandleOrId = "@restishistorypod",
                 title = "The Rest Is History",
                 subtitle = "Masterful narrative history, civilizations & figures",
                 language = "english",
-                channelUrl = "https://www.youtube.com/@TheRestIsHistoryPod"
+                channelUrl = "https://www.youtube.com/@restishistorypod",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCUYK0BJZF3yNb2fw1EdAXUQ"
             ),
             CuratedSpokenChannel(
                 channelHandleOrId = "@FallofCivilizations",
                 title = "Fall of Civilizations",
                 subtitle = "Long-form historical documentaries on ancient empires",
                 language = "english",
-                channelUrl = "https://www.youtube.com/@FallofCivilizations"
+                channelUrl = "https://www.youtube.com/@FallofCivilizations",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCT6Y5JJPKe_JDMivpKgVXew"
             ),
             CuratedSpokenChannel(
-                channelHandleOrId = "@VedantaNY",
-                title = "Vedanta Society of New York",
-                subtitle = "Swami Sarvapriyananda lectures on Advaita & Upanishads",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@VedantaNY"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@academyofideas",
-                title = "Academy of Ideas",
-                subtitle = "Carl Jung, Nietzsche, Dostoevsky & depth psychology essays",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@academyofideas"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@michael_sugrue",
-                title = "Prof. Michael Sugrue",
-                subtitle = "University lectures on Plato, Marcus Aurelius & classics",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@michael_sugrue"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@LibriVoxAudiobooks",
-                title = "LibriVox Audiobooks",
-                subtitle = "Public-domain unabridged classic literature readings",
-                language = "english",
-                channelUrl = "https://www.youtube.com/@LibriVoxAudiobooks"
-            ),
-            CuratedSpokenChannel(
-                channelHandleOrId = "@seanmcarroll",
+                channelHandleOrId = "@seancarroll",
                 title = "Sean Carroll's Mindscape",
                 subtitle = "Physics, consciousness, philosophy & complexity science",
                 language = "english",
-                channelUrl = "https://www.youtube.com/@seanmcarroll"
+                channelUrl = "https://www.youtube.com/@seancarroll",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCRhV1rWIpm_pU19bBm_2RXw"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@ThinkSchool",
+                title = "Think School",
+                subtitle = "Indian history, geopolitics & structural case studies",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@ThinkSchool",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCKZozRVHRYsYHGEyNKuhhdA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@Vox",
+                title = "Vox",
+                subtitle = "Deep-dive audio explainers & essays",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@Vox",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCLXo7UDZvByw2ixzpQCufnA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@kurzgesagt",
+                title = "Kurzgesagt",
+                subtitle = "Philosophy, cosmos & big-picture science",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@kurzgesagt",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCsXVk37bltHxD1rDPwtNM8Q"
             ),
             CuratedSpokenChannel(
                 channelHandleOrId = "@SansadTV",
                 title = "Sansad TV Documentaries",
                 subtitle = "Constitutional history, heritage & policy documentaries",
                 language = "hindi",
-                channelUrl = "https://www.youtube.com/@SansadTV"
+                channelUrl = "https://www.youtube.com/@SansadTV",
+                role = ChannelRole.PODCASTER,
+                channelId = "UCISgnSNwqQ2i8lhCun3KtQg"
             ),
             CuratedSpokenChannel(
                 channelHandleOrId = "@SahityaTak",
                 title = "Sahitya Tak",
                 subtitle = "Hindi literature, authors, poetry & classic book talks",
                 language = "hindi",
-                channelUrl = "https://www.youtube.com/@SahityaTak"
+                channelUrl = "https://www.youtube.com/@SahityaTak",
+                role = ChannelRole.PODCASTER,
+                channelId = "UC6c1617Hv9xPoV2XFiA7gGw"
+            ),
+            // Osho & Contemplative Discourse Channels
+            CuratedSpokenChannel(
+                channelHandleOrId = "@OSHOInternational",
+                title = "OSHO International",
+                subtitle = "Original English talks on meditation, awareness & Zen",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@OSHOInternational",
+                role = ChannelRole.DISCOURSE,
+                channelId = "UCS0s6BFzIcvC2gTH52_vBEA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@OSHOHindi",
+                title = "OSHO Hindi",
+                subtitle = "Original Hindi discourses on Dhyan, Gita & Ashtavakra",
+                language = "hindi",
+                channelUrl = "https://www.youtube.com/@OSHOHindi",
+                role = ChannelRole.DISCOURSE,
+                channelId = "UC6Qv9cHXwzTTAczQud_6WzA"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@VedantaNY",
+                title = "Vedanta Society of New York",
+                subtitle = "Swami Sarvapriyananda lectures on Advaita & Upanishads",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@VedantaNY",
+                role = ChannelRole.DISCOURSE,
+                channelId = "UCZOKv_xnTzyLD9RJmbBUV9Q"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@dr.michaelsugrue",
+                title = "Prof. Michael Sugrue",
+                subtitle = "University lectures on Plato, Marcus Aurelius & classics",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@dr.michaelsugrue",
+                role = ChannelRole.DISCOURSE,
+                channelId = "UCFaYLR_1aryjfB7hLrKGRaQ"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@academyofideas",
+                title = "Academy of Ideas",
+                subtitle = "Carl Jung, Nietzsche, Dostoevsky & depth psychology essays",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@academyofideas",
+                role = ChannelRole.DISCOURSE,
+                channelId = "UCiRiQGCHGjDLT9FQXFW0I3A"
+            ),
+            // Dedicated Unabridged Audiobook Channels
+            CuratedSpokenChannel(
+                channelHandleOrId = "@GreatestAudioBooks",
+                title = "Greatest AudioBooks",
+                subtitle = "Unabridged classic literature & philosophy",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@GreatestAudioBooks",
+                role = ChannelRole.AUDIOBOOK,
+                channelId = "UCf099SXtegD4kv9-M3GIgnw"
+            ),
+            CuratedSpokenChannel(
+                channelHandleOrId = "@LibriVoxAudiobooks",
+                title = "LibriVox Audiobooks",
+                subtitle = "Public-domain unabridged classic literature readings",
+                language = "english",
+                channelUrl = "https://www.youtube.com/@LibriVoxAudiobooks",
+                role = ChannelRole.AUDIOBOOK,
+                channelId = "UCsHiFXTYJrc6ZKK_HJMX6jA"
             )
         )
 
         private val CURATED_HANDLE_SET: Set<String> by lazy {
-            CURATED_CHANNELS.map { it.channelHandleOrId.lowercase() }.toSet()
+            CURATED_CHANNELS.flatMap {
+                listOfNotNull(it.channelHandleOrId.lowercase(), it.channelId.takeIf { id -> id.isNotBlank() }?.lowercase())
+            }.toSet()
+        }
+
+        private val CURATED_ROLE_BY_HANDLE: Map<String, ChannelRole> by lazy {
+            buildMap {
+                CURATED_CHANNELS.forEach { ch ->
+                    put(ch.channelHandleOrId.lowercase(), ch.role)
+                    if (ch.channelId.isNotBlank()) put(ch.channelId.lowercase(), ch.role)
+                }
+            }
+        }
+
+        private val CURATED_UCID_BY_HANDLE: Map<String, String> by lazy {
+            CURATED_CHANNELS.mapNotNull { ch ->
+                ch.channelId.takeIf { it.startsWith("UC") && it.length == 24 }
+                    ?.let { ch.channelHandleOrId.lowercase() to it }
+            }.toMap()
+        }
+
+        fun resolveCuratedUcId(handleOrId: String?): String? {
+            val clean = handleOrId?.trim()?.removePrefix("ytch:").orEmpty()
+            if (clean.startsWith("UC") && clean.length == 24) return clean
+            return CURATED_UCID_BY_HANDLE[clean.lowercase()]
+        }
+
+        fun uulfPlaylistIdForUcId(ucId: String): String? =
+            if (ucId.startsWith("UC") && ucId.length == 24) "UULF${ucId.substring(2)}" else null
+
+        fun channelRoleForHandle(handleOrSlug: String?): ChannelRole? {
+            val clean = handleOrSlug?.trim()?.removePrefix("ytch:")?.lowercase().orEmpty()
+            return if (clean.isBlank()) null else CURATED_ROLE_BY_HANDLE[clean]
+        }
+
+        fun podcasterChannelsForLanguage(language: String): List<CuratedSpokenChannel> {
+            val lang = language.lowercase()
+            return CURATED_CHANNELS.filter { cur ->
+                cur.role == ChannelRole.PODCASTER &&
+                    (lang == "all" || lang == "channels" || lang == "browse" || cur.language.equals(lang, true))
+            }
+        }
+
+        fun discourseChannelsForLanguage(language: String): List<CuratedSpokenChannel> {
+            val lang = language.lowercase()
+            return CURATED_CHANNELS.filter { cur ->
+                cur.role == ChannelRole.DISCOURSE &&
+                    (lang != "hindi" && lang != "english" || cur.language.equals(lang, true))
+            }
         }
 
         fun isCuratedHandle(handleOrSlug: String?): Boolean {
@@ -977,7 +1108,7 @@ class YouTubeSpokenClient(
                         indexEnd = chosen.indexEnd,
                         durationMs = durationMs
                     )
-                }
+                }.let { YouTubeStreamResolver.prioritizeOriginalAudioTracks(it) }
         }
 
         internal fun filterOriginalAudioStreams(streams: List<AudioStream>): List<AudioStream> {
@@ -1447,14 +1578,19 @@ class YouTubeSpokenClient(
                                 .filter { ch ->
                                     val name = ch.name?.trim().orEmpty()
                                     val chHandle = extractChannelHandle(ch.url)
+                                    val role = channelRoleForHandle(chHandle)
                                     val curated = isCuratedHandle(chHandle)
                                     name.isNotBlank() &&
+                                        role != ChannelRole.AUDIOBOOK &&
+                                        role != ChannelRole.DISCOURSE &&
+                                        !com.oshostream.app.data.local.SpokenContentPurityGate.isOshoMentioned(name) &&
+                                        !name.contains("audiobook", ignoreCase = true) &&
                                         !com.oshostream.app.data.local.SpokenContentPurityGate.evaluateTrack(
                                             title = name,
                                             uploader = name,
                                             episodeCount = 4,
                                             isTrustedTier0 = curated
-                                        ).let { it.isHindiDiscourseClutter || !it.isClean } &&
+                                        ).let { it.isHindiDiscourseClutter || !it.isClean || it.verdict == com.oshostream.app.data.local.PurityVerdict.CLEAN_BOOK } &&
                                         // Authority gate: prefer established channels (>= 25K subs when count is exposed)
                                         (ch.subscriberCount <= 0L || ch.subscriberCount >= 25_000L)
                                 }
@@ -1471,7 +1607,7 @@ class YouTubeSpokenClient(
                                     val langTag = if (languageFilter.equals("hindi", true) ||
                                         detectSpokenLanguageHint(ch.name.orEmpty()) == "hindi"
                                     ) "Hindi" else "English"
-                                    val metaLabel = if (subsText.isNotBlank()) "$langTag • New Match • $subsText" else "$langTag • New Match"
+                                    val metaLabel = if (subsText.isNotBlank()) "$langTag • $subsText" else "$langTag Podcast"
                                     ch.subscriberCount to DiscourseSeries(
                                         slug = "ytch:$handle",
                                         title = ch.name ?: handle,
@@ -1498,9 +1634,113 @@ class YouTubeSpokenClient(
         scoredDiscovered
     }
 
+    internal fun parseYoutubeAtomXml(
+        xmlText: String,
+        handle: String,
+        fallbackChannelTitle: String,
+        avatarUrl: String?,
+        today: LocalDate = LocalDate.now()
+    ): List<DiscourseEpisode> {
+        val cleanXml = xmlText.trim()
+        if (cleanXml.isBlank()) return emptyList()
+        return runCatching {
+            val dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = false
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            }
+            val doc = dbf.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(cleanXml)))
+            val root = doc.documentElement
+            fun firstDirectText(el: org.w3c.dom.Element, tag: String): String {
+                val nodes = el.getElementsByTagName(tag)
+                if (nodes.length == 0) return ""
+                return nodes.item(0)?.textContent?.trim().orEmpty()
+            }
+            val feedTitle = run {
+                val children = root.childNodes
+                var out = ""
+                for (i in 0 until children.length) {
+                    val n = children.item(i)
+                    if (n is org.w3c.dom.Element && n.tagName.equals("title", true)) {
+                        out = n.textContent?.trim().orEmpty()
+                        break
+                    }
+                }
+                out.ifBlank { fallbackChannelTitle }
+            }
+            val entryNodes = root.getElementsByTagName("entry")
+            val out = mutableListOf<DiscourseEpisode>()
+            for (i in 0 until minOf(entryNodes.length, 15)) {
+                val entry = entryNodes.item(i) as? org.w3c.dom.Element ?: continue
+                val rawVid = firstDirectText(entry, "yt:videoId")
+                val vid = if (rawVid.length == 11) rawVid else {
+                    val linkNodes = entry.getElementsByTagName("link")
+                    var found: String? = null
+                    for (j in 0 until linkNodes.length) {
+                        val href = (linkNodes.item(j) as? org.w3c.dom.Element)?.getAttribute("href").orEmpty()
+                        found = extractVideoId(href)
+                        if (found != null) break
+                    }
+                    found ?: continue
+                }
+                val rawTitle = firstDirectText(entry, "title")
+                if (rawTitle.isBlank()) continue
+                if (looksLikeMusic(rawTitle, feedTitle)) continue
+                val publishedRaw = firstDirectText(entry, "published")
+                val desc = firstDirectText(entry, "media:description")
+                var viewCount = 0L
+                val statsNodes = entry.getElementsByTagName("media:statistics")
+                if (statsNodes.length > 0) {
+                    val statsEl = statsNodes.item(0) as? org.w3c.dom.Element
+                    viewCount = statsEl?.getAttribute("views")?.trim()?.toLongOrNull() ?: 0L
+                }
+                val publishedDisplay = runCatching {
+                    val iso = publishedRaw.take(10)
+                    LocalDate.parse(iso).format(displayDateFormatter)
+                }.getOrDefault(publishedRaw)
+                out += DiscourseEpisode(
+                    slug = "ytv:$vid",
+                    seriesSlug = "ytch:$handle",
+                    seriesTitle = feedTitle,
+                    title = rawTitle,
+                    index = out.size + 1,
+                    durationText = "",
+                    durationMs = 0L,
+                    audioUrl = "ytv:$vid",
+                    imageUrl = "https://i.ytimg.com/vi/$vid/mqdefault.jpg",
+                    description = desc,
+                    language = handle,
+                    sourceType = ContentSource.YOUTUBE_CHANNEL,
+                    publishedDate = publishedRaw.ifBlank { publishedDisplay },
+                    channelAvatarUrl = avatarUrl,
+                    creatorHandle = handle,
+                    viewCount = viewCount
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchRssFeedXml(rssUrl: String): String? = withContext(Dispatchers.IO) {
+        networkGate.withPermit {
+            runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url(rssUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string() else null
+                }
+            }.getOrNull()
+        }
+    }
+
     /**
-     * Fetches latest channel drops rapidly (~150ms/channel via Atom RSS when UC channelId is known,
-     * falling back seamlessly to ChannelTabs while caching canonical UC IDs for future RSS speedups).
+     * Fetches latest channel drops rapidly:
+     * - For PODCASTER channels with a 24-char UC... ID, fetches playlist_id=UULF... (15 newest long-form
+     *   uploads without Shorts) and parses <published> + <media:statistics views="..."/> directly from XML.
+     * - Falls back to channel_id=UC... if UULF returns empty, then ChannelTabs if needed.
      */
     suspend fun fetchChannelFeedViaRss(
         channelHandles: List<String>,
@@ -1520,52 +1760,41 @@ class YouTubeSpokenClient(
                         channelEpisodesCache[handle] = diskHit to now
                         return@async diskHit.take(perChannel)
                     }
-                val ucId = prefs?.getCachedChannelUcId(handle)
+                val ucId = resolveCuratedUcId(handle) ?: prefs?.getCachedChannelUcId(handle)
+                val role = channelRoleForHandle(handle)
                 if (!ucId.isNullOrBlank()) {
-                    val rssItems = networkGate.withPermit {
-                        runCatching {
-                            ensureInit()
-                            val yt = ServiceList.YouTube
-                            val rssUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$ucId"
-                            val feedInfo = FeedInfo.getInfo(yt, rssUrl)
-                            val chTitle = feedInfo.name?.takeIf { it.isNotBlank() } ?: handle
-                            val avatar = getCachedChannelAvatar(handle)
-                            feedInfo.relatedItems
-                                .filter { item ->
-                                    !item.isShortFormContent &&
-                                        !looksLikeMusic(item.name ?: "", chTitle) &&
-                                        (item.duration <= 0L || item.duration >= MIN_SPOKEN_SECONDS)
-                                }
-                                .take(perChannel + 2)
-                                .mapIndexedNotNull { idx, item ->
-                                    val vid = extractVideoId(item.url) ?: return@mapIndexedNotNull null
-                                    val durMs = item.duration.coerceAtLeast(0L) * 1000L
-                                    val thumb = selectCompactThumbnailUrl(item.thumbnails, 480)
-                                        ?: "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
-                                    DiscourseEpisode(
-                                        slug = "ytv:$vid",
-                                        seriesSlug = "ytch:$handle",
-                                        seriesTitle = chTitle,
-                                        title = item.name ?: "Episode ${idx + 1}",
-                                        index = idx + 1,
-                                        durationText = if (durMs > 0L) formatMsText(durMs) else "",
-                                        durationMs = durMs,
-                                        audioUrl = "ytv:$vid",
-                                        imageUrl = thumb,
-                                        description = item.shortDescription?.takeIf { it.isNotBlank() } ?: "",
-                                        language = handle,
-                                        sourceType = ContentSource.YOUTUBE_CHANNEL,
-                                        publishedDate = formatUploadDate(item.uploadDate, item.textualUploadDate),
-                                        channelAvatarUrl = avatar,
-                                        creatorHandle = handle
-                                    )
-                                }
-                        }.getOrDefault(emptyList())
+                    val avatar = getCachedChannelAvatar(handle)
+                    val uulfUrl = if (role == ChannelRole.PODCASTER) {
+                        uulfPlaylistIdForUcId(ucId)?.let { "https://www.youtube.com/feeds/videos.xml?playlist_id=$it" }
+                    } else null
+                    val fallbackUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$ucId"
+                    val primaryXml = if (!uulfUrl.isNullOrBlank()) fetchRssFeedXml(uulfUrl) else null
+                    var xmlEpisodes = if (!primaryXml.isNullOrBlank()) {
+                        parseYoutubeAtomXml(primaryXml, handle, handle, avatar)
+                    } else emptyList()
+                    if (xmlEpisodes.isEmpty()) {
+                        val fbXml = fetchRssFeedXml(fallbackUrl)
+                        if (!fbXml.isNullOrBlank()) {
+                            xmlEpisodes = parseYoutubeAtomXml(fbXml, handle, handle, avatar)
+                        }
                     }
-                    if (rssItems.isNotEmpty()) {
-                        channelEpisodesCache[handle] = rssItems to now
-                        diskCache?.put("ch_eps:$handle", rssItems)
-                        return@async rssItems.take(perChannel)
+                    // Merge any cached episode durations already known in Room so UI shows duration cleanly
+                    val enriched = xmlEpisodes.map { ep ->
+                        val cachedEp = runCatching { dao?.getEpisodeCacheBySlug(ep.slug) }.getOrNull()
+                        if (cachedEp != null && cachedEp.durationMs > 0L) {
+                            ep.copy(
+                                durationMs = cachedEp.durationMs,
+                                durationText = formatMsText(cachedEp.durationMs)
+                            )
+                        } else ep
+                    }.filter { ep ->
+                        !looksLikeMusic(ep.title, ep.seriesTitle) &&
+                            (ep.durationMs <= 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
+                    }
+                    if (enriched.isNotEmpty()) {
+                        channelEpisodesCache[handle] = enriched to now
+                        diskCache?.put("ch_eps:$handle", enriched)
+                        return@async enriched.take(perChannel)
                     }
                 }
                 fetchChannelRecentEpisodes(listOf(handle), perChannel = perChannel)
@@ -1620,49 +1849,70 @@ class YouTubeSpokenClient(
         val secondaryTopic = normalizedTopics.getOrNull(1)
         val langKey = languageFilter.lowercase()
         val enEditorialSeeds = listOf(
-            "academy of ideas carl jung philosophy lecture podcast $currentYear",
-            "swami sarvapriyananda vedanta upanishad lecture",
-            "fall of civilizations podcast documentary full episode",
+            "dwarkesh patel podcast full episode $currentYear",
+            "lex fridman podcast latest full conversation $currentYear",
+            "huberman lab podcast latest full episode $currentYear",
             "philosophize this philosophy history podcast $currentYear",
-            "dwarkesh patel science history conversation podcast",
-            "bbc in our time philosophy science podcast"
+            "fall of civilizations podcast documentary full episode",
+            "the rest is history podcast full episode $currentYear",
+            "sean carroll mindscape podcast conversation $currentYear"
         )
         val hiEditorialSeeds = listOf(
-            "munshi premchand godaan full audiobook hindi",
-            "syllabuswithrohit philosophy classic book hindi",
-            "sansad tv documentary history heritage india",
-            "swami vivekananda sahitya classic lecture hindi"
+            "lallantop baithak kitabwala hindi interview latest $currentYear",
+            "dostcast hindi podcast full episode $currentYear",
+            "khabargaon hindi podcast conversation latest $currentYear",
+            "nikhil kamath wtf podcast full episode $currentYear",
+            "syllabuswithrohit philosophy book podcast hindi $currentYear",
+            "sansad tv documentary history heritage india hindi"
         )
         val queries = buildList {
             if (!dynamicTopic.isNullOrBlank()) {
                 when (langKey) {
-                    "hindi" -> add("$dynamicTopic classic lecture audiobook hindi")
-                    "english" -> add("$dynamicTopic philosophy lecture podcast")
-                    else -> add("$dynamicTopic lecture podcast discussion")
+                    "hindi" -> add("$dynamicTopic hindi podcast conversation episode $currentYear")
+                    "english" -> add("$dynamicTopic podcast full episode interview $currentYear")
+                    else -> add("$dynamicTopic podcast interview conversation $currentYear")
                 }
             }
             if (!secondaryTopic.isNullOrBlank()) {
-                add("$secondaryTopic lecture documentary podcast")
+                add("$secondaryTopic podcast conversation $currentYear")
             }
             when (langKey) {
-                "hindi" -> add(hiEditorialSeeds[kotlin.math.abs(variationSeed) % hiEditorialSeeds.size])
-                "english" -> add(enEditorialSeeds[kotlin.math.abs(variationSeed) % enEditorialSeeds.size])
+                "hindi" -> {
+                    add(hiEditorialSeeds[kotlin.math.abs(variationSeed) % hiEditorialSeeds.size])
+                    add(hiEditorialSeeds[(kotlin.math.abs(variationSeed) + 1) % hiEditorialSeeds.size])
+                }
+                "english" -> {
+                    add(enEditorialSeeds[kotlin.math.abs(variationSeed) % enEditorialSeeds.size])
+                    add(enEditorialSeeds[(kotlin.math.abs(variationSeed) + 1) % enEditorialSeeds.size])
+                }
                 else -> {
                     add(enEditorialSeeds[kotlin.math.abs(variationSeed) % enEditorialSeeds.size])
                     add(hiEditorialSeeds[kotlin.math.abs(variationSeed) % hiEditorialSeeds.size])
                 }
             }
-        }.distinct().take(3)
+        }.distinct().take(4)
 
         val baselineHandles = CURATED_CHANNELS
-            .filter { langKey == "all" || langKey == "channels" || it.language.equals(langKey, true) }
+            .filter {
+                it.role == ChannelRole.PODCASTER &&
+                    (langKey == "all" || langKey == "channels" || it.language.equals(langKey, true))
+            }
             .map { it.channelHandleOrId }
-        val targetHandles = (baselineHandles + discoveredHandles).distinct().take(8)
+        val cleanDiscoveredHandles = discoveredHandles.filter { h ->
+            val r = channelRoleForHandle(h)
+            r != ChannelRole.AUDIOBOOK && r != ChannelRole.DISCOURSE
+        }
+        val targetHandles = (baselineHandles + cleanDiscoveredHandles).distinct().take(12)
 
         val scoredCandidates = mutableListOf<Pair<Double, DiscourseEpisode>>()
-        relatedGraphEpisodes.forEachIndexed { idx, ep ->
-            scoredCandidates.add((15.5 - idx * 0.35) to ep)
-        }
+        relatedGraphEpisodes
+            .filter { ep ->
+                val role = channelRoleForHandle(ep.creatorHandle.ifBlank { ep.language })
+                com.oshostream.app.data.local.SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)
+            }
+            .forEachIndexed { idx, ep ->
+                scoredCandidates.add((13.5 - idx * 0.35) to ep)
+            }
         coroutineScope {
             val searchTasks = queries.map { q ->
                 async {
@@ -1678,8 +1928,14 @@ class YouTubeSpokenClient(
                                     val title = it.name.orEmpty()
                                     val uploader = it.uploaderName.orEmpty()
                                     val h = extractChannelHandle(it.uploaderUrl)
-                                    val curatedHit = isCuratedHandle(h)
+                                    val role = channelRoleForHandle(h)
+                                    val curatedHit = role == ChannelRole.PODCASTER
                                     !it.isShortFormContent &&
+                                        role != ChannelRole.AUDIOBOOK &&
+                                        role != ChannelRole.DISCOURSE &&
+                                        !com.oshostream.app.data.local.SpokenContentPurityGate.isOshoMentioned("$title $uploader") &&
+                                        !title.contains("full audiobook", ignoreCase = true) &&
+                                        !title.contains("unabridged", ignoreCase = true) &&
                                         it.duration >= MIN_PODCAST_DISCOVERY_SECONDS &&
                                         (it.viewCount <= 0L || it.viewCount >= 3_500L) &&
                                         !isSlopOrClickbait(title, uploader, it.duration, isTrustedTier0 = curatedHit)
@@ -1698,16 +1954,20 @@ class YouTubeSpokenClient(
                                         prefs?.setCachedChannelAvatar(chHandle, uploaderAvatar)
                                     }
                                     val estDate = estimateUploadDate(item.uploadDate, item.textualUploadDate)
-                                    val ageDays = if (estDate != null) {
-                                        ChronoUnit.DAYS.between(estDate, today).coerceIn(0L, 3650L)
-                                    } else 60L
-                                    val viewVelocity = ln(item.viewCount.coerceAtLeast(1500L).toDouble() + 1.0) /
-                                        (ageDays + 2L).toDouble().pow(0.72)
+                                    val ageHours = if (estDate != null) {
+                                        (ChronoUnit.DAYS.between(estDate, today).coerceIn(0L, 3650L) * 24L)
+                                    } else 360L
+                                    // Phase 1 View Velocity on recent episodes (<14d old, >=20m long)
+                                    val velocity = com.oshostream.app.data.local.SpokenContentPurityGate.computeVelocityScore(
+                                        views = item.viewCount.coerceAtLeast(1500L),
+                                        ageHours = ageHours
+                                    )
+                                    val viewVelocity = if (ageHours <= 336L) velocity + 1.0 else velocity * 0.45
                                     val ep = DiscourseEpisode(
                                         slug = "ytv:$vid",
                                         seriesSlug = chHandle?.let { "ytch:$it" } ?: "ytv:$vid",
-                                        seriesTitle = item.uploaderName?.takeIf { it.isNotBlank() } ?: "Trending Podcast",
-                                        title = item.name ?: "Trending Episode ${idx + 1}",
+                                        seriesTitle = item.uploaderName?.takeIf { it.isNotBlank() } ?: "Podcast Show",
+                                        title = item.name ?: "Episode ${idx + 1}",
                                         index = idx + 1,
                                         durationText = formatMsText(durMs),
                                         durationMs = durMs,
@@ -1718,7 +1978,8 @@ class YouTubeSpokenClient(
                                         sourceType = ContentSource.YOUTUBE_CHANNEL,
                                         publishedDate = estDate?.format(displayDateFormatter) ?: "",
                                         channelAvatarUrl = uploaderAvatar,
-                                        creatorHandle = chHandle.orEmpty()
+                                        creatorHandle = chHandle.orEmpty(),
+                                        viewCount = item.viewCount.coerceAtLeast(0L)
                                     )
                                     viewVelocity to ep
                                 }
@@ -1729,10 +1990,36 @@ class YouTubeSpokenClient(
 
             val channelTask = async {
                 runCatching {
-                    fetchChannelFeedViaRss(targetHandles, perChannel = 2).mapIndexed { idx, ep ->
-                        val isCuratedCh = isCuratedHandle(ep.seriesSlug) || isCuratedHandle(ep.language)
-                        val freshBonus = (if (isCuratedCh) 12.0 else 5.0) - (idx * 0.35)
-                        freshBonus to ep
+                    val rssDrops = fetchChannelFeedViaRss(targetHandles, perChannel = 5)
+                    // Enrich durations lazily on top recent podcasters via existing channel-videos fetch (UULF omits duration)
+                    val handlesNeedingDuration = rssDrops
+                        .filter { it.durationMs <= 0L && (com.oshostream.app.data.local.SpokenContentPurityGate.parseAgeHours(it.publishedDate, now) ?: 999L) <= 336L }
+                        .mapNotNull { it.creatorHandle.takeIf { h -> h.isNotBlank() } }
+                        .distinct()
+                        .take(3)
+                    val durationLookup = if (handlesNeedingDuration.isNotEmpty()) {
+                        runCatching { fetchChannelRecentEpisodes(handlesNeedingDuration, perChannel = 5) }
+                            .getOrDefault(emptyList())
+                            .associateBy { it.slug }
+                    } else emptyMap()
+                    rssDrops.mapNotNull { rawEp ->
+                        val resolved = durationLookup[rawEp.slug]
+                        val ep = if (resolved != null && resolved.durationMs > 0L) {
+                            rawEp.copy(
+                                durationMs = resolved.durationMs,
+                                durationText = resolved.durationText.ifBlank { formatMsText(resolved.durationMs) }
+                            )
+                        } else rawEp
+                        val ageHours = com.oshostream.app.data.local.SpokenContentPurityGate.parseAgeHours(ep.publishedDate, now) ?: 360L
+                        // Phase 1 strict filter: reject resolved videos under 20 min for Trending Velocity
+                        if (ep.durationMs in 1L until (MIN_PODCAST_DISCOVERY_SECONDS * 1000L)) return@mapNotNull null
+                        val velocity = com.oshostream.app.data.local.SpokenContentPurityGate.computeVelocityScore(
+                            views = ep.viewCount.coerceAtLeast(500L),
+                            ageHours = ageHours
+                        )
+                        val isCuratedPod = channelRoleForHandle(ep.creatorHandle.ifBlank { ep.language }) == ChannelRole.PODCASTER
+                        val score = (if (ageHours <= 336L) velocity + 1.5 else velocity * 0.5) + (if (isCuratedPod) 0.4 else 0.0)
+                        score to ep
                     }
                 }.getOrDefault(emptyList())
             }
@@ -1740,7 +2027,8 @@ class YouTubeSpokenClient(
             val kioskTask = async {
                 runCatching {
                     fetchSpokenKioskTrending(limit = 6).mapIndexed { idx, ep ->
-                        (9.5 - idx * 0.4) to ep
+                        val ageBoost = (com.oshostream.app.data.local.SpokenContentPurityGate.computeRecencyScore(ep.publishedDate, today) * 8.0)
+                        (ageBoost + 4.5 - idx * 0.4) to ep
                     }
                 }.getOrDefault(emptyList())
             }
@@ -1755,16 +2043,179 @@ class YouTubeSpokenClient(
             .map { it.second }
             .distinctBy { it.slug }
             .filter { ep ->
-                val isCurated = isCuratedHandle(ep.seriesSlug) || isCuratedHandle(ep.language)
-                !isSlopOrClickbait(ep.title, ep.seriesTitle, ep.durationMs / 1000L, isTrustedTier0 = isCurated)
+                val role = channelRoleForHandle(ep.creatorHandle.ifBlank { ep.language }.ifBlank { ep.seriesSlug })
+                com.oshostream.app.data.local.SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)
             }
-            .take(28)
+            .take(30)
 
         if (ranked.isNotEmpty()) {
             trendingPodcastCache[cacheKey] = ranked to now
             diskCache?.put("trend_pod:$cacheKey", ranked)
         }
         ranked
+    }
+
+    /**
+     * Fetches YouTube Osho discourses and verified contemplative/spiritual talks for the Discourses tab.
+     * Strictly rejects generic entertainment/news podcasts, audiobooks, shorts, and clickbait jargon.
+     */
+    suspend fun fetchYouTubeDiscourses(
+        languageFilter: String,
+        topicQueries: List<String> = emptyList(),
+        variationSeed: Int = 0,
+        forceRefresh: Boolean = false
+    ): List<DiscourseEpisode> = withContext(Dispatchers.IO) {
+        val normTopics = topicQueries.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct().take(2)
+        val langKey = when (languageFilter.lowercase()) {
+            "hindi" -> "hindi"
+            "english" -> "english"
+            else -> "all"
+        }
+        val cacheKey = "${langKey}_v${variationSeed % 3}_${normTopics.joinToString("+").ifBlank { "osho" }}"
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        if (!forceRefresh && now >= forceRefreshRecsUntilMs) {
+            discourseYtCache[cacheKey]?.let { (list, ts) ->
+                if (list.isNotEmpty() && now - ts < TRENDING_CACHE_TTL_MS) return@withContext list
+            }
+            diskCache?.getIfFresh<List<DiscourseEpisode>>("yt_disc:$cacheKey", TRENDING_CACHE_TTL_MS)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { hit ->
+                    discourseYtCache[cacheKey] = hit to now
+                    return@withContext hit
+                }
+        }
+
+        val hiQueries = listOf(
+            "osho hindi discourse meditation full talk",
+            "osho ashtavakra mahageeta discourse hindi",
+            "osho dhyan yog geeta darshan discourse hindi"
+        )
+        val enQueries = listOf(
+            "osho english discourse meditation awareness",
+            "osho zen philosophy discourse talk",
+            "swami sarvapriyananda vedanta upanishad discourse"
+        )
+        val seed = kotlin.math.abs(variationSeed)
+        val queries = buildList {
+            normTopics.firstOrNull()?.let { topic ->
+                when (langKey) {
+                    "hindi" -> add("osho $topic discourse hindi")
+                    "english" -> add("osho $topic discourse english")
+                    else -> add("osho $topic discourse")
+                }
+            }
+            when (langKey) {
+                "hindi" -> {
+                    add(hiQueries[seed % hiQueries.size])
+                    add(hiQueries[(seed + 1) % hiQueries.size])
+                }
+                "english" -> {
+                    add(enQueries[seed % enQueries.size])
+                    add(enQueries[(seed + 1) % enQueries.size])
+                }
+                else -> {
+                    add(hiQueries[seed % hiQueries.size])
+                    add(enQueries[seed % enQueries.size])
+                }
+            }
+        }.distinct().take(3)
+
+        val discourseHandles = discourseChannelsForLanguage(langKey).map { it.channelHandleOrId }
+        val candidates = mutableListOf<Pair<Double, DiscourseEpisode>>()
+        coroutineScope {
+            val rssTask = async {
+                runCatching {
+                    fetchChannelFeedViaRss(discourseHandles, perChannel = 3).mapIndexed { idx, ep ->
+                        val isOsho = com.oshostream.app.data.local.SpokenContentPurityGate.isOshoMentioned("${ep.title} ${ep.seriesTitle}")
+                        val base = if (isOsho) 14.0 else 10.5
+                        (base - idx * 0.3) to ep
+                    }
+                }.getOrDefault(emptyList())
+            }
+            val searchTasks = queries.map { q ->
+                async {
+                    networkGate.withPermit {
+                        runCatching {
+                            ensureInit()
+                            val yt = ServiceList.YouTube
+                            val qh = yt.searchQHFactory.fromQuery(q, listOf("videos"), "")
+                            SearchInfo.getInfo(yt, qh).relatedItems
+                                .filterIsInstance<StreamInfoItem>()
+                                .filter { !it.isShortFormContent && it.duration >= MIN_SPOKEN_SECONDS }
+                                .take(10)
+                                .mapIndexedNotNull { idx, item ->
+                                    val vid = extractVideoId(item.url) ?: return@mapIndexedNotNull null
+                                    val durMs = item.duration.coerceAtLeast(0L) * 1000L
+                                    val chHandle = extractChannelHandle(item.uploaderUrl)
+                                    val role = channelRoleForHandle(chHandle)
+                                    val title = item.name.orEmpty()
+                                    val uploader = item.uploaderName.orEmpty()
+                                    if (!com.oshostream.app.data.local.SpokenContentPurityGate.isCleanYouTubeDiscourse(
+                                            title = title,
+                                            uploader = uploader,
+                                            description = item.shortDescription.orEmpty(),
+                                            durationMs = durMs,
+                                            channelRole = role
+                                        )
+                                    ) {
+                                        return@mapIndexedNotNull null
+                                    }
+                                    val thumb = selectCompactThumbnailUrl(item.thumbnails, 480)
+                                        ?: "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
+                                    val avatar = selectCompactThumbnailUrl(item.uploaderAvatars, 240)
+                                        ?: chHandle?.let { normalizeMediaUrl(getCachedChannelAvatar(it)) }
+                                    val estDate = estimateUploadDate(item.uploadDate, item.textualUploadDate)
+                                    val isOsho = com.oshostream.app.data.local.SpokenContentPurityGate.isOshoMentioned("$title $uploader")
+                                    val score = (if (isOsho) 15.0 else 10.0) + ln(item.viewCount.coerceAtLeast(1000L).toDouble()) - idx * 0.4
+                                    score to DiscourseEpisode(
+                                        slug = "ytv:$vid",
+                                        seriesSlug = chHandle?.let { "ytch:$it" } ?: "ytv:$vid",
+                                        seriesTitle = uploader.ifBlank { "Osho Discourse" },
+                                        title = title,
+                                        index = idx + 1,
+                                        durationText = formatMsText(durMs),
+                                        durationMs = durMs,
+                                        audioUrl = "ytv:$vid",
+                                        imageUrl = thumb,
+                                        description = item.shortDescription?.takeIf { it.isNotBlank() } ?: "",
+                                        language = chHandle ?: if (detectSpokenLanguageHint("$title $uploader") == "hindi") "hindi" else "english",
+                                        sourceType = ContentSource.YOUTUBE_VIDEO,
+                                        publishedDate = estDate?.format(displayDateFormatter) ?: "",
+                                        channelAvatarUrl = avatar,
+                                        creatorHandle = chHandle.orEmpty()
+                                    )
+                                }
+                        }.getOrDefault(emptyList())
+                    }
+                }
+            }
+            candidates.addAll(rssTask.await())
+            searchTasks.awaitAll().forEach { candidates.addAll(it) }
+        }
+
+        val finalDiscourses = candidates
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { it.slug }
+            .filter { ep ->
+                val role = channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
+                com.oshostream.app.data.local.SpokenContentPurityGate.isCleanYouTubeDiscourse(
+                    title = ep.title,
+                    uploader = ep.seriesTitle,
+                    description = ep.description,
+                    tags = ep.tags,
+                    youtubeCategory = ep.youtubeCategory,
+                    durationMs = ep.durationMs,
+                    channelRole = role
+                )
+            }
+            .take(20)
+        if (finalDiscourses.isNotEmpty()) {
+            discourseYtCache[cacheKey] = finalDiscourses to now
+            diskCache?.put("yt_disc:$cacheKey", finalDiscourses)
+        }
+        finalDiscourses
     }
 
     /**
@@ -2095,12 +2546,98 @@ class YouTubeSpokenClient(
         }
 
         if (interleaved.isNotEmpty()) {
-            homeAudiobookCache[cacheKey] = interleaved to System.currentTimeMillis()
-            diskCache?.put("home_books:$cacheKey", interleaved)
+            val enrichedInterleaved = enrichBookCoversWithOpenLibrary(interleaved)
+            homeAudiobookCache[cacheKey] = enrichedInterleaved to System.currentTimeMillis()
+            diskCache?.put("home_books:$cacheKey", enrichedInterleaved)
+            val enrichedAll = enrichBookCoversWithOpenLibrary(
+                (enrichedInterleaved + curatedBaseline)
+                    .distinctBy { it.title.lowercase().take(24) }
+                    .take(18)
+            )
+            return@withContext enrichedAll
         }
-        (interleaved + curatedBaseline)
-            .distinctBy { it.title.lowercase().take(24) }
-            .take(18)
+        enrichBookCoversWithOpenLibrary(
+            curatedBaseline
+                .distinctBy { it.title.lowercase().take(24) }
+                .take(18)
+        )
+    }
+
+    /**
+     * Resolves clean 2:3 portrait book covers from Open Library when an audiobook lacks a native book cover,
+     * persisting results (including negative lookups) in Room `book_cover_overrides` so each book hits
+     * Open Library at most once.
+     */
+    suspend fun enrichBookCoversWithOpenLibrary(books: List<DiscourseSeries>): List<DiscourseSeries> = withContext(Dispatchers.IO) {
+        if (books.isEmpty()) return@withContext emptyList()
+        books.map { book ->
+            val currentUrl = book.imageUrl.orEmpty()
+            val needsPortraitCover = currentUrl.isBlank() ||
+                currentUrl.contains("ytimg.com", ignoreCase = true) ||
+                currentUrl.contains("ggpht.com", ignoreCase = true)
+            if (!needsPortraitCover) return@map book
+
+            val cleanTitle = com.oshostream.app.ui.util.cleanEditorialTitle(book.title)
+                .substringBefore("—")
+                .substringBefore(" - ")
+                .trim()
+            val cleanAuthor = book.channelName
+                ?.substringBefore("•")
+                ?.trim()
+                ?.takeIf { !it.contains("Audiobook", ignoreCase = true) && !it.contains("Series", ignoreCase = true) }
+                ?: ""
+            if (cleanTitle.isBlank()) return@map book
+            val normKey = "${cleanTitle.lowercase()}|${cleanAuthor.lowercase()}"
+                .replace(Regex("[^a-z0-9\\u0900-\\u097F|]"), "")
+                .take(64)
+
+            val cached = runCatching { dao?.getBookCoverOverride(normKey) }.getOrNull()
+            if (cached != null) {
+                return@map if (cached.coverUrl.isNotBlank()) book.copy(imageUrl = cached.coverUrl) else book
+            }
+
+            val resolvedUrl = fetchOpenLibraryCoverUrl(cleanTitle, cleanAuthor).orEmpty()
+            runCatching {
+                dao?.upsertBookCoverOverride(
+                    BookCoverOverrideEntity(
+                        normalizedBookKey = normKey,
+                        title = cleanTitle,
+                        author = cleanAuthor,
+                        coverUrl = resolvedUrl,
+                        fetchedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            if (resolvedUrl.isNotBlank()) book.copy(imageUrl = resolvedUrl) else book
+        }
+    }
+
+    private suspend fun fetchOpenLibraryCoverUrl(title: String, author: String): String? = withContext(Dispatchers.IO) {
+        networkGate.withPermit {
+            runCatching {
+                val encTitle = java.net.URLEncoder.encode(title, "UTF-8")
+                val encAuthor = java.net.URLEncoder.encode(author, "UTF-8")
+                val url = if (author.isNotBlank()) {
+                    "https://openlibrary.org/search.json?title=$encTitle&author=$encAuthor&limit=3"
+                } else {
+                    "https://openlibrary.org/search.json?title=$encTitle&limit=3"
+                }
+                val req = okhttp3.Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "CadenceAudioApp/1.0 (https://github.com/ShivanshSingh158/cadence)")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    val docs = jsonCodec.parseToJsonElement(body).jsonObject["docs"]?.jsonArray ?: return@use null
+                    val coverId = docs.firstNotNullOfOrNull { el ->
+                        el.jsonObject["cover_i"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    } ?: return@use null
+                    "https://covers.openlibrary.org/b/id/$coverId-M.jpg?default=false"
+                }
+            }.getOrNull()
+        }
     }
 
     suspend fun fetchAudiobookPlaylists(language: String): List<DiscourseSeries> = withContext(Dispatchers.IO) {
