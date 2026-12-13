@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,10 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.oshostream.app.ui.design.CadenceMotion
 import com.oshostream.app.ui.design.CadenceTheme
 
-/**
- * Opaque Cadence bottom navigation bar with hairline top divider, 3 destinations,
- * filled/outlined active icons, quiet indicator, and zero tap pop/haptics.
- */
+/** Borderless 56 dp Cadence navigation rail over the app's floating bottom fade. */
 @Composable
 fun CadenceBottomBar(
     selectedTab: Int,
@@ -64,17 +60,11 @@ fun CadenceBottomBar(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.canvas)
-    ) {
-        HorizontalDivider(thickness = 0.75.dp, color = colors.divider)
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 68.dp)
-                .padding(vertical = 6.dp),
+                .height(56.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -89,7 +79,7 @@ fun CadenceBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 56.dp)
+                        .fillMaxHeight()
                         .semantics(mergeDescendants = true) {
                             role = Role.Tab
                             selected = isSelected
@@ -107,7 +97,7 @@ fun CadenceBottomBar(
                         imageVector = if (isSelected) icons.first else icons.second,
                         contentDescription = label,
                         tint = tint,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -118,7 +108,7 @@ fun CadenceBottomBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Box(
                         modifier = Modifier
                             .width(if (isSelected) 16.dp else 0.dp)

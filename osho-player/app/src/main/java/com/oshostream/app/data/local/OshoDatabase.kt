@@ -35,9 +35,10 @@ import java.util.concurrent.ConcurrentHashMap
         GenreDiscoveryCursorEntity::class,
         SyncOutboxEntity::class,
         ListeningTransitionEntity::class,
-        EpisodeCacheFts::class
+        EpisodeCacheFts::class,
+        TranscriptCacheFts::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class OshoDatabase : RoomDatabase() {
@@ -492,6 +493,28 @@ abstract class OshoDatabase : RoomDatabase() {
                                 override fun migrate(db: SupportSQLiteDatabase) {
                                     // Refresh cached YouTube VTT captions so fixed deduplication & single-line splitting take effect
                                     db.execSQL("DELETE FROM `transcript_cache` WHERE `sourceOrigin` = 'OFFICIAL_CAPTIONS'")
+                                }
+                            },
+                            object : Migration(17, 18) {
+                                override fun migrate(db: SupportSQLiteDatabase) {
+                                    db.execSQL(
+                                        "CREATE VIRTUAL TABLE IF NOT EXISTS `transcript_cache_fts` USING FTS4(`episodeTitle` TEXT NOT NULL, `seriesTitle` TEXT NOT NULL, `fullText` TEXT NOT NULL, content=`transcript_cache`)"
+                                    )
+                                    db.execSQL(
+                                        "CREATE TRIGGER IF NOT EXISTS `room_fts_content_sync_transcript_cache_fts_BEFORE_UPDATE` BEFORE UPDATE ON `transcript_cache` BEGIN DELETE FROM `transcript_cache_fts` WHERE `docid`=OLD.`rowid`; END"
+                                    )
+                                    db.execSQL(
+                                        "CREATE TRIGGER IF NOT EXISTS `room_fts_content_sync_transcript_cache_fts_BEFORE_DELETE` BEFORE DELETE ON `transcript_cache` BEGIN DELETE FROM `transcript_cache_fts` WHERE `docid`=OLD.`rowid`; END"
+                                    )
+                                    db.execSQL(
+                                        "CREATE TRIGGER IF NOT EXISTS `room_fts_content_sync_transcript_cache_fts_AFTER_UPDATE` AFTER UPDATE ON `transcript_cache` BEGIN INSERT INTO `transcript_cache_fts`(`docid`, `episodeTitle`, `seriesTitle`, `fullText`) VALUES (NEW.`rowid`, NEW.`episodeTitle`, NEW.`seriesTitle`, NEW.`fullText`); END"
+                                    )
+                                    db.execSQL(
+                                        "CREATE TRIGGER IF NOT EXISTS `room_fts_content_sync_transcript_cache_fts_AFTER_INSERT` AFTER INSERT ON `transcript_cache` BEGIN INSERT INTO `transcript_cache_fts`(`docid`, `episodeTitle`, `seriesTitle`, `fullText`) VALUES (NEW.`rowid`, NEW.`episodeTitle`, NEW.`seriesTitle`, NEW.`fullText`); END"
+                                    )
+                                    // Remove synthetic description/VAD fallback rows before building verified FTS index
+                                    db.execSQL("DELETE FROM `transcript_cache` WHERE `sourceOrigin` = 'GENERATED_NOTES' OR `fullText` LIKE 'Spoken passage %'")
+                                    db.execSQL("INSERT INTO `transcript_cache_fts`(`transcript_cache_fts`) VALUES ('rebuild')")
                                 }
                             }
                         )

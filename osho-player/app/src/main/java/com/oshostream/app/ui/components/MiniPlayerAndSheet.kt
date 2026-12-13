@@ -171,6 +171,12 @@ private val OSHO_ART_VIGNETTE_BRUSH = Brush.radialGradient(
 )
 private val OSHO_BORDER_STROKE_COLOR = Color.White.copy(alpha = 0.10f)
 
+private enum class PlayerDetailsTab {
+    UP_NEXT,
+    TRANSCRIPT,
+    ABOUT
+}
+
 @Composable
 fun DiscourseArtwork(
     imageUrl: String?,
@@ -397,7 +403,6 @@ fun MiniPlayerBar(
     onNext: () -> Unit,
     onSwipeSelectTrack: ((DiscourseEpisode) -> Unit)? = null,
     onExpand: () -> Unit,
-    onOpenOutputSwitcher: () -> Unit = {},
     modifier: Modifier = Modifier,
     allowVideoSurface: Boolean = true,
     largerVideoPreview: Boolean = false,
@@ -441,7 +446,7 @@ fun MiniPlayerBar(
             }
             .clip(cardShape)
             .border(0.8.dp, OshoColors.DividerHairline, cardShape)
-            .background(OshoColors.SurfaceCardL1)
+            .background(OshoColors.SurfaceElevatedL2)
             .clickable(interactionSource = interactionSource, indication = null) {
                 if (!state.errorMessage.isNullOrBlank()) onRetryPlayback() else onExpand()
             }
@@ -524,15 +529,24 @@ fun MiniPlayerBar(
                             )
                         }
                     } else {
-                        OshoSmartFrame(
+                        val miniArtworkLandscape = isLandscapeVideoMedia(ep.sourceType, ep.slug, ep.imageUrl)
+                        CadenceMediaAspectFrame(
                             imageUrl = ep.imageUrl,
                             sourceType = ep.sourceType,
                             fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
+                            isContainerLandscape = miniArtworkLandscape,
+                            slug = ep.slug,
                             cornerRadius = 6.dp,
-                            targetSizePx = 144,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .oshoSharedElement("mini_art_${ep.slug}")
+                            modifier = if (miniArtworkLandscape) {
+                                Modifier
+                                    .width(64.dp)
+                                    .height(36.dp)
+                                    .oshoSharedElement("mini_art_${ep.slug}")
+                            } else {
+                                Modifier
+                                    .size(44.dp)
+                                    .oshoSharedElement("mini_art_${ep.slug}")
+                            }
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -573,7 +587,12 @@ fun MiniPlayerBar(
                                 seriesTitle = formatNonRepeatingSubtitle(
                                     title = ep.title,
                                     seriesTitle = ep.seriesTitle,
-                                    fallbackCreator = "Speaker"
+                                    fallbackCreator = when (ep.sourceType) {
+                                        ContentSource.OSHO_WORLD -> "Discourse"
+                                        ContentSource.YOUTUBE_PLAYLIST -> "Playlist"
+                                        ContentSource.YOUTUBE_CHANNEL -> "Podcast"
+                                        ContentSource.YOUTUBE_VIDEO -> "Video"
+                                    }
                                 ),
                                 playbackSourceLabel = state.playbackSourceLabel,
                                 activeRouteKey = state.activeRouteKey,
@@ -717,6 +736,430 @@ private fun MiniPlayerProgressStrip(
     }
 }
 
+@Composable
+private fun AudioSectionLabel(text: String) {
+    Text(
+        text = text,
+        color = OshoColors.TextSecondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.5.sp
+    )
+}
+
+@Composable
+private fun ListeningModeCard(
+    preset: ClarityPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        color = if (selected) OshoColors.AccentGlowSoft else OshoColors.SurfaceCardL1,
+        shape = shape,
+        border = androidx.compose.foundation.BorderStroke(
+            0.75.dp,
+            if (selected) OshoColors.AccentPrimary.copy(alpha = 0.7f) else OshoColors.DividerHairline
+        ),
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .border(
+                        1.25.dp,
+                        if (selected) OshoColors.AccentPrimary else OshoColors.TextTertiary,
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(OshoColors.AccentPrimary)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = preset.label,
+                    color = OshoColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = preset.description,
+                    color = OshoColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OshoColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = OshoColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = oshoSwitchColors()
+        )
+    }
+}
+
+@Composable
+private fun CalmAudioSettingsBody(
+    state: PlayerUiState,
+    showCustomEq: Boolean,
+    onShowCustomEq: (Boolean) -> Unit,
+    onSelectClarityPreset: (ClarityPreset) -> Unit,
+    onSetTrimSilenceMode: (TrimSilenceMode) -> Unit,
+    onSetLoudnessMode: (LoudnessMode) -> Unit,
+    onToggleCenteredMono: () -> Unit,
+    onSetCustomEq: (String, List<Float>) -> Unit,
+    onApplyAutoEqProfile: (String, List<Float>) -> Unit,
+    onOpenAudioTrack: (() -> Unit)? = null
+) {
+    if (showCustomEq) {
+        val context = LocalContext.current
+        var autoEqQuery by remember { mutableStateOf("") }
+        val autoEqProfiles = remember(context) { AutoEqRepository.getProfiles(context) }
+        val matchingAutoEq = remember(autoEqProfiles, autoEqQuery) {
+            AutoEqRepository.searchProfiles(autoEqProfiles, autoEqQuery)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onShowCustomEq(false) }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ChevronLeft,
+                    contentDescription = null,
+                    tint = OshoColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "All audio settings",
+                    color = OshoColors.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (autoEqProfiles.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioSectionLabel("HEADPHONES")
+                    OutlinedTextField(
+                        value = autoEqQuery,
+                        onValueChange = { autoEqQuery = it },
+                        placeholder = { Text("Search headphones (Sony XM5, AirPods...)", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OshoColors.AccentPrimary,
+                            unfocusedBorderColor = OshoColors.DividerHairline,
+                            focusedTextColor = OshoColors.TextPrimary,
+                            unfocusedTextColor = OshoColors.TextPrimary
+                        )
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(matchingAutoEq.take(12), key = { it.name }) { hp ->
+                            val selected = state.autoEqDeviceName == hp.name || state.eqPresetName == hp.name
+                            Surface(
+                                color = if (selected) OshoColors.AccentGlowSoft else OshoColors.SurfaceCardL1,
+                                shape = CircleShape,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    0.75.dp,
+                                    if (selected) OshoColors.AccentPrimary else OshoColors.DividerHairline
+                                ),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onApplyAutoEqProfile(hp.name, hp.bands10) }
+                            ) {
+                                Text(
+                                    text = hp.name,
+                                    color = if (selected) OshoColors.AccentGlow else OshoColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AudioSectionLabel("10-BAND EQUALIZER")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(EqPresets.PRESETS.entries.toList(), key = { it.key }) { (name, values) ->
+                        OshoSelectableChip(
+                            label = name,
+                            selected = state.eqPresetName == name,
+                            onClick = { onSetCustomEq(name, values) }
+                        )
+                    }
+                }
+                val normalized10 = EqPresets.normalizeBands10(state.eqBandsDb)
+                EqPresets.BAND_LABELS.forEachIndexed { index, bandLabel ->
+                    val value = normalized10.getOrElse(index) { 0f }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = bandLabel,
+                            color = OshoColors.TextSecondary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.width(36.dp)
+                        )
+                        Slider(
+                            value = value,
+                            onValueChange = { next ->
+                                val bands = normalized10.toMutableList()
+                                bands[index] = next
+                                onSetCustomEq("Custom", bands)
+                            },
+                            valueRange = -9f..9f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = OshoColors.AccentGlow,
+                                activeTrackColor = OshoColors.AccentPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp)
+                        )
+                        Text(
+                            text = "%+.1fdB".format(value),
+                            color = OshoColors.AccentGlow,
+                            fontSize = 11.sp,
+                            style = OshoTypography.tabular,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(48.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AudioSectionLabel("LISTENING MODE")
+                if (state.clarityPreset != ClarityPreset.OFF) {
+                    CadenceTextButton(
+                        label = "Reset",
+                        onClick = { onSelectClarityPreset(ClarityPreset.OFF) },
+                        color = CadenceTheme.colors.accent
+                    )
+                }
+            }
+            ClarityPreset.entries.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { preset ->
+                        ListeningModeCard(
+                            preset = preset,
+                            selected = state.clarityPreset == preset,
+                            onClick = { onSelectClarityPreset(preset) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AudioSectionLabel("SMART ENHANCEMENTS")
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Skip silence",
+                    color = OshoColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TrimSilenceMode.entries.forEach { mode ->
+                        OshoSelectableChip(
+                            label = mode.label,
+                            selected = state.trimSilenceMode == mode,
+                            onClick = { onSetTrimSilenceMode(mode) }
+                        )
+                    }
+                }
+            }
+
+            AudioToggleRow(
+                title = "Even volume",
+                subtitle = "Balance quiet and loud voices",
+                checked = state.loudnessMode != LoudnessMode.OFF,
+                onCheckedChange = { enabled ->
+                    onSetLoudnessMode(if (enabled) LoudnessMode.NORMAL else LoudnessMode.OFF)
+                }
+            )
+
+            AudioToggleRow(
+                title = "Fix old recordings",
+                subtitle = "Balance uneven left/right audio",
+                checked = state.centeredMonoEnabled,
+                onCheckedChange = { onToggleCenteredMono() }
+            )
+
+            if (onOpenAudioTrack != null && state.availableAudioTracks.size > 1) {
+                val activeTrack = state.availableAudioTracks.firstOrNull {
+                    it.trackKey == state.activeAudioTrackKey
+                } ?: state.availableAudioTracks.first()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenAudioTrack)
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Audio track",
+                            color = OshoColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = activeTrack.label,
+                            color = OshoColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Choose audio track",
+                        tint = OshoColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = OshoColors.DividerHairline)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onShowCustomEq(true) }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OshoColors.SurfaceElevatedL2),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GraphicEq,
+                    contentDescription = null,
+                    tint = OshoColors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Custom Equalizer & Headphones",
+                    color = OshoColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "10-band EQ • ${state.eqPresetName}",
+                    color = OshoColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open custom equalizer",
+                tint = OshoColors.TextSecondary
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingSheet(
@@ -742,16 +1185,9 @@ fun NowPlayingSheet(
     waveformScrubberEnabled: Boolean = true,
     videoSubtitlesEnabled: Boolean = false,
     subtitleTextSizeSp: Float = 15f,
-    largerMiniPlayerVideo: Boolean = false,
     pipEnabled: Boolean = true,
     onToggleVideoSubtitles: () -> Unit = {},
-    onSetLargerMiniPlayerVideo: (Boolean) -> Unit = {},
-    onSetPipEnabled: (Boolean) -> Unit = {},
     onSetLoudnessMode: (LoudnessMode) -> Unit = {},
-    onSetLoopPointA: () -> Unit = {},
-    onSetLoopPointB: () -> Unit = {},
-    onClearABLoop: () -> Unit = {},
-    onOpenOutputSwitcher: () -> Unit = {},
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onRetryPlayback: () -> Unit = onTogglePlay,
@@ -766,7 +1202,6 @@ fun NowPlayingSheet(
     onChangeSpeed: (Float) -> Unit,
     onSetSleepMinutes: (Int?) -> Unit,
     onSetSleepEndOfEpisode: (Boolean) -> Unit,
-    onSetSleepEndOfChapter: () -> Unit = {},
     onSelectClarityPreset: (ClarityPreset) -> Unit,
     onSelectAudioTrack: (String) -> Unit = {},
     onSetVideoMode: (Boolean) -> Unit = {},
@@ -795,6 +1230,7 @@ fun NowPlayingSheet(
     onToggleAutoPlayRecommended: () -> Unit = {},
     onReverseQueue: () -> Unit = {},
     onClearQueue: () -> Unit = {},
+    onClearQueueHistory: () -> Unit = {},
     onSortQueueUpcoming: (String) -> Unit = {},
     onSeedRadioFromEpisode: (DiscourseEpisode) -> Unit = {},
     onNotInterestedEpisode: (DiscourseEpisode) -> Unit = {},
@@ -809,10 +1245,6 @@ fun NowPlayingSheet(
     onRefreshDspTelemetry: () -> Unit = {},
     onHoldSpeedActive: (Boolean) -> Unit = {},
     onExploreGenreOrEntity: (String, Boolean) -> Unit = { _, _ -> },
-    shakeSleepEnabled: Boolean = true,
-    sleepChimeEnabled: Boolean = true,
-    onToggleShakeSleep: (Boolean) -> Unit = {},
-    onToggleSleepChime: (Boolean) -> Unit = {},
     transcriptError: String? = null,
     openTranscriptRequestTick: Int = 0,
     openTranscriptTargetSlug: String = "",
@@ -820,26 +1252,24 @@ fun NowPlayingSheet(
 ) {
     val ep = state.currentEpisode ?: return
 
-    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showClarityDialog by remember { mutableStateOf(false) }
     var showAudioTrackDialog by remember { mutableStateOf(false) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
     var bookmarkDraftTarget by remember { mutableStateOf<Pair<DiscourseEpisode, Long>?>(null) }
-    var showCaptionsSheet by remember(ep.slug) {
-        mutableStateOf(openTranscriptRequestTick > 0 && openTranscriptTargetSlug == ep.slug)
-    }
+    var playerDetailsTab by remember(ep.slug) { mutableStateOf(PlayerDetailsTab.UP_NEXT) }
+    var showQueueDialog by remember { mutableStateOf(false) }
     LaunchedEffect(openTranscriptRequestTick, openTranscriptTargetSlug, ep.slug) {
         if (openTranscriptRequestTick > 0 && openTranscriptTargetSlug == ep.slug) {
-            showCaptionsSheet = true
+            playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
+            showQueueDialog = true
             onRequestTranscript()
         }
     }
-    var showQueueDialog by remember { mutableStateOf(false) }
     var showChaptersDialog by remember { mutableStateOf(false) }
     var showStopDownloadDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistSheet by remember { mutableStateOf(false) }
-    var showLoopControls by remember { mutableStateOf(false) }
     var showVideoQualitySheet by remember { mutableStateOf(false) }
     var showVideoSettingsSheet by remember { mutableStateOf(false) }
     var showPlayerOptionsSheet by remember { mutableStateOf(false) }
@@ -959,8 +1389,6 @@ fun NowPlayingSheet(
             hasCaptions = hasTextContent,
             activeResolutionHeight = state.activeVideoResolutionHeight,
             selectedCapHeight = state.selectedVideoMaxHeight,
-            largerMiniPlayerVideo = largerMiniPlayerVideo,
-            pipEnabled = pipEnabled,
             onToggleSubtitles = {
                 onToggleVideoSubtitles()
                 if (!videoSubtitlesEnabled) onRequestTranscript()
@@ -969,8 +1397,6 @@ fun NowPlayingSheet(
                 showVideoSettingsSheet = false
                 showVideoQualitySheet = true
             },
-            onToggleLargerMiniVideo = onSetLargerMiniPlayerVideo,
-            onTogglePip = onSetPipEnabled,
             onDismiss = { showVideoSettingsSheet = false }
         )
     }
@@ -1055,10 +1481,14 @@ fun NowPlayingSheet(
                             .clip(RoundedCornerShape(50))
                             .background(Color.White.copy(alpha = (0.28f + dragProgress * 0.25f).coerceAtMost(0.6f)))
                     )
-                    val headerSeriesSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
                     val modeItems = buildList {
                         add("art" to "Audio")
                         if (state.hasVideoStreams) add("video" to "Video")
+                    }
+                    val playingFromLabel = when {
+                        isSpotifyVideoMode -> "WATCHING VIDEO"
+                        isEpOsho -> "PLAYING FROM DISCOURSES"
+                        else -> "PLAYING FROM PODCASTS"
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1071,20 +1501,18 @@ fun NowPlayingSheet(
                             onClick = onDismiss
                         )
                         Text(
-                            text = cleanEditorialTitle(ep.seriesTitle.ifBlank { ep.title }),
+                            text = playingFromLabel,
                             style = CadenceTheme.typography.metadata,
                             color = CadenceTheme.colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .weight(1f, fill = false)
+                                .weight(1f)
                                 .padding(horizontal = 8.dp)
                                 .defaultMinSize(minHeight = 48.dp)
-                                .clip(CadenceTheme.shapes.control)
-                                .clickable(enabled = headerSeriesSlug.isNotBlank()) {
-                                    onOpenCreatorSeries(headerSeriesSlug)
-                                }
                                 .padding(horizontal = 10.dp, vertical = 14.dp)
+                                .wrapContentHeight(),
+                            textAlign = TextAlign.Center
                         )
                         Box(contentAlignment = Alignment.Center) {
                             if (downloadProgress != null) {
@@ -1396,7 +1824,8 @@ fun NowPlayingSheet(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable {
                                                     onRequestTranscript()
-                                                    showCaptionsSheet = true
+                                                    playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
+                                                    showQueueDialog = true
                                                 }
                                         ) {
                                             Text(
@@ -1860,61 +2289,6 @@ fun NowPlayingSheet(
                                         }
                                     }
 
-                                    AnimatedVisibility(visible = showLoopControls || state.loopPointAMs != null) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = labelInset, end = labelInset, top = 6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Surface(
-                                                color = if (state.loopPointAMs != null) Color.White else Color.White.copy(alpha = 0.1f),
-                                                shape = CircleShape,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { onSetLoopPointA() }
-                                            ) {
-                                                Text(
-                                                    text = if (state.loopPointAMs != null) "A: ${formatDuration(state.loopPointAMs)}" else "Set A",
-                                                    color = if (state.loopPointAMs != null) OshoColors.CanvasObsidian else Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                            Surface(
-                                                color = if (state.loopPointBMs != null) OshoColors.SuccessEmerald else Color.White.copy(alpha = 0.1f),
-                                                shape = CircleShape,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { onSetLoopPointB() }
-                                            ) {
-                                                Text(
-                                                    text = if (state.loopPointBMs != null) "B: ${formatDuration(state.loopPointBMs)}" else "Set B",
-                                                    color = if (state.loopPointBMs != null) Color(0xFF0A0A0A) else Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                            if (state.loopPointAMs != null || state.loopPointBMs != null) {
-                                                Text(
-                                                    text = "Clear Loop",
-                                                    color = OshoColors.DestructiveCoral,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable {
-                                                            onClearABLoop()
-                                                            showLoopControls = false
-                                                        }
-                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
 
@@ -1924,17 +2298,39 @@ fun NowPlayingSheet(
                                         .fillMaxWidth()
                                         .padding(horizontal = edgeGutter)
                                 ) {
-                                    Text(
-                                        text = cleanEditorialTitle(ep.title),
-                                        color = CadenceTheme.colors.textPrimary,
-                                        fontFamily = PlusJakartaDisplayFamily,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.sp,
-                                        lineHeight = 27.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = cleanEditorialTitle(ep.title),
+                                            color = CadenceTheme.colors.textPrimary,
+                                            fontFamily = PlusJakartaDisplayFamily,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.sp,
+                                            lineHeight = 27.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        CadenceIconButton(
+                                            icon = Icons.Outlined.BookmarkAdd,
+                                            contentDescription = "Bookmark current position",
+                                            onClick = {
+                                                val capturedMs = playbackTicks.value.positionMs.takeIf { it > 0L } ?: state.positionMs
+                                                bookmarkDraftTarget = ep to capturedMs
+                                                showBookmarkDialog = true
+                                            },
+                                            tint = if (bookmarks.any { it.episodeSlug == ep.slug }) {
+                                                CadenceTheme.colors.accent
+                                            } else {
+                                                CadenceTheme.colors.textSecondary
+                                            },
+                                            iconSize = 19.dp
+                                        )
+                                    }
                                     if (showAudioSeriesSub) {
                                         Row(
                                             modifier = Modifier
@@ -2000,17 +2396,81 @@ fun NowPlayingSheet(
                                 label = "forward_scale"
                             )
                             val speedChanged = kotlin.math.abs(state.playbackSpeed - 1.0f) > 0.01f
+                            val sleepActive = state.sleepTimerRemainingMs != null || state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter
 
                             val renderTransportAndUtilities: @Composable () -> Unit = {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                // Centered 3-Slot Transport: [Rewind 52 dp] · [Play/Pause 64 dp] · [Forward 52 dp]
+                                // Centered 5-Slot Transport: [Speed 48 dp] · [Rewind 52 dp] · [Play/Pause 64 dp] · [Forward 52 dp] · [Sleep 48 dp]
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = edgeGutter),
-                                    horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .clip(CadenceTheme.shapes.control)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Playback speed ${state.playbackSpeed}x"
+                                                }
+                                                .clickable { showSpeedMenu = true }
+                                                .padding(horizontal = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${state.playbackSpeed}x",
+                                                color = if (speedChanged) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                                                style = CadenceTheme.typography.numeric,
+                                                fontWeight = if (speedChanged) FontWeight.Bold else FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSpeedMenu,
+                                            onDismissRequest = { showSpeedMenu = false },
+                                            containerColor = OshoColors.SurfaceSheetL3,
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                                    val selected = abs(state.playbackSpeed - speed) < 0.01f
+                                                    Surface(
+                                                        color = if (selected) Color.White else Color.Transparent,
+                                                        shape = RoundedCornerShape(9.dp),
+                                                        modifier = Modifier
+                                                            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .clickable {
+                                                                onChangeSpeed(speed)
+                                                                showSpeedMenu = false
+                                                            }
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Text(
+                                                                text = if (speed == 1f) "1.0x" else "${speed}x",
+                                                                color = if (selected) OshoColors.CanvasObsidian else Color.White,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                style = OshoTypography.tabular,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Box(
                                         modifier = Modifier
                                             .size(52.dp)
@@ -2097,98 +2557,97 @@ fun NowPlayingSheet(
                                             size = 28.dp
                                         )
                                     }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .clip(CadenceTheme.shapes.control)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = if (sleepActive) "Sleep timer active" else "Sleep timer"
+                                            }
+                                            .clickable { showSleepDialog = true }
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Timer,
+                                                contentDescription = null,
+                                                tint = if (sleepActive) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            if (state.sleepTimerRemainingMs != null) {
+                                                Text(
+                                                    text = formatDuration(state.sleepTimerRemainingMs),
+                                                    color = CadenceTheme.colors.accent,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = OshoTypography.tabular,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                // 3 Restrained Utility Buttons (48 dp touch targets): [Speed] · [Chapters] · [Queue]
+                                // One clear details entry point: Up Next, Transcript, About.
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = edgeGutter),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(CadenceTheme.shapes.control)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Playback speed ${state.playbackSpeed}x"
-                                            }
-                                            .clickable { showSpeedDialog = true }
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Speed,
-                                            contentDescription = null,
-                                            tint = if (speedChanged) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "${state.playbackSpeed}x",
-                                            color = if (speedChanged) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                            style = CadenceTheme.typography.numeric
-                                        )
-                                    }
-
-                                    val hasChapters = state.chapters.size >= 2
-                                    Row(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(CadenceTheme.shapes.control)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = if (hasChapters) "Chapters (${state.chapters.size})" else "No chapters"
-                                            }
-                                            .clickable(enabled = hasChapters) { showChaptersDialog = true }
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                            contentDescription = null,
-                                            tint = if (hasChapters) CadenceTheme.colors.textSecondary else CadenceTheme.colors.textMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "Chapters",
-                                            color = if (hasChapters) CadenceTheme.colors.textSecondary else CadenceTheme.colors.textMuted,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-
                                     val hasUpNext = state.queue.size > 1 || state.recommendedQueue.isNotEmpty()
-                                    Row(
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(CadenceTheme.shapes.control)
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Queue"
+                                    val detailTabs = listOf(
+                                        Triple("Up Next", Icons.AutoMirrored.Filled.QueueMusic, hasUpNext) to PlayerDetailsTab.UP_NEXT,
+                                        Triple("Transcript", Icons.AutoMirrored.Filled.MenuBook, hasTextContent) to PlayerDetailsTab.TRANSCRIPT,
+                                        Triple("About", Icons.Default.Info, true) to PlayerDetailsTab.ABOUT
+                                    )
+                                    detailTabs.forEach { (entry, tab) ->
+                                        val (label, icon, available) = entry
+                                        Surface(
+                                            color = CadenceTheme.colors.surface1,
+                                            shape = CadenceTheme.shapes.control,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clip(CadenceTheme.shapes.control)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = label
+                                                }
+                                                .clickable {
+                                                    playerDetailsTab = tab
+                                                    showQueueDialog = true
+                                                    if (tab == PlayerDetailsTab.TRANSCRIPT) onRequestTranscript()
+                                                    if (tab == PlayerDetailsTab.ABOUT) onRequestAbout()
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = icon,
+                                                    contentDescription = null,
+                                                    tint = if (available) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = label,
+                                                    color = if (available) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
                                             }
-                                            .clickable { showQueueDialog = true }
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                            contentDescription = null,
-                                            tint = if (hasUpNext) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "Queue",
-                                            color = if (hasUpNext) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -2506,301 +2965,6 @@ fun NowPlayingSheet(
                         }
                     }
 
-                    // ONE Unified Calm About Card (topics + notes + timestamps + series/channel link)
-                    item(key = "about_unified_card") {
-                        val isOshoItem = ep.sourceType == ContentSource.OSHO_WORLD && !ep.slug.startsWith("yt")
-                        val rawTopicNotes = episodeAbout?.episodeDescription ?: ep.description
-                        val genreClassification = remember(ep.slug, rawTopicNotes) {
-                            OshoGenreClassifier.classify(
-                                title = ep.title,
-                                description = "${ep.seriesTitle} $rawTopicNotes",
-                                tags = ep.tags,
-                                youtubeCategory = ep.youtubeCategory,
-                                isOshoSource = isOshoItem
-                            )
-                        }
-                        val genreIds = remember(ep.slug, ep.primaryGenreId, ep.subGenres, genreClassification) {
-                            (listOf(ep.primaryGenreId) + ep.subGenres + listOf(genreClassification.primaryL2Id) + genreClassification.orderedSubGenres)
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                                .take(3)
-                        }
-                        val extractedEntities = remember(ep.slug, rawTopicNotes) {
-                            OshoGenreClassifier.extractSpokenEntities(ep.title, rawTopicNotes, ep.tags).take(4)
-                        }
-                        val isOshoTalk = ep.sourceType == ContentSource.OSHO_WORLD &&
-                            !ep.slug.startsWith("yt") &&
-                            !ep.seriesSlug.startsWith("yt") &&
-                            !ep.audioUrl.startsWith("ytv:")
-                        val aboutHeading = if (isOshoTalk) "About the discourse" else "About the episode"
-                        val creatorName = episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
-                            ?: cleanEditorialTitle(ep.seriesTitle).ifBlank { "Speaker" }
-                        val creatorSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
-                        val rawAboutDesc = episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
-                            ?: ep.description.takeIf { it.isNotBlank() }
-                            ?: if (episodeAbout?.isLoading == true) "Loading episode notes..." else ""
-                        val cleanNotes = remember(rawAboutDesc, ep.title, creatorName) {
-                            cleanEpisodeNotes(rawAboutDesc).ifBlank {
-                                if (episodeAbout?.isLoading == true) {
-                                    "Loading episode notes..."
-                                } else {
-                                    "A full-length discourse from $creatorName exploring ${cleanEditorialTitle(ep.title)}."
-                                }
-                            }
-                        }
-                        val aboutDateOrMeta = episodeAbout?.publishedOrMeta?.takeIf { it.isNotBlank() }
-                            ?: formatDuration(ep.durationMs)
-                        val creatorBioRaw = episodeAbout?.creatorBio?.takeIf { it.isNotBlank() }
-                        val cleanCreatorBio = remember(creatorBioRaw) {
-                            creatorBioRaw?.let { cleanEpisodeNotes(it) } ?: ""
-                        }
-                        val followLabel = when {
-                            episodeAbout?.creatorId != null -> if (isCreatorFollowedOrSaved) "Following" else "Follow"
-                            else -> if (isCreatorFollowedOrSaved) "Saved" else "Save"
-                        }
-
-                        Surface(
-                            color = OshoColors.SurfaceCardL1,
-                            shape = RoundedCornerShape(OshoRadius.Card),
-                            border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = OshoSpacing.ScreenGutter, vertical = 8.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = aboutHeading,
-                                            color = Color.White,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (aboutDateOrMeta.isNotBlank()) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = aboutDateOrMeta,
-                                                color = OshoColors.TextSecondary,
-                                                fontSize = 12.sp,
-                                                style = OshoTypography.tabular
-                                            )
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .oshoPressClickable(pressedScale = 0.88f, hapticOnTap = true) {
-                                                val snippet = cleanNotes.takeIf { it.isNotBlank() }?.take(180) ?: cleanEditorialTitle(ep.title)
-                                                onShareQuote(snippet, cleanEditorialTitle(ep.title), cleanEditorialTitle(ep.seriesTitle))
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Share,
-                                            contentDescription = "Share Episode Card",
-                                            tint = OshoColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-                                if (genreIds.isNotEmpty() || extractedEntities.isNotEmpty()) {
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(bottom = 10.dp)
-                                    ) {
-                                        items(genreIds, key = { "np_g_$it" }) { gId ->
-                                            val gLabel = OshoGenreTaxonomy.shortLabelForGenreId(gId)
-                                            if (gLabel.isNotBlank()) {
-                                                Surface(
-                                                    color = OshoColors.SurfaceElevatedL2,
-                                                    shape = CircleShape,
-                                                    border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline),
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { onExploreGenreOrEntity(gId, true) }
-                                                ) {
-                                                    Text(
-                                                        text = gLabel,
-                                                        color = Color.White,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        items(extractedEntities, key = { "np_e_${it.key}" }) { ent ->
-                                            Surface(
-                                                color = OshoColors.SurfaceControlTint,
-                                                shape = CircleShape,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { onExploreGenreOrEntity(ent.label, false) }
-                                            ) {
-                                                Text(
-                                                    text = "#${ent.label}",
-                                                    color = OshoColors.IceCyanTint,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = cleanNotes,
-                                    color = OshoColors.TextSecondary,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 20.sp,
-                                    maxLines = if (expandAboutEpisode) 30 else 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val canExpandNotes = cleanNotes.length > 105 || cleanNotes.lines().size > 3
-                                val parsedAboutTimestamps = remember(rawAboutDesc) {
-                                    extractDescriptionTimestamps(rawAboutDesc)
-                                }
-                                if (expandAboutEpisode && parsedAboutTimestamps.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        items(parsedAboutTimestamps, key = { "${it.first}_${it.second}" }) { (tsMs, label) ->
-                                            Surface(
-                                                color = OshoColors.SurfaceControlTint,
-                                                shape = CircleShape,
-                                                border = androidx.compose.foundation.BorderStroke(0.6.dp, OshoColors.DividerHairline),
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { onSeek(tsMs) }
-                                            ) {
-                                                Text(
-                                                    text = if (label.isNotBlank()) "${formatDuration(tsMs)} • $label" else formatDuration(tsMs),
-                                                    color = Color.White,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier
-                                                        .widthIn(max = 220.dp)
-                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (canExpandNotes || parsedAboutTimestamps.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = if (expandAboutEpisode) "Show less" else "See more",
-                                        color = Color.White,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { expandAboutEpisode = !expandAboutEpisode }
-                                            .padding(vertical = 2.dp, horizontal = 2.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-                                HorizontalDivider(color = OshoColors.DividerHairline, thickness = 0.7.dp)
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .oshoPressClickable(pressedScale = 0.97f, enabled = creatorSlug.isNotBlank()) {
-                                                onOpenCreatorSeries(creatorSlug)
-                                            }
-                                            .padding(vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OshoSmartFrame(
-                                            imageUrl = episodeAbout?.creatorAvatarUrl ?: ep.imageUrl,
-                                            sourceType = if (isOshoTalk) ContentSource.OSHO_WORLD else ContentSource.YOUTUBE_CHANNEL,
-                                            fallbackTitle = creatorName,
-                                            cornerRadius = if (isOshoTalk) 10.dp else 22.dp,
-                                            modifier = Modifier.size(44.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = creatorName,
-                                                color = Color.White,
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (creatorSlug.isNotBlank()) {
-                                                Text(
-                                                    text = if (isOshoTalk) "Open series" else "Open channel",
-                                                    color = OshoColors.TextSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                            }
-                                        }
-                                        if (creatorSlug.isNotBlank()) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = "Open channel or series",
-                                                tint = OshoColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    CadenceFollowButton(
-                                        channelName = episodeAbout?.creatorName ?: ep.seriesTitle,
-                                        isFollowed = isCreatorFollowedOrSaved,
-                                        onClick = onToggleFollowOrSaveCreator
-                                    )
-                                }
-
-                                if (cleanCreatorBio.isNotBlank() && cleanCreatorBio != cleanNotes) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = cleanCreatorBio,
-                                        color = OshoColors.TextSecondary,
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 17.sp,
-                                        maxLines = if (expandAboutCreator) 20 else 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (cleanCreatorBio.length > 90) {
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = if (expandAboutCreator) "Show less" else "Read more",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .clickable { expandAboutCreator = !expandAboutCreator }
-                                                .padding(vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     if (bookmarks.isNotEmpty()) {
                         item {
                             Text(
@@ -2874,33 +3038,6 @@ fun NowPlayingSheet(
         }
     }
 
-    if (showSpeedDialog) {
-        val speeds = listOf(
-            Triple(0.75f, "0.75x", "Calm & Reflective"),
-            Triple(1.0f, "1.0x", "Natural Pace"),
-            Triple(1.25f, "1.25x", "Focused Listening"),
-            Triple(1.5f, "1.5x", "Brisk Study"),
-            Triple(1.75f, "1.75x", "Fast Review"),
-            Triple(2.0f, "2.0x", "Double Speed")
-        )
-        OshoBottomSheet(
-            title = "Playback speed",
-            onDismiss = { showSpeedDialog = false }
-        ) {
-            speeds.forEach { (spd, label, desc) ->
-                OshoSheetOptionRow(
-                    label = label,
-                    subtitle = desc,
-                    isSelected = state.playbackSpeed == spd,
-                    onClick = {
-                        onChangeSpeed(spd)
-                        showSpeedDialog = false
-                    }
-                )
-            }
-        }
-    }
-
     if (showStopDownloadDialog) {
         OshoConfirmSheet(
             title = "Stop Download?",
@@ -2912,155 +3049,80 @@ fun NowPlayingSheet(
     }
 
     if (showSleepDialog) {
-        val options = listOf(
-            5 to "5 minutes",
-            10 to "10 minutes",
-            15 to "15 minutes",
-            30 to "30 minutes",
-            45 to "45 minutes",
-            60 to "1 hour"
-        )
-        val hasActiveTimer = state.sleepTimerRemainingMs != null || state.sleepAtEndOfEpisode
-        var customMinutesText by remember { mutableStateOf("") }
-        GlacierModalSheet(
+        val hasActiveTimer = state.sleepTimerRemainingMs != null ||
+            state.sleepAtEndOfEpisode ||
+            state.sleepAtEndOfChapter
+        OshoBottomSheet(
             title = "Sleep timer",
+            subtitle = "Stop playback automatically",
             onDismiss = { showSleepDialog = false }
         ) {
-            if (state.shakeExtendArmed) {
-                Surface(
-                    color = GlacierRoyal.copy(alpha = 0.25f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Shake-to-extend is armed — gently shake your phone to add +15 min",
-                        color = GlacierSky,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    listOf(15, 30, 45).forEach { mins ->
+                        OshoSelectableChip(
+                            label = "${mins}m",
+                            selected = false,
+                            tabular = true,
+                            onClick = {
+                                onSetSleepMinutes(mins)
+                                showSleepDialog = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OshoSelectableChip(
+                        label = "1h",
+                        selected = false,
+                        tabular = true,
+                        onClick = {
+                            onSetSleepMinutes(60)
+                            showSleepDialog = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OshoSelectableChip(
+                        label = "End of episode",
+                        selected = state.sleepAtEndOfEpisode,
+                        onClick = {
+                            onSetSleepEndOfEpisode(true)
+                            showSleepDialog = false
+                        },
+                        modifier = Modifier.weight(2f)
                     )
                 }
-            }
-            options.forEach { (mins, label) ->
-                GlacierModalRow(
-                    label = label,
-                    isSelected = false,
-                    onClick = {
-                        onSetSleepMinutes(mins)
-                        showSleepDialog = false
-                    }
-                )
-            }
-            if (state.chapters.size >= 2) {
-                GlacierModalRow(
-                    label = "End of current chapter",
-                    isSelected = state.sleepAtEndOfChapter,
-                    onClick = {
-                        onSetSleepEndOfChapter()
-                        showSleepDialog = false
-                    }
-                )
-            }
-            GlacierModalRow(
-                label = "End of talk",
-                isSelected = state.sleepAtEndOfEpisode,
-                onClick = {
-                    onSetSleepEndOfEpisode(true)
-                    showSleepDialog = false
-                }
-            )
-            // Custom minutes row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = customMinutesText,
-                    onValueChange = { v -> customMinutesText = v.filter { it.isDigit() }.take(3) },
-                    placeholder = { Text("Custom minutes (e.g. 90)", color = GlacierIce.copy(alpha = 0.6f), fontSize = 13.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = OshoColors.SurfaceGroupRow,
-                        unfocusedContainerColor = OshoColors.SurfaceCardL1,
-                        focusedTextColor = OshoColors.TextPrimary,
-                        unfocusedTextColor = OshoColors.TextPrimary,
-                        focusedBorderColor = OshoColors.AccentGlow,
-                        unfocusedBorderColor = OshoColors.DividerHairline.copy(alpha = 0.72f)
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                OshoPrimaryButton(
-                    label = "Set",
-                    enabled = (customMinutesText.toIntOrNull() ?: 0) > 0,
-                    onClick = {
-                        val mins = customMinutesText.toIntOrNull()
-                        if (mins != null && mins > 0) {
-                            onSetSleepMinutes(mins)
+                if (hasActiveTimer) {
+                    HorizontalDivider(color = OshoColors.DividerHairline)
+                    OshoActionPill(
+                        label = "Turn off timer",
+                        filled = false,
+                        onClick = {
+                            onSetSleepMinutes(null)
                             showSleepDialog = false
-                        }
-                    },
-                    modifier = Modifier.height(48.dp)
-                )
-            }
-            HorizontalDivider(
-                color = OshoColors.DividerHairline,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleShakeSleep(!shakeSleepEnabled) }
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Shake to extend (+15m)", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Shake gently while audio fades to add time", color = OshoColors.TextSecondary, fontSize = 11.5.sp)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                Switch(checked = shakeSleepEnabled, onCheckedChange = onToggleShakeSleep, colors = oshoSwitchColors())
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleSleepChime(!sleepChimeEnabled) }
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Soft meditation bell chime", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Play calm chime when timer pauses", color = OshoColors.TextSecondary, fontSize = 11.5.sp)
-                }
-                Switch(checked = sleepChimeEnabled, onCheckedChange = onToggleSleepChime, colors = oshoSwitchColors())
-            }
-            if (hasActiveTimer) {
-                HorizontalDivider(
-                    color = GlacierIce.copy(alpha = 0.14f),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-                GlacierModalRow(
-                    label = "Turn off timer",
-                    isSelected = false,
-                    accentText = true,
-                    onClick = {
-                        onSetSleepMinutes(null)
-                        showSleepDialog = false
-                    }
-                )
             }
         }
     }
 
     if (showPlayerOptionsSheet) {
         GlacierModalSheet(
-            title = "Player options",
+            title = "More",
             onDismiss = { showPlayerOptionsSheet = false }
         ) {
             val dlLabel = when {
@@ -3086,126 +3148,24 @@ fun NowPlayingSheet(
                 }
             )
             OshoSheetOptionRow(
-                label = "Audio output (${state.activeOutputDeviceLabel.ifBlank { "Phone" }})",
-                icon = when (state.activeRouteKey) {
-                    "car_bt" -> Icons.Default.BluetoothAudio
-                    "headphones" -> Icons.Default.Headphones
-                    else -> Icons.Default.Speaker
-                },
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    onOpenOutputSwitcher()
-                }
-            )
-            OshoSheetOptionRow(
-                label = "Bookmark current position",
-                icon = Icons.Outlined.BookmarkAdd,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    val capturedMs = playbackTicks.value.positionMs.takeIf { it > 0L } ?: state.positionMs
-                    bookmarkDraftTarget = ep to capturedMs
-                    showBookmarkDialog = true
-                }
-            )
-            if (state.hasVideoStreams) {
-                OshoSheetOptionRow(
-                    label = if (isSpotifyVideoMode) "Switch to audio mode" else "Switch to video mode",
-                    icon = if (isSpotifyVideoMode) Icons.Default.GraphicEq else Icons.Default.OndemandVideo,
-                    onClick = {
-                        showPlayerOptionsSheet = false
-                        onSetVideoMode(!isSpotifyVideoMode)
-                    }
-                )
-                if (pipEnabled && state.isPlaying) {
-                    OshoSheetOptionRow(
-                        label = "Picture-in-picture",
-                        icon = Icons.Default.PictureInPictureAlt,
-                        onClick = {
-                            showPlayerOptionsSheet = false
-                            onEnterPip()
-                        }
-                    )
-                }
-                OshoSheetOptionRow(
-                    label = "Video settings & quality",
-                    icon = Icons.Default.Tune,
-                    onClick = {
-                        showPlayerOptionsSheet = false
-                        showVideoSettingsSheet = true
-                    }
-                )
-            }
-            OshoSheetOptionRow(
-                label = if (videoSubtitlesEnabled) "Captions on" else "Captions off",
-                icon = Icons.Default.Subtitles,
-                isSelected = videoSubtitlesEnabled,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    onToggleVideoSubtitles()
-                    if (!videoSubtitlesEnabled) onRequestTranscript()
-                }
-            )
-            OshoSheetOptionRow(
-                label = "View full captions",
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    onRequestTranscript()
-                    showCaptionsSheet = true
-                }
-            )
-            OshoSheetOptionRow(
-                label = "Focus meditation mode",
+                label = "Focus & meditation mode",
                 icon = Icons.Default.CenterFocusStrong,
                 onClick = {
                     showPlayerOptionsSheet = false
                     onEnterFocusMode()
                 }
             )
-            if (state.chapters.size >= 2) {
-                OshoSheetOptionRow(
-                    label = "Chapters (${state.chapters.size})",
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    onClick = {
-                        showPlayerOptionsSheet = false
-                        showChaptersDialog = true
-                    }
-                )
-            }
             OshoSheetOptionRow(
-                label = if (state.loopPointAMs != null || showLoopControls) "Hide A–B repeat loop" else "A–B repeat loop",
-                icon = Icons.Default.Repeat,
-                isSelected = state.loopPointBMs != null || state.loopPointAMs != null,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    showLoopControls = !showLoopControls
-                }
-            )
-            if (state.availableAudioTracks.size > 1) {
-                OshoSheetOptionRow(
-                    label = "Audio language track (${state.availableAudioTracks.size})",
-                    icon = Icons.Default.Translate,
-                    onClick = {
-                        showPlayerOptionsSheet = false
-                        showAudioTrackDialog = true
-                    }
-                )
-            }
-            OshoSheetOptionRow(
-                label = "Audio settings",
+                label = "Audio enhancement",
+                subtitle = "Voice clarity, loudness, equalizer & silence trim",
                 icon = Icons.Default.GraphicEq,
+                isSelected = state.clarityPreset != ClarityPreset.OFF ||
+                    state.centeredMonoEnabled ||
+                    state.skipSilenceEnabled ||
+                    state.loudnessMode != LoudnessMode.OFF,
                 onClick = {
                     showPlayerOptionsSheet = false
                     showClarityDialog = true
-                }
-            )
-            OshoSheetOptionRow(
-                label = if (state.sleepTimerRemainingMs != null) "Sleep timer (${formatDuration(state.sleepTimerRemainingMs)})" else if (state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter) "Sleep timer (Active)" else "Sleep timer",
-                icon = Icons.Outlined.Timer,
-                isSelected = state.sleepTimerRemainingMs != null || state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    showSleepDialog = true
                 }
             )
             OshoSheetOptionRow(
@@ -3216,60 +3176,6 @@ fun NowPlayingSheet(
                     onShareEpisodeLink()
                 }
             )
-            val optionCreatorSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
-            val followOptionLabel = when {
-                episodeAbout?.creatorId != null -> if (isCreatorFollowedOrSaved) "Following creator" else "Follow creator"
-                else -> if (isCreatorFollowedOrSaved) "Saved to Library" else "Save to Library"
-            }
-            OshoSheetOptionRow(
-                label = followOptionLabel,
-                icon = if (isCreatorFollowedOrSaved) Icons.Default.Check else Icons.Default.Add,
-                isSelected = isCreatorFollowedOrSaved,
-                onClick = {
-                    showPlayerOptionsSheet = false
-                    onToggleFollowOrSaveCreator()
-                }
-            )
-            if (optionCreatorSlug.isNotBlank()) {
-                OshoSheetOptionRow(
-                    label = if (isEpOsho) "Open discourse series" else "Open podcast / channel",
-                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    onClick = {
-                        showPlayerOptionsSheet = false
-                        onOpenCreatorSeries(optionCreatorSlug)
-                    }
-                )
-            }
-        }
-    }
-
-    if (showCaptionsSheet) {
-        OshoBottomSheet(
-            title = "Captions",
-            subtitle = cleanEditorialTitle(ep.title),
-            scrollableBody = false,
-            onDismiss = { showCaptionsSheet = false }
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.74f)
-                    .padding(horizontal = 16.dp)
-            ) {
-                SyncedTranscriptView(
-                    transcript = matchingTranscript,
-                    isLoading = isLoadingTranscript,
-                    errorMessage = transcriptError,
-                    onRetry = onRequestTranscript,
-                    positionMs = state.positionMs,
-                    playbackTicks = playbackTicks,
-                    onSeekToLine = onSeek,
-                    onCalibrateLine = onCalibrateTranscriptLine,
-                    onShareLineQuote = { quote -> onShareQuote(quote, ep.title, ep.seriesTitle) },
-                    onGenerateAiTranscript = onGenerateAiTranscript,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
         }
     }
 
@@ -3279,8 +3185,6 @@ fun NowPlayingSheet(
             hasCaptions = hasTextContent,
             activeResolutionHeight = state.activeVideoResolutionHeight,
             selectedCapHeight = state.selectedVideoMaxHeight,
-            largerMiniPlayerVideo = largerMiniPlayerVideo,
-            pipEnabled = pipEnabled,
             onToggleSubtitles = {
                 onToggleVideoSubtitles()
                 if (!videoSubtitlesEnabled) onRequestTranscript()
@@ -3289,8 +3193,6 @@ fun NowPlayingSheet(
                 showVideoSettingsSheet = false
                 showVideoQualitySheet = true
             },
-            onToggleLargerMiniVideo = onSetLargerMiniPlayerVideo,
-            onTogglePip = onSetPipEnabled,
             onDismiss = { showVideoSettingsSheet = false }
         )
     }
@@ -3306,452 +3208,33 @@ fun NowPlayingSheet(
     }
 
     if (showClarityDialog) {
-        LaunchedEffect(showClarityDialog, state.isPlaying) {
-            onRefreshDspTelemetry()
-            while (isActive && state.isPlaying) {
-                delay(250L)
-                onRefreshDspTelemetry()
-            }
-        }
+        var showCustomEq by remember { mutableStateOf(false) }
         GlacierModalSheet(
             title = "Audio settings",
-            onDismiss = { showClarityDialog = false }
+            onDismiss = {
+                showClarityDialog = false
+                showCustomEq = false
+            }
         ) {
-            var clarityTab by remember { mutableStateOf("clarity") }
-            OshoFilterChipRow(
-                items = listOf(
-                    "clarity" to "Sound & Loudness",
-                    "eq" to "Equalizer (${state.eqPresetName})"
-                ),
-                selectedKey = clarityTab,
-                onSelect = { clarityTab = it }
+            CalmAudioSettingsBody(
+                state = state,
+                showCustomEq = showCustomEq,
+                onShowCustomEq = { showCustomEq = it },
+                onSelectClarityPreset = onSelectClarityPreset,
+                onSetTrimSilenceMode = onSetTrimSilenceMode,
+                onSetLoudnessMode = onSetLoudnessMode,
+                onToggleCenteredMono = onToggleCenteredMono,
+                onSetCustomEq = onSetCustomEq,
+                onApplyAutoEqProfile = onApplyAutoEqProfile,
+                onOpenAudioTrack = if (state.availableAudioTracks.size > 1) {
+                    {
+                        showClarityDialog = false
+                        showAudioTrackDialog = true
+                    }
+                } else {
+                    null
+                }
             )
-            Spacer(Modifier.height(6.dp))
-            if (clarityTab == "clarity") {
-            val dsp by dspTelemetry.collectAsStateWithLifecycle()
-            val hasCustomEq = state.eqBandsDb.any { abs(it) >= 0.1f }
-            val dspRunning = state.clarityPreset != ClarityPreset.OFF ||
-                state.centeredMonoEnabled ||
-                state.loudnessMode != LoudnessMode.OFF ||
-                hasCustomEq
-            val anyFxOrSkipActive = dspRunning || state.skipSilenceEnabled
-            val srText = if (dsp.sampleRateHz > 0) {
-                "${"%.1f".format(dsp.sampleRateHz / 1000f)} kHz"
-            } else {
-                "Waiting"
-            }
-            val pipeText = when {
-                !dspRunning && dsp.isOffloadMode -> "Hardware Offload Raw"
-                !dspRunning -> "Bit-Exact Raw Bypass"
-                dsp.isFloatPipeline -> "32-bit Float DSP"
-                else -> "16-bit Studio DSP"
-            }
-            val levelNorm = ((dsp.outputLevelDb + 48f) / 48f).coerceIn(0f, 1f)
-            var showAudioAdvanced by remember { mutableStateOf(false) }
-            if (anyFxOrSkipActive) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    CadenceTextButton(
-                        label = "Reset audio effects",
-                        onClick = {
-                            if (state.clarityPreset != ClarityPreset.OFF) onSelectClarityPreset(ClarityPreset.OFF)
-                            if (state.centeredMonoEnabled) onToggleCenteredMono()
-                            if (state.skipSilenceEnabled) onToggleSkipSilence()
-                            if (state.loudnessMode != LoudnessMode.OFF) onSetLoudnessMode(LoudnessMode.OFF)
-                            if (hasCustomEq) {
-                                onSetCustomEq("Flat", EqPresets.PRESETS["Flat"] ?: listOf(0f, 0f, 0f, 0f, 0f))
-                            }
-                        },
-                        color = CadenceTheme.colors.accent
-                    )
-                }
-            }
-            OshoSheetOptionRow(
-                label = if (showAudioAdvanced) "Hide advanced engine details" else "Advanced engine details",
-                icon = Icons.Default.Tune,
-                onClick = { showAudioAdvanced = !showAudioAdvanced }
-            )
-            if (showAudioAdvanced) {
-            Surface(
-                color = OshoColors.SurfaceGroupRow,
-                shape = RoundedCornerShape(OshoRadius.Control),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp)
-                    .border(0.6.dp, OshoColors.DividerHairline.copy(alpha = 0.72f), RoundedCornerShape(OshoRadius.Control))
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${dsp.routeLabel} • $srText",
-                            style = OshoTypography.meta,
-                            color = OshoColors.TextSecondary
-                        )
-                        Text(
-                            text = pipeText,
-                            color = if (dspRunning) OshoColors.AccentGlow else OshoColors.TextTertiary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(OshoColors.DividerHairline.copy(alpha = 0.5f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(levelNorm)
-                                    .height(4.dp)
-                                    .background(if (dspRunning) OshoColors.AccentPrimary else OshoColors.TextTertiary)
-                            )
-                        }
-                        Text(
-                            text = if (dspRunning) {
-                                "GR -${"%.1f".format(dsp.gainReductionDb)} dB"
-                            } else {
-                                "Raw Original"
-                            },
-                            style = OshoTypography.meta,
-                            color = if (dspRunning) OshoColors.TextPrimary else OshoColors.SuccessEmerald
-                        )
-                    }
-                }
-            }
-            }
-            Spacer(Modifier.height(4.dp))
-            ClarityPreset.entries.forEach { preset ->
-                val selected = state.clarityPreset == preset
-                val rowShape = RoundedCornerShape(OshoRadius.Control)
-                Surface(
-                    color = if (selected) OshoColors.AccentGlowSoft else OshoColors.SurfaceGroupRow,
-                    shape = rowShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .border(
-                            0.6.dp,
-                            if (selected) OshoColors.AccentPrimary.copy(alpha = 0.65f) else OshoColors.DividerHairline.copy(alpha = 0.72f),
-                            rowShape
-                        )
-                        .clip(rowShape)
-                        .clickable { onSelectClarityPreset(preset) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = preset.label,
-                                color = if (selected) OshoColors.AccentGlow else OshoColors.TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
-                            )
-                            Text(
-                                text = preset.description,
-                                style = OshoTypography.meta
-                            )
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = OshoColors.AccentGlow,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.availableAudioTracks.isNotEmpty()) {
-                val activeTrack = state.availableAudioTracks.firstOrNull {
-                    it.trackKey == state.activeAudioTrackKey
-                } ?: state.availableAudioTracks.first()
-                HorizontalDivider(
-                    color = GlacierIce.copy(alpha = 0.14f),
-                    modifier = Modifier.padding(vertical = 6.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showClarityDialog = false
-                            showAudioTrackDialog = true
-                        }
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Audio language / track",
-                            color = GlacierWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = activeTrack.label + if (state.availableAudioTracks.size > 1) " (${state.availableAudioTracks.size} available)" else "",
-                            color = OshoColors.AccentGlow,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Change language track",
-                        tint = OshoColors.TextSecondary
-                    )
-                }
-            }
-            HorizontalDivider(
-                color = GlacierIce.copy(alpha = 0.14f),
-                modifier = Modifier.padding(vertical = 6.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleCenteredMono() }
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Centered Mono (Old Tapes)",
-                        color = GlacierWhite,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Center uneven left/right 1970s/80s cassette hiss",
-                        color = GlacierIce.copy(alpha = 0.72f),
-                        fontSize = 12.sp
-                    )
-                }
-                Switch(
-                    checked = state.centeredMonoEnabled,
-                    onCheckedChange = { onToggleCenteredMono() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = GlacierWhite,
-                        checkedTrackColor = GlacierRoyal,
-                        uncheckedThumbColor = GlacierIce,
-                        uncheckedTrackColor = GlacierAbyss
-                    )
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val trimEnabled = state.trimSilenceMode != TrimSilenceMode.OFF
-                val trimPausedForVideo = trimEnabled && state.isVideoMode && state.hasVideoStreams
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Adaptive Trim Silence",
-                            color = GlacierWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = if (trimPausedForVideo) {
-                                "Paused during video playback to keep audio & video in sync"
-                            } else {
-                                state.trimSilenceMode.description
-                            },
-                            color = if (trimPausedForVideo) OshoColors.AccentGlow else GlacierIce.copy(alpha = 0.72f),
-                            fontSize = 11.5.sp
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (dsp.trimmedSilenceMs >= 1000L) {
-                            Text(
-                                text = "Saved ${formatDuration(dsp.trimmedSilenceMs)}",
-                                color = OshoColors.SuccessEmerald,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                style = OshoTypography.tabular
-                            )
-                        }
-                        Switch(
-                            checked = trimEnabled,
-                            onCheckedChange = { on ->
-                                onSetTrimSilenceMode(if (on) TrimSilenceMode.GENTLE else TrimSilenceMode.OFF)
-                            },
-                            colors = oshoSwitchColors()
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    TrimSilenceMode.entries.forEach { mode ->
-                        OshoSelectableChip(
-                            label = mode.label,
-                            selected = state.trimSilenceMode == mode,
-                            onClick = { onSetTrimSilenceMode(mode) }
-                        )
-                    }
-                }
-            }
-            } else {
-            val eqContext = LocalContext.current
-            var autoEqQuery by remember { mutableStateOf("") }
-            val autoEqProfiles = remember(eqContext) { AutoEqRepository.getProfiles(eqContext) }
-            val matchingAutoEq = remember(autoEqProfiles, autoEqQuery) {
-                AutoEqRepository.searchProfiles(autoEqProfiles, autoEqQuery)
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Loudness Normalization",
-                    color = GlacierWhite,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LoudnessMode.entries.forEach { mode ->
-                        OshoSelectableChip(
-                            label = mode.label,
-                            selected = state.loudnessMode == mode,
-                            onClick = { onSetLoudnessMode(mode) }
-                        )
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "10-Band EQ • ${state.eqPresetName}",
-                    color = GlacierWhite,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(EqPresets.PRESETS.entries.toList(), key = { it.key }) { (name, vals) ->
-                        OshoSelectableChip(
-                            label = name,
-                            selected = state.eqPresetName == name,
-                            onClick = { onSetCustomEq(name, vals) }
-                        )
-                    }
-                }
-                if (autoEqProfiles.isNotEmpty()) {
-                    OutlinedTextField(
-                        value = autoEqQuery,
-                        onValueChange = { autoEqQuery = it },
-                        placeholder = { Text("Search headphones (AutoEq: Sony XM5, AirPods...)", fontSize = 12.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = OshoColors.AccentPrimary,
-                            unfocusedBorderColor = OshoColors.DividerHairline,
-                            focusedTextColor = GlacierWhite,
-                            unfocusedTextColor = GlacierWhite
-                        )
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(matchingAutoEq.take(12), key = { it.name }) { hp ->
-                            val sel = state.autoEqDeviceName == hp.name || state.eqPresetName == hp.name
-                            Surface(
-                                color = if (sel) OshoColors.AccentGlowSoft else OshoColors.SurfaceGroupRow,
-                                shape = CircleShape,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    0.6.dp,
-                                    if (sel) OshoColors.AccentPrimary else OshoColors.DividerHairline
-                                ),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onApplyAutoEqProfile(hp.name, hp.bands10) }
-                            ) {
-                                Text(
-                                    text = hp.name,
-                                    color = if (sel) GlacierSky else GlacierIce,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                val normalized10 = EqPresets.normalizeBands10(state.eqBandsDb)
-                EqPresets.BAND_LABELS.forEachIndexed { idx, bandLabel ->
-                    val valDb = normalized10.getOrElse(idx) { 0f }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = bandLabel,
-                            color = GlacierIce.copy(alpha = 0.8f),
-                            fontSize = 11.sp,
-                            modifier = Modifier.width(34.dp)
-                        )
-                        Slider(
-                            value = valDb,
-                            onValueChange = { next ->
-                                val mutable = normalized10.toMutableList()
-                                mutable[idx] = next
-                                onSetCustomEq("Custom", mutable)
-                            },
-                            valueRange = -9f..9f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = OshoColors.AccentGlow,
-                                activeTrackColor = OshoColors.AccentPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(26.dp)
-                        )
-                        Text(
-                            text = "%+.1fdB".format(valDb),
-                            color = GlacierSky,
-                            fontSize = 10.5.sp,
-                            style = OshoTypography.tabular,
-                            modifier = Modifier.width(44.dp),
-                            textAlign = TextAlign.End
-                        )
-                    }
-                }
-            }
-            }
         }
     }
 
@@ -3947,6 +3430,58 @@ fun NowPlayingSheet(
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp)
             ) {
+                val detailsTabKey = when (playerDetailsTab) {
+                    PlayerDetailsTab.UP_NEXT -> "up_next"
+                    PlayerDetailsTab.TRANSCRIPT -> "transcript"
+                    PlayerDetailsTab.ABOUT -> "about"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OshoColors.SurfaceControlTint)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "up_next" to "Up Next",
+                        "transcript" to "Transcript",
+                        "about" to "About"
+                    ).forEach { (key, label) ->
+                        val selected = detailsTabKey == key
+                        Surface(
+                            color = if (selected) Color.White else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    playerDetailsTab = when (key) {
+                                        "transcript" -> PlayerDetailsTab.TRANSCRIPT
+                                        "about" -> PlayerDetailsTab.ABOUT
+                                        else -> PlayerDetailsTab.UP_NEXT
+                                    }
+                                    showQueueHistory = false
+                                    isEditMode = false
+                                    if (playerDetailsTab == PlayerDetailsTab.TRANSCRIPT) onRequestTranscript()
+                                    if (playerDetailsTab == PlayerDetailsTab.ABOUT) onRequestAbout()
+                                }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (playerDetailsTab == PlayerDetailsTab.UP_NEXT) {
                 // Header: "Queue" left + History/Edit pill right
                 Row(
                     modifier = Modifier
@@ -4036,7 +3571,10 @@ fun NowPlayingSheet(
                             fontSize = 12.5.sp
                         )
                         TextButton(
-                            onClick = { clearedHistorySlugs = clearedHistorySlugs + visibleHistory.map { it.slug } }
+                            onClick = {
+                                clearedHistorySlugs = clearedHistorySlugs + visibleHistory.map { it.slug }
+                                onClearQueueHistory()
+                            }
                         ) {
                             Text("Clear", color = OshoColors.DestructiveCoral, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -4663,6 +4201,134 @@ fun NowPlayingSheet(
                                 showSleepDialog = true
                             },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                } else if (playerDetailsTab == PlayerDetailsTab.TRANSCRIPT) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 360.dp, max = 520.dp)
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        SyncedTranscriptView(
+                            transcript = matchingTranscript,
+                            isLoading = isLoadingTranscript,
+                            errorMessage = transcriptError,
+                            onRetry = onRequestTranscript,
+                            positionMs = state.positionMs,
+                            playbackTicks = playbackTicks,
+                            onSeekToLine = onSeek,
+                            onCalibrateLine = onCalibrateTranscriptLine,
+                            onShareLineQuote = { quote -> onShareQuote(quote, ep.title, ep.seriesTitle) },
+                            onGenerateAiTranscript = onGenerateAiTranscript,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                } else {
+                    val isOshoTalk = ep.sourceType == ContentSource.OSHO_WORLD &&
+                        !ep.slug.startsWith("yt") &&
+                        !ep.seriesSlug.startsWith("yt") &&
+                        !ep.audioUrl.startsWith("ytv:")
+                    val creatorName = episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
+                        ?: cleanEditorialTitle(ep.seriesTitle).ifBlank { "Speaker" }
+                    val creatorSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
+                    val rawDescription = episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
+                        ?: ep.description.takeIf { it.isNotBlank() }
+                        ?: if (episodeAbout?.isLoading == true) "Loading episode notes..." else ""
+                    val notes = remember(rawDescription, ep.title, creatorName) {
+                        cleanEpisodeNotes(rawDescription).ifBlank {
+                            if (episodeAbout?.isLoading == true) {
+                                "Loading episode notes..."
+                            } else {
+                                "A full-length talk from $creatorName exploring ${cleanEditorialTitle(ep.title)}."
+                            }
+                        }
+                    }
+                    val meta = episodeAbout?.publishedOrMeta?.takeIf { it.isNotBlank() }
+                        ?: formatDuration(ep.durationMs).takeIf { it.isNotBlank() }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isOshoTalk) "About the discourse" else "About the episode",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!meta.isNullOrBlank()) {
+                                Text(
+                                    text = meta,
+                                    color = OshoColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    style = OshoTypography.tabular
+                                )
+                            }
+                        }
+                        Text(
+                            text = notes,
+                            color = OshoColors.TextSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp
+                        )
+                        HorizontalDivider(color = OshoColors.DividerHairline)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OshoSmartFrame(
+                                imageUrl = episodeAbout?.creatorAvatarUrl ?: ep.imageUrl,
+                                sourceType = if (isOshoTalk) ContentSource.OSHO_WORLD else ContentSource.YOUTUBE_CHANNEL,
+                                fallbackTitle = creatorName,
+                                cornerRadius = if (isOshoTalk) 10.dp else 24.dp,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = creatorSlug.isNotBlank()) {
+                                        onOpenCreatorSeries(creatorSlug)
+                                    }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = creatorName,
+                                    color = Color.White,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isOshoTalk) "Open series" else "Open channel",
+                                    color = OshoColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            CadenceFollowButton(
+                                channelName = creatorName,
+                                isFollowed = isCreatorFollowedOrSaved,
+                                onClick = onToggleFollowOrSaveCreator
+                            )
+                        }
+                        OshoActionPill(
+                            label = "Share episode",
+                            icon = Icons.Default.Share,
+                            filled = false,
+                            onClick = {
+                                val snippet = notes.take(180).ifBlank { cleanEditorialTitle(ep.title) }
+                                onShareQuote(snippet, cleanEditorialTitle(ep.title), cleanEditorialTitle(ep.seriesTitle))
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

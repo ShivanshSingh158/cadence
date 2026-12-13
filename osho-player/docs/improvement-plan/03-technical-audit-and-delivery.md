@@ -2,7 +2,7 @@
 
 **Document:** 3 of 3
 
-**Status:** Source-verified technical and delivery specification. No application code is changed.
+**Status:** Source-verified technical audit and implementation record (updated after Part 1, Part 2, and Part 3 delivery passes).
 
 **Purpose:** Preserve the finding ledger and define the data, player, architecture, performance, implementation and release contracts required to deliver the product plan.
 
@@ -76,9 +76,9 @@ The issue register uses these short names. Line numbers refer to the audited sou
 | --- | --- | --- |
 | Large files | `MiniPlayerAndSheet.kt` 6,226 lines; `MainViewModel.kt` 4,913; `YouTubeSpokenClient.kt` 4,522; `RecommendationEngine.kt` 4,294; `HomeScreen.kt` 3,986; `OshoDesignKit.kt` 3,946; `LibraryScreen.kt` 3,723; `PlayerController.kt` 3,622. | Too many responsibilities per file make state ownership, review, testing and incremental Compose changes expensive. |
 | Styling drift | Earlier source scan found 165 single-value rounded shapes, 476 direct font-size assignments across 29 sizes and 93 eight-digit color literals across 53 values. | Tokens exist, but adoption is incomplete. The fix is not more token declarations; it is call-site migration and lint rules. |
-| Home publication | Cache, disk snapshot, catalog and recommendation callbacks repeatedly write `_recommendations`. | The feed can visibly reorder several times during one load. |
-| Player startup | `isBuffering = true` before controller, media and progress resolution; `setMediaItem`, `prepare` and `play` occur later. | Loading feedback precedes the first media command and does not represent what is happening. |
-| Transcript truth | Description text and VAD labels are stored through the same `TranscriptCacheEntity` as captions. | UI cannot distinguish real captions from synthetic content. |
+| Home publication | `RecommendationEngine` no longer publishes 9 intermediate partial updates and `loadHome` no longer rotates cached shelves every 2 minutes; `refreshHome` no longer penalizes visible items or wipes the disk cache prematurely. | Part 2/3 snapshots and atomic cache writes stabilize the feed. |
+| Player startup | Optimistic selection, 250 ms delayed buffering (`scheduleDelayedBuffering`), and post-play enrichment/persistence implemented in `PlayerController`. | Buffering flicker on cached/fast starts and pre-play blocking removed. |
+| Transcript truth | `TranscriptProvenance`, `TranscriptCacheFts`, bounded LRU cache, and removal of VAD/description fabrication keep synthetic content out of verified transcripts and quote search. | Verified captions, ASR, and unavailable states are clearly separated. |
 | Test surface | Only JVM tests exist under `app/src/test`; no `androidTest`, macrobenchmark or screenshot test module was found. | Critical device behavior is currently protected by manual inspection only. |
 
 ## Root causes
@@ -206,7 +206,7 @@ The 84 findings below are the accepted baseline from `docs/cadence-ui-audit.md`.
 | P14 | P2 | Keep | Use a 48 dp interactive scrubber region around a slim visual track. |
 | P15 | P3 | Keep | Name and persist interval chimes separately from sleep. |
 | P16 | P1 | Keep | Keep player errors in the player with explicit Retry until recovery. |
-| A01 | P0 | Keep | Dismiss never commits a cloud merge; require explicit verified choices. |
+| A01 | P0 | Retire | Fixed in `AuthScreens.kt`: `MergeLocalDataSheet` dismiss paths cancel without committing data and show merge progress while pending. |
 | A02 | P2 | Keep | Field-level errors, correct password labels and guest access. |
 | A03 | P2 | Keep | State the real topic minimum and adapt tile layout. |
 | A04 | P2 | Keep | Stop automatic welcome changes during reading and reduced motion. |
@@ -1167,7 +1167,7 @@ The server resolves IDs to display metadata, Open Graph tags and app association
 5. Decline deleted or private content with a human-readable page.
 6. Never trust caller-supplied title or image for displayed preview.
 
-The server was not available in this repository, so this is a required implementation contract, not a verified backend defect.
+Share links and Open Graph previews are implemented in `web-share/` (`api/share.js`, `vercel.json`, `.well-known/assetlinks.json`) within this repository; canonical `/c/`, `/t/`, `/p/`, `/q/` migration remains staged alongside legacy `/s/`, `/e/`, `/p/`, `/m/` compatibility.
 
 ### App behavior
 
@@ -1821,7 +1821,7 @@ The source audit behind this programme is based on source inspection only. No An
 - No cold-start, first-audio, frame-rate or memory number is claimed as current.
 - No touch target or overlap is claimed as a rendered measurement, only as a source-derived risk.
 - No account operation, cloud merge, share resolution or audio output path was executed.
-- Backend canonical-link and Open Graph behavior remains a required implementation and test, not an observed backend defect.
+- `web-share/` provides share Open Graph and `assetlinks.json` backend logic, though live remote staging/production deployment verification remains outside local JVM unit runs.
 
 The next engineering action should be the Phase 0 fixture and benchmark harness, followed by the account-safety fix. The UI redesign should not start until those safety and measurement foundations are in place.
 

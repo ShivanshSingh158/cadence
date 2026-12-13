@@ -2660,6 +2660,12 @@ fun OshoAppSettingsSheet(
 
                     SettingsGroupHeader("VIDEO")
                     SettingToggleRow(
+                        title = "Larger Video in Mini-Player",
+                        subtitle = "Use a larger video preview while browsing Cadence",
+                        checked = settings.largerMiniPlayerVideo
+                    ) { v -> onUpdateSettings { it.copy(largerMiniPlayerVideo = v) } }
+
+                    SettingToggleRow(
                         title = "Picture-in-Picture (PiP)",
                         subtitle = "Keep video playing in a floating window when leaving app",
                         checked = settings.pipEnabled
@@ -2670,6 +2676,19 @@ fun OshoAppSettingsSheet(
                         subtitle = "Display synchronized subtitles automatically on video talks",
                         checked = settings.videoSubtitlesEnabled
                     ) { v -> onUpdateSettings { it.copy(videoSubtitlesEnabled = v) } }
+
+                    SettingsGroupHeader("SLEEP TIMER")
+                    SettingToggleRow(
+                        title = "Shake to Extend",
+                        subtitle = "Add 15 minutes by gently shaking while sleep audio fades",
+                        checked = settings.shakeSleep
+                    ) { v -> onUpdateSettings { it.copy(shakeSleep = v) } }
+
+                    SettingToggleRow(
+                        title = "Soft Meditation Bell",
+                        subtitle = "Play a calm chime when the sleep timer pauses playback",
+                        checked = settings.sleepChime
+                    ) { v -> onUpdateSettings { it.copy(sleepChime = v) } }
                 }
 
                 "storage" -> {

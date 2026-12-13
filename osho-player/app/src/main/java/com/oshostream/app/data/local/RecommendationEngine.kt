@@ -1125,8 +1125,8 @@ object RecommendationScoringBrain {
         val attentionMins = (profile.attentionProfile.globalAttentionMedianMs / 60_000L).coerceAtLeast(10L)
         val durMins = (durationMs / 60_000L).coerceAtLeast(0L)
         val tierTag = when {
-            YouTubeSpokenClient.isCuratedHandle(creator) -> "Tier 0 Anchor"
-            else -> "Verified Spoken"
+            YouTubeSpokenClient.isCuratedHandle(creator) -> "Curated channel"
+            else -> "Spoken podcast"
         }
         val craftScore = SpokenContentPurityGate.scoreSpokenTalkQuality(
             title = title,
@@ -2430,9 +2430,9 @@ class RecommendationEngine(
                                 if (audit.trustTier != SpokenContentPurityGate.TRUST_TIER_QUARANTINE) {
                                     ds.copy(
                                         recommendationReason = if (audit.trustTier == SpokenContentPurityGate.TRUST_TIER_SANCTUM) {
-                                            "Tier 0 Anchor Channel"
+                                            "Recommended channel"
                                         } else {
-                                            "Audited Podcast (${(audit.cleanRatio * 100).toInt()}% clean)"
+                                            "Spoken podcast"
                                         }
                                     )
                                 } else null
@@ -2925,7 +2925,7 @@ class RecommendationEngine(
                     subGenres = c.subGenresCsv.split(',').filter { it.isNotBlank() },
                     tags = c.tagsCsv.split(',').filter { it.isNotBlank() },
                     youtubeCategory = c.youtubeCategory, spokenFormat = c.spokenFormat, likeRatio = c.likeRatio,
-                    recommendationReason = "${genreDef?.shortLabel ?: "Genre"} • Curated from cache"
+                    recommendationReason = "${genreDef?.shortLabel ?: "Topic"} pick"
                 )
             }
 
@@ -3078,7 +3078,10 @@ class RecommendationEngine(
         val discoveryPool = mutableListOf<DiscourseSeries>()
         discoveredChannels.forEach { dc ->
             val handle = dc.channelId ?: dc.slug.removePrefix("ytch:")
-            val isTrustedCh = YouTubeSpokenClient.isCuratedHandle(handle) || dc.recommendationReason.startsWith("Audited Podcast")
+            val isTrustedCh = YouTubeSpokenClient.isCuratedHandle(handle) ||
+                dc.recommendationReason == "Recommended channel" ||
+                dc.recommendationReason == "Spoken podcast" ||
+                dc.recommendationReason.startsWith("Audited Podcast")
             if (!SpokenContentPurityGate.evaluateTrack(
                     title = dc.title,
                     uploader = dc.channelName.orEmpty(),

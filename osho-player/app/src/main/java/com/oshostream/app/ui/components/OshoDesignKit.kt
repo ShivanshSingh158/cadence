@@ -621,7 +621,8 @@ fun OshoSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    onActionClick: (() -> Unit)? = null
+    onActionClick: (() -> Unit)? = null,
+    showActionChevron: Boolean = true
 ) {
     val gutter = rememberCadenceScreenGutter()
     Row(
@@ -654,12 +655,14 @@ fun OshoSectionHeader(
                     style = CadenceTheme.typography.buttonLabel,
                     color = CadenceTheme.colors.accent
                 )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = CadenceTheme.colors.accent,
-                    modifier = Modifier.size(16.dp)
-                )
+                if (showActionChevron) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = CadenceTheme.colors.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
@@ -1164,18 +1167,28 @@ fun OshoUnifiedMediaRow(
     isCurrent: Boolean = isPlaying,
     progressFraction: Float? = null,
     badgeLabel: String? = null,
+    preserveArtworkAspect: Boolean = false,
+    uniformSurface: Boolean = false,
+    compactRow: Boolean = false,
+    titleMaxLines: Int = 2,
+    artworkSlug: String = "",
     trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = CadenceTheme.colors
     val spacing = CadenceTheme.spacing
     val activeRow = isCurrent || isPlaying
+    val landscapeArtwork = isLandscapeVideoMedia(sourceType, artworkSlug, imageUrl)
     val shape = CadenceTheme.shapes.control
     Surface(
-        color = if (activeRow) colors.surface2 else Color.Transparent,
+        color = when {
+            uniformSurface -> colors.surface1
+            activeRow -> colors.surface2
+            else -> Color.Transparent
+        },
         shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = spacing.rowMinHeight)
+            .defaultMinSize(minHeight = if (compactRow) 64.dp else spacing.rowMinHeight)
             .clip(shape)
             .semantics {
                 if (activeRow) {
@@ -1191,16 +1204,36 @@ fun OshoUnifiedMediaRow(
                 .padding(horizontal = spacing.space8, vertical = spacing.space12),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OshoSmartFrame(
-                imageUrl = imageUrl,
-                sourceType = sourceType,
-                fallbackTitle = title,
-                cornerRadius = CadenceTheme.shapes.artworkRadius,
-                isPlaying = isPlaying,
-                isCurrent = activeRow,
-                modifier = Modifier.size(56.dp)
-            )
-            Spacer(modifier = Modifier.width(spacing.artworkToText))
+            if (preserveArtworkAspect) {
+                CadenceMediaAspectFrame(
+                    imageUrl = imageUrl,
+                    sourceType = sourceType,
+                    fallbackTitle = title,
+                    isContainerLandscape = landscapeArtwork,
+                    slug = artworkSlug,
+                    cornerRadius = CadenceTheme.shapes.artworkRadius,
+                    isPlaying = isPlaying,
+                    isCurrent = activeRow,
+                    modifier = if (landscapeArtwork) {
+                        Modifier
+                            .width(64.dp)
+                            .height(36.dp)
+                    } else {
+                        Modifier.size(48.dp)
+                    }
+                )
+            } else {
+                OshoSmartFrame(
+                    imageUrl = imageUrl,
+                    sourceType = sourceType,
+                    fallbackTitle = title,
+                    cornerRadius = CadenceTheme.shapes.artworkRadius,
+                    isPlaying = isPlaying,
+                    isCurrent = activeRow,
+                    modifier = Modifier.size(if (compactRow) 48.dp else 56.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(if (compactRow) 10.dp else spacing.artworkToText))
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle)
@@ -1210,7 +1243,7 @@ fun OshoUnifiedMediaRow(
                     style = CadenceTheme.typography.mediaTitle,
                     color = if (activeRow) colors.accent else colors.textPrimary,
                     fontWeight = if (activeRow) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 2,
+                    maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(

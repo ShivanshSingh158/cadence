@@ -12,10 +12,10 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 enum class ClarityPreset(val label: String, val description: String) {
-    OFF("Off", "Unprocessed bit-accurate original audio"),
-    NATURAL_WARMTH("Warmth", "Tight rumble cut, cleaner low-mids & crisp natural vocal focus"),
-    NIGHT_MEDITATION("Night", "Smooth RMS bedtime leveling, softer highs & -3 dB night ceiling"),
-    COMMUTE_CLARITY("Commute", "Deep rumble & traffic cut (<125 Hz) with clear speech articulation")
+    OFF("Original", "Natural sound"),
+    NATURAL_WARMTH("Clear Voice", "Crisp speech"),
+    NIGHT_MEDITATION("Night", "Softer for sleep"),
+    COMMUTE_CLARITY("Commute", "Cuts background")
 }
 
 enum class LoudnessMode(val label: String, val targetRmsDb: Double?, val ceilingLinear: Double) {

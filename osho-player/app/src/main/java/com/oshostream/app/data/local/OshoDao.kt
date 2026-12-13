@@ -213,7 +213,27 @@ interface OshoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTranscriptCache(cache: TranscriptCacheEntity)
 
-    @Query("SELECT * FROM transcript_cache WHERE fullText LIKE '%' || :keyword || '%' ORDER BY cachedAt DESC LIMIT 40")
+    @Query(
+        """
+        SELECT tc.* FROM transcript_cache tc
+        JOIN transcript_cache_fts fts ON tc.rowid = fts.docid
+        WHERE tc.sourceOrigin IN ('WORD_ALIGNED', 'OFFICIAL_CAPTIONS')
+          AND transcript_cache_fts MATCH :ftsQuery
+        ORDER BY tc.cachedAt DESC
+        LIMIT 40
+        """
+    )
+    suspend fun searchTranscriptQuotesFts(ftsQuery: String): List<TranscriptCacheEntity>
+
+    @Query(
+        """
+        SELECT * FROM transcript_cache
+        WHERE sourceOrigin IN ('WORD_ALIGNED', 'OFFICIAL_CAPTIONS')
+          AND fullText LIKE '%' || :keyword || '%'
+        ORDER BY cachedAt DESC
+        LIMIT 40
+        """
+    )
     suspend fun searchTranscriptQuotes(keyword: String): List<TranscriptCacheEntity>
 
     // Followed YouTube Spoken / Audiobook Channels (e.g. Think School)

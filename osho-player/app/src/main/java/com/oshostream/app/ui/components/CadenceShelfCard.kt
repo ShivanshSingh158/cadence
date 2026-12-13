@@ -45,6 +45,9 @@ fun CadenceShelfCard(
     isChannel: Boolean = sourceType == ContentSource.YOUTUBE_CHANNEL,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    preserveArtworkAspect: Boolean = false,
+    containArtwork: Boolean = false,
+    artworkSlug: String = "",
     onMoreClick: (() -> Unit)? = null,
     moreExpanded: Boolean = false
 ) {
@@ -63,19 +66,36 @@ fun CadenceShelfCard(
                 onLongClick = onMoreClick
             )
     ) {
-        CadenceArtwork(
-            imageUrl = imageUrl,
-            sourceType = sourceType,
-            fallbackTitle = cleanedTitle,
-            shape = artShape,
-            cornerRadius = corner,
-            isCurrent = isCurrent,
-            isPlaying = isPlaying,
-            targetSizePx = if (aspectRatio > 1.2f) 420 else 320,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(aspectRatio)
-        )
+        if (preserveArtworkAspect) {
+            CadenceMediaAspectFrame(
+                imageUrl = imageUrl,
+                sourceType = sourceType,
+                fallbackTitle = cleanedTitle,
+                isContainerLandscape = aspectRatio > 1.15f,
+                slug = artworkSlug,
+                fitContent = containArtwork,
+                cornerRadius = corner,
+                isCurrent = isCurrent,
+                isPlaying = isPlaying,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspectRatio)
+            )
+        } else {
+            CadenceArtwork(
+                imageUrl = imageUrl,
+                sourceType = sourceType,
+                fallbackTitle = cleanedTitle,
+                shape = artShape,
+                cornerRadius = corner,
+                isCurrent = isCurrent,
+                isPlaying = isPlaying,
+                targetSizePx = if (aspectRatio > 1.2f) 420 else 320,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspectRatio)
+            )
+        }
         Spacer(modifier = Modifier.height(spacing.cardPadding))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -136,7 +156,7 @@ fun CadenceChannelCard(
         modifier = modifier
             .clip(CadenceTheme.shapes.card)
             .clickable(onClick = onOpen)
-            .padding(vertical = spacing.space8)
+            .padding(vertical = spacing.space12)
     ) {
         if (verticalLayout) {
             Column(

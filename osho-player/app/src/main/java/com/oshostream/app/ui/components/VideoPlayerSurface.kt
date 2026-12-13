@@ -26,7 +26,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1448,12 +1447,8 @@ fun VideoSettingsBottomSheet(
     hasCaptions: Boolean,
     activeResolutionHeight: Int,
     selectedCapHeight: Int,
-    largerMiniPlayerVideo: Boolean,
-    pipEnabled: Boolean,
     onToggleSubtitles: () -> Unit,
     onOpenQuality: () -> Unit,
-    onToggleLargerMiniVideo: (Boolean) -> Unit,
-    onTogglePip: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val qualitySummary = when {
@@ -1548,98 +1543,6 @@ fun VideoSettingsBottomSheet(
                     contentDescription = null,
                     tint = OshoColors.TextSecondary,
                     modifier = Modifier.size(22.dp)
-                )
-            }
-
-            // 3. Larger video in now playing bar toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .toggleable(
-                        value = largerMiniPlayerVideo,
-                        role = Role.Switch,
-                        onValueChange = onToggleLargerMiniVideo
-                    )
-                    .padding(horizontal = 6.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.OpenInFull,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Larger video in now playing bar",
-                        color = Color.White,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Show a bigger video when browsing within Cadence.",
-                        color = OshoColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp
-                    )
-                }
-                Switch(
-                    checked = largerMiniPlayerVideo,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = OshoColors.SuccessEmerald,
-                        uncheckedThumbColor = OshoColors.TextSecondary,
-                        uncheckedTrackColor = OshoColors.SurfaceControlTint
-                    )
-                )
-            }
-
-            // 4. Enable picture-in-picture toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .toggleable(
-                        value = pipEnabled,
-                        role = Role.Switch,
-                        onValueChange = onTogglePip
-                    )
-                    .padding(horizontal = 6.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PictureInPictureAlt,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Enable picture-in-picture",
-                        color = Color.White,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Shrink video into a mini player while you're using other apps.",
-                        color = OshoColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp
-                    )
-                }
-                Switch(
-                    checked = pipEnabled,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = OshoColors.SuccessEmerald,
-                        uncheckedThumbColor = OshoColors.TextSecondary,
-                        uncheckedTrackColor = OshoColors.SurfaceControlTint
-                    )
                 )
             }
 

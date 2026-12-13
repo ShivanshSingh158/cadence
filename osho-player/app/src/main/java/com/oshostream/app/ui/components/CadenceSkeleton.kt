@@ -443,6 +443,91 @@ fun CadenceSkeletonHome(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Home skeleton matching the Listening Journal geometry: continuation rows, 16:10 editorial,
+ * roomy series cards, pace rows, and 2:3 book covers. It avoids a full-screen spinner and a
+ * false layout jump when real content arrives.
+ */
+@Composable
+fun CadenceSkeletonListeningJournal(modifier: Modifier = Modifier) {
+    val colors = CadenceTheme.colors
+    val spacing = CadenceTheme.spacing
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = false) {
+                contentDescription = "Loading Home feed"
+            },
+        verticalArrangement = Arrangement.spacedBy(spacing.space20)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.space16),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CadenceSkeletonText(
+                height = 18.dp,
+                widthFraction = 0.42f,
+                tone = colors.skeletonTextPrimary
+            )
+        }
+        CadenceSkeletonMediaList(
+            count = 2,
+            variant = SkeletonMediaVariant.TALK,
+            showProgress = true
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.space16),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CadenceSkeletonText(
+                height = 18.dp,
+                widthFraction = 0.34f,
+                tone = colors.skeletonTextPrimary
+            )
+            CadenceSkeletonArtwork(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f),
+                shape = CadenceTheme.shapes.artwork
+            )
+            CadenceSkeletonText(
+                height = 10.dp,
+                widthFraction = 0.2f,
+                tone = colors.skeletonTextSecondary
+            )
+            CadenceSkeletonText(
+                height = 22.dp,
+                widthFraction = 0.82f,
+                tone = colors.skeletonTextPrimary
+            )
+            CadenceSkeletonText(
+                height = 13.dp,
+                widthFraction = 0.5f,
+                tone = colors.skeletonTextSecondary
+            )
+        }
+        CadenceSkeletonShelf(
+            cardCount = 3,
+            cardWidth = 220.dp,
+            aspectRatio = 16f / 10f
+        )
+        CadenceSkeletonMediaList(
+            count = 2,
+            variant = SkeletonMediaVariant.TALK,
+            showProgress = true
+        )
+        CadenceSkeletonShelf(
+            cardCount = 3,
+            cardWidth = 132.dp,
+            aspectRatio = 2f / 3f
+        )
+    }
+}
+
 @Composable
 fun CadenceSkeletonTranscriptLines(
     count: Int = 6,

@@ -141,6 +141,7 @@ fun CadenceMediaAspectFrame(
     isContainerLandscape: Boolean,
     modifier: Modifier = Modifier,
     slug: String = "",
+    fitContent: Boolean = false,
     cornerRadius: Dp = CadenceTheme.shapes.artworkRadius,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -164,6 +165,17 @@ fun CadenceMediaAspectFrame(
         contentAlignment = Alignment.Center
     ) {
         when {
+            fitContent -> {
+                DiscourseArtwork(
+                    imageUrl = imageUrl,
+                    sourceType = sourceType,
+                    fallbackTitle = fallbackTitle,
+                    contentScale = ContentScale.Fit,
+                    cornerRadius = 0,
+                    targetSizePx = if (isContainerLandscape) 480 else 360,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             isContainerLandscape == contentIsLandscape -> {
                 DiscourseArtwork(
                     imageUrl = imageUrl,

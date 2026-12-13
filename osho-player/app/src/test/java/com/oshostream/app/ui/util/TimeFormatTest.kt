@@ -23,6 +23,17 @@ class TimeFormatTest {
     }
 
     @Test
+    fun formatMediaDuration_usesOneCompactGrammar() {
+        assertEquals("<1m", formatMediaDuration(durationMs = 30_000L))
+        assertEquals("35m", formatMediaDuration("35:17"))
+        assertEquals("35m", formatMediaDuration(durationMs = 2_117_000L))
+        assertEquals("1h 25m", formatMediaDuration("01:25:27"))
+        assertEquals("1h 25m", formatMediaDuration(durationMs = 5_127_000L))
+        assertEquals("Live", formatMediaDuration(" live "))
+        assertEquals("", formatMediaDuration())
+    }
+
+    @Test
     fun formatSmartEpisodeDate_omitsCurrentYearAndKeepsPriorYears() {
         assertEquals("", formatSmartEpisodeDate("", currentYear = 2026))
         assertEquals("3 Jan", formatSmartEpisodeDate("03 Jan 2026", currentYear = 2026))

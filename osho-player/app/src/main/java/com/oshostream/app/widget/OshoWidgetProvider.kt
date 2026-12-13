@@ -3,6 +3,7 @@ package com.oshostream.app.widget
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -46,6 +47,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val WidgetCanvas = Color(0xFF0B0B0D)
+private val WidgetTextPrimary = Color(0xFFFFFFFF)
+private val WidgetTextSecondary = Color(0xFF8E8E98)
+private val WidgetTrack = Color(0xFF232329)
+private val WidgetButton = Color(0xFF16161A)
 
 class OshoGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -109,7 +116,7 @@ class OshoGlanceWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(android.graphics.Color.parseColor("#0B0B0D")))
+                .background(ColorProvider(WidgetCanvas))
                 .cornerRadius(16.dp)
                 .padding(14.dp)
                 .clickable(actionStartActivity<MainActivity>()),
@@ -134,7 +141,7 @@ class OshoGlanceWidget : GlanceAppWidget() {
                     Text(
                         text = title,
                         style = TextStyle(
-                            color = ColorProvider(android.graphics.Color.parseColor("#FFFFFF")),
+                            color = ColorProvider(WidgetTextPrimary),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         ),
@@ -144,7 +151,7 @@ class OshoGlanceWidget : GlanceAppWidget() {
                     Text(
                         text = subtitle,
                         style = TextStyle(
-                            color = ColorProvider(android.graphics.Color.parseColor("#8E8E98")),
+                            color = ColorProvider(WidgetTextSecondary),
                             fontSize = 12.sp
                         ),
                         maxLines = 1
@@ -159,8 +166,8 @@ class OshoGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .height(3.dp),
-                    color = ColorProvider(android.graphics.Color.parseColor("#FFFFFF")),
-                    backgroundColor = ColorProvider(android.graphics.Color.parseColor("#232329"))
+                    color = ColorProvider(WidgetTextPrimary),
+                    backgroundColor = ColorProvider(WidgetTrack)
                 )
             }
 
@@ -193,17 +200,17 @@ class OshoGlanceWidget : GlanceAppWidget() {
 
     @Composable
     private fun WidgetBtn(label: String, action: androidx.glance.action.Action, highlight: Boolean = false) {
-        val bg = if (highlight) "#FFFFFF" else "#16161A"
-        val fg = if (highlight) "#0B0B0D" else "#FFFFFF"
+        val bg = if (highlight) WidgetTextPrimary else WidgetButton
+        val fg = if (highlight) WidgetCanvas else WidgetTextPrimary
         Text(
             text = label,
             style = TextStyle(
-                color = ColorProvider(android.graphics.Color.parseColor(fg)),
+                color = ColorProvider(fg),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             ),
             modifier = GlanceModifier
-                .background(ColorProvider(android.graphics.Color.parseColor(bg)))
+                .background(ColorProvider(bg))
                 .cornerRadius(16.dp)
                 .padding(horizontal = 14.dp, vertical = 7.dp)
                 .clickable(action)

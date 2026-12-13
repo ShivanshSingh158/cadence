@@ -191,6 +191,14 @@ data class TranscriptCacheEntity(
     val sourceOrigin: String = "GENERATED_NOTES"
 )
 
+@Fts4(contentEntity = TranscriptCacheEntity::class)
+@Entity(tableName = "transcript_cache_fts")
+data class TranscriptCacheFts(
+    val episodeTitle: String,
+    val seriesTitle: String,
+    val fullText: String
+)
+
 @Immutable
 @Entity(tableName = "followed_channels")
 data class FollowedChannelEntity(

@@ -47,32 +47,46 @@ class TranscriptRepository(
         ignoreUnknownKeys = true
         coerceInputValues = true
     }
-    private val memoryCache = mutableMapOf<String, SyncedTranscript>()
+    private val memoryCacheLock = Any()
+    private val memoryCache = object : LinkedHashMap<String, SyncedTranscript>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SyncedTranscript>?): Boolean = size > 24
+    }
+
+    private fun getCachedMemory(slug: String): SyncedTranscript? = synchronized(memoryCacheLock) {
+        memoryCache[slug]
+    }
+
+    private fun putCachedMemory(slug: String, transcript: SyncedTranscript) {
+        synchronized(memoryCacheLock) {
+            memoryCache[slug] = transcript
+        }
+    }
 
     suspend fun getTranscript(episode: DiscourseEpisode, durationMsFallback: Long): SyncedTranscript? =
         withContext(Dispatchers.IO) {
-            memoryCache[episode.slug]?.let { cached ->
-                if (cached.lines.isNotEmpty()) return@withContext cached
+            getCachedMemory(episode.slug)?.let { cached ->
+                if (cached.lines.isNotEmpty() && cached.provenance.isVerified) return@withContext cached
             }
 
             dao?.getTranscriptCache(episode.slug)?.let { row ->
                 runCatching {
+                    val origin = runCatching { TranscriptProvenance.valueOf(row.sourceOrigin) }.getOrElse {
+                        when {
+                            row.isWordAligned -> TranscriptProvenance.WORD_ALIGNED
+                            YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) -> TranscriptProvenance.OFFICIAL_CAPTIONS
+                            else -> TranscriptProvenance.GENERATED_NOTES
+                        }
+                    }
+                    if (!origin.isVerified) return@let
                     val lines: List<SyncLine> = json.decodeFromString(row.linesJson)
                     if (lines.isNotEmpty()) {
-                        val origin = runCatching { TranscriptProvenance.valueOf(row.sourceOrigin) }.getOrElse {
-                            when {
-                                row.isWordAligned -> TranscriptProvenance.WORD_ALIGNED
-                                YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) -> TranscriptProvenance.OFFICIAL_CAPTIONS
-                                else -> TranscriptProvenance.GENERATED_NOTES
-                            }
-                        }
                         val t = SyncedTranscript(
                             episodeSlug = row.episodeSlug,
                             isWordAligned = row.isWordAligned,
                             lines = lines,
                             provenance = origin
                         )
-                        memoryCache[episode.slug] = t
+                        putCachedMemory(episode.slug, t)
                         return@withContext t
                     }
                 }
@@ -89,7 +103,7 @@ class TranscriptRepository(
 
             if (localFile != null) {
                 parseSyncJson(localFile.readText(), episode.slug)?.let {
-                    memoryCache[episode.slug] = it
+                    putCachedMemory(episode.slug, it)
                     return@withContext it
                 }
             }
@@ -100,7 +114,7 @@ class TranscriptRepository(
             }.getOrNull()
             if (assetText != null) {
                 parseSyncJson(assetText, episode.slug)?.let {
-                    memoryCache[episode.slug] = it
+                    putCachedMemory(episode.slug, it)
                     return@withContext it
                 }
             }
@@ -119,36 +133,15 @@ class TranscriptRepository(
                             lines = vttLines,
                             provenance = TranscriptProvenance.OFFICIAL_CAPTIONS
                         )
-                        memoryCache[episode.slug] = synced
+                        putCachedMemory(episode.slug, synced)
                         persistTranscript(episode, synced)
                         return@withContext synced
                     }
                 }
             }
 
-            // 4. Universal fallback: fetch Osho World's verbatim description text and build proportional synced lines
-            val fullEpisode = if (episode.description.isBlank() && !isYt) {
-                runCatching {
-                    oshoClient.fetchEpisodeDetail(
-                        episodeSlug = episode.slug,
-                        seriesSlug = episode.seriesSlug,
-                        seriesTitle = episode.seriesTitle,
-                        fallbackIndex = episode.index
-                    )
-                }.getOrNull() ?: episode
-            } else {
-                episode
-            }
-
-            if (fullEpisode.description.isBlank()) return@withContext null
-
-            val totalDur = maxOf(durationMsFallback, fullEpisode.durationMs, 60_000L)
-            val built = buildUniversalTranscript(fullEpisode.slug, fullEpisode.description, totalDur)
-            if (built.lines.isNotEmpty()) {
-                memoryCache[episode.slug] = built
-                persistTranscript(episode, built)
-            }
-            built
+            // Description-only metadata belongs in About/notes and must never masquerade as timed transcript or captions.
+            null
         }
 
     private suspend fun persistTranscript(episode: DiscourseEpisode, t: SyncedTranscript) {
@@ -192,7 +185,7 @@ class TranscriptRepository(
             line.copy(startMs = start, endMs = end)
         }
         val result = transcript.copy(lines = before + updatedTail)
-        memoryCache[transcript.episodeSlug] = result
+        putCachedMemory(transcript.episodeSlug, result)
         return result
     }
 

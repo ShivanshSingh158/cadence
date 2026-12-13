@@ -144,7 +144,6 @@ import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.inferSourceTypeFromSlug
-import com.oshostream.app.data.model.toEditorialSentenceCase
 import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.player.PlaybackTickState
 import com.oshostream.app.ui.components.AnimatedEqualizerBars
@@ -154,7 +153,11 @@ import com.oshostream.app.ui.components.CadenceExpandDiscoveryCard
 import com.oshostream.app.ui.components.CadenceFilterChip
 import com.oshostream.app.ui.components.CadenceIconButton
 import com.oshostream.app.ui.components.CadenceNewReleaseSpotlightCard
+import com.oshostream.app.ui.components.CadenceOverflowButton
 import com.oshostream.app.ui.components.CadenceSkeletonHome
+import com.oshostream.app.ui.components.CadenceSkeletonListeningJournal
+import com.oshostream.app.ui.components.CadenceChannelCard
+import com.oshostream.app.ui.components.CadenceShelfCard
 import com.oshostream.app.ui.components.CadenceTintedHighlightCard
 import com.oshostream.app.ui.components.CadenceUniformMediaCard
 import com.oshostream.app.ui.components.rememberDelayedSkeletonVisible
@@ -191,6 +194,7 @@ import com.oshostream.app.ui.theme.OshoSpacing
 import com.oshostream.app.ui.theme.OshoTypography
 import com.oshostream.app.ui.theme.PlusJakartaDisplayFamily
 import com.oshostream.app.ui.util.cleanEditorialTitle
+import com.oshostream.app.ui.util.formatMediaDuration
 import com.oshostream.app.ui.util.formatNonRepeatingSubtitle
 import com.oshostream.app.ui.util.formatRemaining
 import com.oshostream.app.ui.util.formatSmartEpisodeDate
@@ -1231,7 +1235,7 @@ fun HomeScreen(
             )
         }
 
-        // SINGLE PINNED TOP BAR (52.dp): [S Avatar] [All] [Topics ▾] [Osho] [Podcasts] [Books]
+        // Compact journal header: identity and utilities stay fixed; content modes remain one row.
         val avatarLetter = when {
             authState.status == AuthStatus.SIGNED_IN && authState.displayName.isNotBlank() ->
                 authState.displayName.trim().first().uppercase()
@@ -1249,56 +1253,89 @@ fun HomeScreen(
         }
         val topicsActive = selectedHomeGenre != "all" || langFilter != "all"
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(start = screenMargin),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(modifier = Modifier.padding(end = 2.dp)) {
-                HeaderInitialsButton(
-                    initials = avatarLetter,
-                    isSignedIn = authState.status == AuthStatus.SIGNED_IN,
-                    contentDescription = "Account, Sync & Profile",
-                    onClick = {
-                        onOpenProfileSheet()
-                        showProfileSheet = true
-                    }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = screenMargin),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cadence",
+                    style = OshoTypography.pageTitle,
+                    color = CadenceTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                if (authState.status == AuthStatus.SIGNED_IN) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(11.dp)
-                            .clip(CircleShape)
-                            .background(OshoColors.CanvasObsidian)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (authState.syncStatus) {
-                                    SyncStatus.SYNCING -> CadenceTheme.colors.textPrimary
-                                    SyncStatus.OFFLINE_QUEUED -> CadenceTheme.colors.warning
-                                    SyncStatus.ERROR -> CadenceTheme.colors.error
-                                    else -> CadenceTheme.colors.success
-                                }
-                            )
+                CadenceIconButton(
+                    icon = Icons.Default.Tune,
+                    contentDescription = "Customize Home sections",
+                    onClick = { showCustomizeHomeSheet = true }
+                )
+                Box {
+                    CadenceIconButton(
+                        icon = Icons.Default.Notifications,
+                        contentDescription = "What's New",
+                        onClick = {
+                            showWhatsNewSheet = true
+                            onMarkWhatsNewSeen()
+                        }
                     )
+                    if (unseenFeedCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 10.dp, end = 10.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(CadenceTheme.colors.accent)
+                        )
+                    }
+                }
+                Box(modifier = Modifier.padding(start = 2.dp)) {
+                    HeaderInitialsButton(
+                        initials = avatarLetter,
+                        isSignedIn = authState.status == AuthStatus.SIGNED_IN,
+                        contentDescription = "Account, Sync & Profile",
+                        onClick = {
+                            onOpenProfileSheet()
+                            showProfileSheet = true
+                        }
+                    )
+                    if (authState.status == AuthStatus.SIGNED_IN) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(OshoColors.CanvasObsidian)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (authState.syncStatus) {
+                                        SyncStatus.SYNCING -> CadenceTheme.colors.textPrimary
+                                        SyncStatus.OFFLINE_QUEUED -> CadenceTheme.colors.warning
+                                        SyncStatus.ERROR -> CadenceTheme.colors.error
+                                        else -> CadenceTheme.colors.success
+                                    }
+                                )
+                        )
+                    }
                 }
             }
 
             LazyRow(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(end = screenMargin),
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = screenMargin),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                item(key = "hdr_all") {
-                    val allActive = formatFilter == "all" && langFilter == "all" && selectedHomeGenre == "all"
+                item(key = "hdr_for_you") {
                     CadenceFilterChip(
-                        label = "All",
-                        selected = allActive,
+                        label = "For you",
+                        selected = formatFilter == "all",
                         onClick = {
                             langFilter = "all"
                             formatFilter = "all"
@@ -1307,15 +1344,6 @@ fun HomeScreen(
                         }
                     )
                 }
-
-                item(key = "hdr_topics") {
-                    CadenceFilterChip(
-                        label = "$topicsLabel ▾",
-                        selected = topicsActive,
-                        onClick = { showTopicsSheet = true }
-                    )
-                }
-
                 items(
                     listOf(
                         "osho" to "Discourses",
@@ -1324,19 +1352,25 @@ fun HomeScreen(
                     ),
                     key = { "hdr_${it.first}" }
                 ) { (key, label) ->
-                    val selected = formatFilter == key
                     CadenceFilterChip(
                         label = label,
-                        selected = selected,
+                        selected = formatFilter == key,
                         onClick = {
                             langFilter = "all"
-                            formatFilter = if (selected) "all" else key
+                            formatFilter = if (formatFilter == key) "all" else key
                             when (formatFilter) {
                                 "books" -> onSelectLanguage("audiobooks")
                                 "channels" -> onSelectLanguage("channels")
                                 else -> onSelectLanguage("all")
                             }
                         }
+                    )
+                }
+                item(key = "hdr_topics") {
+                    CadenceFilterChip(
+                        label = if (topicsActive) topicsLabel else "Topics",
+                        selected = topicsActive,
+                        onClick = { showTopicsSheet = true }
                     )
                 }
             }
@@ -1351,9 +1385,734 @@ fun HomeScreen(
         }
 
         val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
+        val useListeningJournalHome = remember(homePrefs) {
+            homePrefs.getBoolean("home_listening_journal_enabled", true)
+        }
 
         Box(modifier = Modifier.weight(1f)) {
-            PullToRefreshBox(
+            if (useListeningJournalHome) {
+                val journalContinue = remember(continueListening, formatFilter, activeEpisodeSlug, activeSeriesSlug, isPlayerPlaying) {
+                    continueListening
+                        .filter { !it.isCompleted && (it.durationMs <= 0L || it.positionMs.toFloat() / it.durationMs < 0.96f) }
+                        .filter {
+                            val sourceSlug = it.seriesSlug.ifBlank { it.episodeSlug }
+                            val sourceType = inferSourceTypeFromSlug(sourceSlug)
+                            matchesFormatSource(sourceType, sourceSlug) || matchesFormatSource(sourceType, it.episodeSlug)
+                        }
+                        .sortedByDescending { it.lastPlayedAt }
+                        .distinctBy { it.seriesSlug.ifBlank { it.episodeSlug } }
+                        .take(2)
+                }
+                val continueSeriesSlugs = remember(journalContinue) {
+                    journalContinue.map { it.seriesSlug }.filter { it.isNotBlank() }.toSet()
+                }
+                val journalHeroPick = remember(
+                    heroPick,
+                    journalContinue,
+                    spotlightEpisodes,
+                    recommendations.bestOshoCollections,
+                    cleanAudiobookPool,
+                    liveChannelPicks,
+                    formatFilter
+                ) {
+                    fun SpotlightEntry.isAlreadyContinued(): Boolean = when (this) {
+                        is SpotlightEntry.PreviewEntry -> journalContinue.any {
+                            it.episodeSlug == card.episode.slug || it.seriesSlug == card.episode.seriesSlug
+                        }
+                        is SpotlightEntry.SeriesEntry -> journalContinue.any { it.seriesSlug == series.slug }
+                        is SpotlightEntry.MixEntry -> true
+                    }
+
+                    heroPick?.takeUnless { it.isAlreadyContinued() }
+                        ?: spotlightEpisodes.firstOrNull { episode ->
+                            !episode.imageUrl.isNullOrBlank() && journalContinue.none {
+                                it.episodeSlug == episode.slug || it.seriesSlug == episode.seriesSlug
+                            }
+                        }?.let { episode ->
+                            SpotlightEntry.PreviewEntry(
+                                LecturePreviewCard(
+                                    episode = episode,
+                                    synopsis = episode.recommendationReason.ifBlank { episode.seriesTitle },
+                                    previewStartMs = 0L,
+                                    reasonTag = "Featured today"
+                                )
+                            )
+                        }
+                        ?: when (formatFilter) {
+                            "books" -> cleanAudiobookPool
+                            "channels" -> liveChannelPicks
+                            "osho" -> recommendations.bestOshoCollections
+                            else -> recommendations.bestOshoCollections + cleanAudiobookPool + liveChannelPicks
+                        }.firstOrNull { series ->
+                            !series.imageUrl.isNullOrBlank() && journalContinue.none { it.seriesSlug == series.slug }
+                        }?.let { SpotlightEntry.SeriesEntry(it) }
+                }
+                val journalHeroEpisode = (journalHeroPick as? SpotlightEntry.PreviewEntry)?.card?.episode
+                val journalHeroSeries = (journalHeroPick as? SpotlightEntry.SeriesEntry)?.series
+                val journalUpdates = remember(channelFeedItems, formatFilter, journalHeroEpisode?.slug) {
+                    if (formatFilter != "all" && formatFilter != "channels") emptyList()
+                    else channelFeedItems
+                        .sortedWith(
+                            compareByDescending<com.oshostream.app.data.local.ChannelFeedItemEntity> {
+                                !(it.thumbnailUrl ?: it.channelAvatarUrl).isNullOrBlank()
+                            }
+                                .thenByDescending { it.discoveredAt }
+                        )
+                        .filter { it.toDiscourseEpisode().slug != journalHeroEpisode?.slug }
+                        .distinctBy { it.videoId }
+                        .take(4)
+                }
+                val journalUpdateSlugs = remember(journalUpdates) {
+                    journalUpdates.map { it.toDiscourseEpisode().slug }.toSet()
+                }
+                val journalSeries = remember(
+                    recommendations.bestOshoCollections,
+                    recommendations.deepDives,
+                    recommendations.quickListens,
+                    genreExploreSeries,
+                    formatFilter,
+                    langFilter,
+                    selectedHomeGenre,
+                    dislikedKeys,
+                    continueSeriesSlugs,
+                    journalHeroSeries?.slug,
+                    journalHeroEpisode?.seriesSlug
+                ) {
+                    (genreExploreSeries + recommendations.bestOshoCollections + recommendations.deepDives + recommendations.quickListens)
+                        .distinctBy { it.slug }
+                        .filter {
+                            it.slug !in continueSeriesSlugs &&
+                                it.slug != journalHeroSeries?.slug &&
+                                it.slug != journalHeroEpisode?.seriesSlug &&
+                                !dislikedKeys.contains(it.slug) &&
+                                inferSourceTypeFromSlug(it.slug, it.sourceType) == ContentSource.OSHO_WORLD &&
+                                matchesLangSeries(it) &&
+                                matchesHomeGenreSeries(it)
+                        }
+                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
+                        .take(8)
+                }
+                val journalBooks = remember(cleanAudiobookPool, continueSeriesSlugs, formatFilter) {
+                    cleanAudiobookPool
+                        .filter { it.slug !in continueSeriesSlugs }
+                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
+                        .take(if (formatFilter == "books") 10 else 6)
+                }
+                val journalPaths = remember(recommendations.madeForYouMixes, formatFilter) {
+                    if (formatFilter == "books" || formatFilter == "channels") emptyList()
+                    else recommendations.madeForYouMixes.take(6)
+                }
+                val journalBridge = remember(recommendations.crossSourceBridgePairs, formatFilter) {
+                    if (formatFilter == "all" || formatFilter == "osho") recommendations.crossSourceBridgePairs.firstOrNull() else null
+                }
+                val journalVideos = remember(
+                    spotlightEpisodes,
+                    formatFilter,
+                    langFilter,
+                    selectedHomeGenre,
+                    journalHeroEpisode?.slug,
+                    journalUpdateSlugs
+                ) {
+                    if (formatFilter != "all" && formatFilter != "channels") emptyList()
+                    else spotlightEpisodes.filter {
+                        isLandscapeVideoMedia(resolveEpisodeFrameSource(it), it.slug, it.imageUrl) &&
+                            it.slug != journalHeroEpisode?.slug &&
+                            it.slug !in journalUpdateSlugs &&
+                            matchesFormatSource(it.sourceType, it.seriesSlug) &&
+                            matchesLangEpisode(it) &&
+                            matchesHomeGenreEpisode(it)
+                    }.take(4)
+                }
+                val journalPaceEpisodes = remember(
+                    combinedFeedEntries,
+                    recommendations.trendingPodcasts,
+                    spotlightEpisodes,
+                    feedSort,
+                    journalContinue,
+                    journalHeroEpisode?.slug,
+                    journalUpdateSlugs,
+                    formatFilter,
+                    langFilter,
+                    selectedHomeGenre,
+                    dislikedKeys
+                ) {
+                    val continuedEpisodes = journalContinue.map { it.episodeSlug }.toSet()
+                    val primary = combinedFeedEntries.filterIsInstance<HomeFeedEntry.EpisodeItem>().map { it.episode }
+                    val filtered = (primary + recommendations.trendingPodcasts + spotlightEpisodes)
+                        .distinctBy { it.slug }
+                        .filter {
+                            it.slug !in continuedEpisodes &&
+                                it.slug != journalHeroEpisode?.slug &&
+                                it.slug !in journalUpdateSlugs &&
+                                !dislikedKeys.contains(it.seriesSlug) &&
+                                matchesFormatSource(it.sourceType, it.seriesSlug) &&
+                                matchesLangEpisode(it) &&
+                                matchesHomeGenreEpisode(it) &&
+                                SpokenContentPurityGate.evaluateEpisode(
+                                    it,
+                                    isAudiobookContext = formatFilter == "books"
+                                ).isClean
+                        }
+                    when (feedSort) {
+                        "short" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isShortRuntime(it.durationMs) }
+                        "deep" -> filtered.filter { com.oshostream.app.ui.util.SearchAndHomePolicies.isDeepRuntime(it.durationMs) }
+                        else -> filtered
+                    }
+                        .sortedByDescending { !it.imageUrl.isNullOrBlank() }
+                        .take(5)
+                }
+                val journalChannels = remember(liveChannelPicks, formatFilter) {
+                    if (formatFilter == "channels" || formatFilter == "all") {
+                        liveChannelPicks.sortedByDescending { !it.imageUrl.isNullOrBlank() }.take(8)
+                    } else emptyList()
+                }
+                val journalHasContent = journalContinue.isNotEmpty() || journalHeroPick != null || journalUpdates.isNotEmpty() ||
+                    journalPaceEpisodes.isNotEmpty() || journalBooks.isNotEmpty() || journalSeries.isNotEmpty() ||
+                    journalPaths.isNotEmpty() || journalVideos.isNotEmpty() || journalChannels.isNotEmpty() || journalBridge != null
+
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefreshHome,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(24.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = dockPad)
+                    ) {
+                        if (journalContinue.isNotEmpty()) {
+                            item(key = "journal_continue", contentType = "continue_listening") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = screenMargin),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    HomeJournalSectionHeader(title = "Continue listening")
+                                    journalContinue.forEach { progress ->
+                                        val isCurrent = progress.episodeSlug == activeEpisodeSlug || progress.seriesSlug == activeSeriesSlug
+                                        val isPlaying = isCurrent && isPlayerPlaying
+                                        val progressFraction = if (progress.durationMs > 0L) {
+                                            (progress.positionMs.toFloat() / progress.durationMs).coerceIn(0f, 1f)
+                                        } else null
+                                        val remaining = if (progress.durationMs > progress.positionMs) {
+                                            formatCompactRemaining(progress.positionMs, progress.durationMs)
+                                        } else progress.seriesTitle
+                                        OshoUnifiedMediaRow(
+                                            title = progress.episodeTitle.ifBlank { progress.seriesTitle },
+                                            subtitle = listOf(progress.seriesTitle, remaining)
+                                                .filter { it.isNotBlank() }
+                                                .distinct()
+                                                .joinToString("  ·  "),
+                                            imageUrl = progress.imageUrl,
+                                            sourceType = inferSourceTypeFromSlug(progress.seriesSlug, ContentSource.OSHO_WORLD),
+                                            isCurrent = isCurrent,
+                                            isPlaying = isPlaying,
+                                            progressFraction = progressFraction,
+                                            badgeLabel = if (isCurrent) "Current" else null,
+                                            preserveArtworkAspect = true,
+                                            uniformSurface = true,
+                                            compactRow = true,
+                                            titleMaxLines = 1,
+                                            artworkSlug = progress.episodeSlug,
+                                            onClick = { onResumeProgress(progress) },
+                                            trailingContent = {
+                                                CadenceIconButton(
+                                                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                    contentDescription = if (isPlaying) "Pause ${progress.episodeTitle}" else "Resume ${progress.episodeTitle}",
+                                                    onClick = {
+                                                        if (isCurrent) onTogglePlayPause() else onResumeProgress(progress)
+                                                    }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        journalHeroPick?.let { entry ->
+                            item(key = "journal_editorial_${entry.key}", contentType = "editorial") {
+                                val episode = (entry as? SpotlightEntry.PreviewEntry)?.card?.episode
+                                val series = (entry as? SpotlightEntry.SeriesEntry)?.series
+                                val heroIsPlaying = when {
+                                    episode != null -> episode.slug == activeEpisodeSlug && isPlayerPlaying
+                                    series != null -> isSeriesMatchActive(series, activeEpisodeSlug, activeSeriesSlug) && isPlayerPlaying
+                                    else -> false
+                                }
+                                val heroIsSaved = episode?.seriesSlug?.let { savedSlugs.contains(it) }
+                                    ?: series?.let { savedSlugs.contains(it.slug) }
+                                    ?: false
+                                val heroDate = episode?.publishedDate?.let(::formatSmartEpisodeDate).orEmpty()
+                                val publisher = episode?.seriesTitle?.takeIf { it.isNotBlank() }
+                                    ?: series?.channelName?.takeIf { it.isNotBlank() }
+                                    ?: "Cadence editorial"
+                                val dateIsAlreadyBadged = heroDate.isNotBlank() && entry.badge.contains(heroDate, ignoreCase = true)
+                                val creator = listOf(heroDate.takeUnless { dateIsAlreadyBadged }.orEmpty(), cleanEditorialTitle(publisher))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("  ·  ")
+                                val metadata = episode?.let {
+                                    listOf(
+                                        formatMediaDuration(it.durationText, it.durationMs)
+                                            .ifBlank { "Duration unavailable" },
+                                        "Audio"
+                                    )
+                                        .filter(String::isNotBlank)
+                                        .joinToString("  ·  ")
+                                } ?: series?.let { formatSeriesMeta(it) } ?: entry.subtitle
+                                Column(modifier = Modifier.padding(horizontal = screenMargin)) {
+                                    HomeJournalSectionHeader(
+                                        title = if (entry.sourceType == ContentSource.OSHO_WORLD) {
+                                            "Today's inquiry"
+                                        } else {
+                                            "Featured today"
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HomeJournalEditorialFeature(
+                                        badge = entry.badge,
+                                        title = entry.title,
+                                        creator = creator,
+                                        metadata = metadata,
+                                        imageUrl = entry.imageUrl,
+                                        sourceType = entry.sourceType,
+                                        slug = episode?.slug ?: series?.slug ?: entry.key,
+                                        isPlaying = heroIsPlaying,
+                                        isSaved = heroIsSaved,
+                                        onOpen = {
+                                            if (episode != null) onPlayEpisodeDirect(episode)
+                                            else if (series != null) onOpenSeries(series)
+                                        },
+                                        onPlay = {
+                                            when {
+                                                heroIsPlaying -> onTogglePlayPause()
+                                                episode != null -> onPlayEpisodeDirect(episode)
+                                                series != null -> onPlaySeriesDirect(series)
+                                            }
+                                        },
+                                        onSave = {
+                                            when {
+                                                series != null -> onToggleSaveSeries(series)
+                                                episode != null && episode.seriesSlug.isNotBlank() -> onToggleSaveSeries(
+                                                    DiscourseSeries(
+                                                        slug = episode.seriesSlug,
+                                                        title = episode.seriesTitle.ifBlank { episode.title },
+                                                        language = episode.language,
+                                                        episodeCount = 1,
+                                                        imageUrl = episode.imageUrl ?: episode.channelAvatarUrl,
+                                                        sourceType = episode.sourceType
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onMore = {
+                                            if (episode != null) quickActionEpisode = episode
+                                            else if (series != null) quickActionSeries = series
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (journalUpdates.isNotEmpty()) {
+                            item(key = "journal_updates", contentType = "followed_updates") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = screenMargin),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    HomeJournalSectionHeader(
+                                        title = "New from voices you follow",
+                                        actionLabel = "See all",
+                                        onActionClick = {
+                                            showWhatsNewSheet = true
+                                            onMarkWhatsNewSeen()
+                                        }
+                                    )
+                                    journalUpdates.forEach { item ->
+                                        val episode = item.toDiscourseEpisode()
+                                        val isCurrent = episode.slug == activeEpisodeSlug
+                                        val isPlaying = isCurrent && isPlayerPlaying
+                                        OshoUnifiedMediaRow(
+                                            title = episode.title,
+                                            subtitle = listOf(item.channelName, item.publishedLabel, item.durationText)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString("  ·  "),
+                                            imageUrl = item.thumbnailUrl ?: item.channelAvatarUrl,
+                                            sourceType = episode.sourceType,
+                                            isCurrent = isCurrent,
+                                            isPlaying = isPlaying,
+                                            badgeLabel = if (!item.isSeen) "New" else null,
+                                            onClick = { onPlayEpisodeDirect(episode) },
+                                            trailingContent = {
+                                                CadenceIconButton(
+                                                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                    contentDescription = if (isPlaying) "Pause ${episode.title}" else "Play ${episode.title}",
+                                                    onClick = {
+                                                        if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                                                    }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalPaceEpisodes.isNotEmpty() && formatFilter != "books" && formatFilter != "channels") {
+                            item(key = "journal_pace", contentType = "pace_list") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = screenMargin),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "For your pace",
+                                            style = OshoTypography.sectionHeader,
+                                            color = CadenceTheme.colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        OshoSegmentedPillSwitch(
+                                            items = listOf(
+                                                "all" to "Any",
+                                                "short" to "<25m",
+                                                "deep" to "Deep"
+                                            ),
+                                            selectedKey = feedSort,
+                                            onSelect = { feedSort = it }
+                                        )
+                                    }
+                                    journalPaceEpisodes.forEach { episode ->
+                                        val isCurrent = episode.slug == activeEpisodeSlug
+                                        val isPlaying = isCurrent && isPlayerPlaying
+                                        OshoUnifiedMediaRow(
+                                            title = episode.title,
+                                            subtitle = formatHomeEpisodeMetadata(episode),
+                                            imageUrl = episode.imageUrl ?: episode.channelAvatarUrl,
+                                            sourceType = resolveEpisodeFrameSource(episode),
+                                            isCurrent = isCurrent,
+                                            isPlaying = isPlaying,
+                                            preserveArtworkAspect = true,
+                                            compactRow = true,
+                                            titleMaxLines = 1,
+                                            artworkSlug = episode.slug,
+                                            progressFraction = progressByEpisode[episode.slug]?.let { progress ->
+                                                if (progress.durationMs > 0L) {
+                                                    (progress.positionMs.toFloat() / progress.durationMs).coerceIn(0f, 1f)
+                                                } else null
+                                            },
+                                            onClick = { onPlayEpisodeDirect(episode) },
+                                            trailingContent = {
+                                                CadenceIconButton(
+                                                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                    contentDescription = if (isPlaying) "Pause ${episode.title}" else "Play ${episode.title}",
+                                                    onClick = {
+                                                        if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                                                    }
+                                                )
+                                                CadenceOverflowButton(
+                                                    itemTitle = episode.title,
+                                                    onClick = { quickActionEpisode = episode }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if ((formatFilter == "all" || formatFilter == "osho") && journalSeries.isNotEmpty()) {
+                            item(key = "journal_discourse_series", contentType = "discourse_series") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Discourse series",
+                                        modifier = Modifier.padding(horizontal = screenMargin),
+                                        actionLabel = "Explore",
+                                        onActionClick = onBrowseAllClick
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(journalSeries, key = { "journal_series_${it.slug}" }) { series ->
+                                            val isCurrent = isSeriesMatchActive(series, activeEpisodeSlug, activeSeriesSlug)
+                                            CadenceShelfCard(
+                                                title = series.title,
+                                                metadata = formatSeriesMeta(series),
+                                                imageUrl = series.imageUrl,
+                                                sourceType = inferSourceTypeFromSlug(series.slug, series.sourceType),
+                                                width = 184.dp,
+                                                aspectRatio = 1f,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                preserveArtworkAspect = true,
+                                                artworkSlug = series.slug,
+                                                onClick = { onOpenSeries(series) },
+                                                onMoreClick = { quickActionSeries = series }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalPaths.isNotEmpty() && formatFilter != "books") {
+                            item(key = "journal_paths", contentType = "listening_paths") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Listening paths",
+                                        modifier = Modifier.padding(horizontal = screenMargin),
+                                        actionLabel = "See all",
+                                        onActionClick = onBrowseAllClick
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(journalPaths, key = { "journal_path_${it.id}" }) { mix ->
+                                            val lead = mix.seriesList.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: mix.seriesList.firstOrNull()
+                                            HomeJournalPathCard(
+                                                title = mix.title,
+                                                subtitle = mix.subtitle.ifBlank { "${mix.seriesList.size} curated listens" },
+                                                badge = mix.badge.ifBlank { "Curated path" },
+                                                imageUrl = mix.imageUrl ?: lead?.imageUrl,
+                                                sourceType = lead?.let { inferSourceTypeFromSlug(it.slug, it.sourceType) } ?: ContentSource.OSHO_WORLD,
+                                                onClick = { onOpenMixDetail(mix) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalBooks.isNotEmpty() && (formatFilter == "all" || formatFilter == "books")) {
+                            item(key = "journal_books", contentType = "bookshelf") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Bookshelf",
+                                        modifier = Modifier.padding(horizontal = screenMargin),
+                                        actionLabel = if (formatFilter == "books") null else "See all",
+                                        onActionClick = if (formatFilter == "books") null else {
+                                            {
+                                                formatFilter = "books"
+                                                onSelectLanguage("audiobooks")
+                                            }
+                                        }
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalBooks, key = { "journal_book_${it.slug}" }) { book ->
+                                            val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
+                                            CadenceShelfCard(
+                                                title = book.title,
+                                                metadata = book.channelName?.takeIf { it.isNotBlank() } ?: "Audiobook",
+                                                imageUrl = book.imageUrl,
+                                                sourceType = inferSourceTypeFromSlug(book.slug, book.sourceType),
+                                                width = 132.dp,
+                                                aspectRatio = 2f / 3f,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                preserveArtworkAspect = true,
+                                                containArtwork = true,
+                                                artworkSlug = book.slug,
+                                                onClick = { onOpenSeries(book) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalVideos.isNotEmpty()) {
+                            item(key = "journal_watch_listen", contentType = "video_rail") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Watch and listen",
+                                        modifier = Modifier.padding(horizontal = screenMargin)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        items(journalVideos, key = { "journal_video_${it.slug}" }) { episode ->
+                                            val isCurrent = episode.slug == activeEpisodeSlug
+                                            HomeJournalVideoCard(
+                                                title = episode.title,
+                                                subtitle = formatHomeEpisodeMetadata(episode),
+                                                imageUrl = episode.imageUrl,
+                                                sourceType = resolveEpisodeFrameSource(episode),
+                                                isPlaying = isCurrent && isPlayerPlaying,
+                                                onClick = {
+                                                    if (isCurrent && isPlayerPlaying) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalChannels.isNotEmpty() && (formatFilter == "channels" || formatFilter == "all")) {
+                            item(key = "journal_channels", contentType = "channel_rail") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HomeJournalSectionHeader(
+                                        title = "Thinkers and channels",
+                                        modifier = Modifier.padding(horizontal = screenMargin),
+                                        actionLabel = "Discover",
+                                        onActionClick = { onSelectLanguage("channels") }
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = screenMargin),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(journalChannels, key = { "journal_channel_${it.slug}" }) { channel ->
+                                            val channelId = channel.channelId ?: channel.slug.removePrefix("ytch:")
+                                            CadenceChannelCard(
+                                                name = channel.title,
+                                                metadata = formatChannelDisplayMetadata(channel),
+                                                avatarUrl = channel.imageUrl,
+                                                isFollowed = followedChannelIds.contains(channelId),
+                                                onOpen = { onOpenSeries(channel) },
+                                                onToggleFollow = { onToggleFollowChannel(channelId, channel.title, channel.imageUrl) },
+                                                verticalLayout = true,
+                                                modifier = Modifier.width(184.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        journalBridge?.let { bridge ->
+                            item(key = "journal_bridge_${bridge.id}", contentType = "concept_bridge") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = screenMargin),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    HomeJournalSectionHeader(title = "Two ways to see one question")
+                                    Text(
+                                        text = bridge.conceptLabel,
+                                        style = CadenceTheme.typography.metadata,
+                                        color = CadenceTheme.colors.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    HomeJournalConceptBridgeCard {
+                                        val discourseEpisode = bridge.oshoEpisode
+                                        val discourseTitle = discourseEpisode?.title ?: bridge.oshoSeries.title
+                                        HomeJournalBridgeRow(
+                                            title = discourseTitle,
+                                            badge = "Discourse",
+                                            metadata = discourseEpisode?.let(::formatHomeEpisodeMetadata)
+                                                ?: formatSeriesMeta(bridge.oshoSeries),
+                                            imageUrl = discourseEpisode?.imageUrl ?: bridge.oshoSeries.imageUrl,
+                                            sourceType = ContentSource.OSHO_WORLD,
+                                            slug = discourseEpisode?.slug ?: bridge.oshoSeries.slug,
+                                            isCurrent = discourseEpisode?.slug == activeEpisodeSlug,
+                                            isPlaying = discourseEpisode?.slug == activeEpisodeSlug && isPlayerPlaying,
+                                            onClick = {
+                                                if (discourseEpisode != null) onPlayEpisodeDirect(discourseEpisode)
+                                                else onOpenSeries(bridge.oshoSeries)
+                                            },
+                                            onPlay = {
+                                                if (discourseEpisode != null) onPlayEpisodeDirect(discourseEpisode)
+                                                else onPlaySeriesDirect(bridge.oshoSeries)
+                                            }
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            color = CadenceTheme.colors.divider
+                                        )
+                                        val youtubeEpisode = bridge.youtubeEpisode
+                                        HomeJournalBridgeRow(
+                                            title = youtubeEpisode.title,
+                                            badge = "Podcast",
+                                            metadata = formatHomeEpisodeMetadata(youtubeEpisode),
+                                            imageUrl = youtubeEpisode.imageUrl ?: youtubeEpisode.channelAvatarUrl,
+                                            sourceType = resolveEpisodeFrameSource(youtubeEpisode),
+                                            slug = youtubeEpisode.slug,
+                                            isCurrent = youtubeEpisode.slug == activeEpisodeSlug,
+                                            isPlaying = youtubeEpisode.slug == activeEpisodeSlug && isPlayerPlaying,
+                                            onClick = { onPlayEpisodeDirect(youtubeEpisode) },
+                                            onPlay = { onPlayEpisodeDirect(youtubeEpisode) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (journalHasContent) {
+                            item(key = "journal_browse_all", contentType = "browse_all") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = screenMargin, top = 12.dp, end = screenMargin, bottom = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    OshoActionPill(
+                                        label = "Browse the full archive",
+                                        icon = Icons.Default.Explore,
+                                        filled = false,
+                                        onClick = onBrowseAllClick
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isLoading && !journalHasContent) {
+                            item(key = "journal_loading") {
+                                if (rememberDelayedSkeletonVisible(pending = true)) {
+                                    CadenceSkeletonListeningJournal()
+                                }
+                            }
+                        } else if (error != null && !error.contains("cancel", ignoreCase = true) && !journalHasContent) {
+                            item(key = "journal_error") {
+                                OshoGroupedContainer(modifier = Modifier.padding(horizontal = screenMargin)) {
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(Icons.Default.WifiOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                        Text(error, style = OshoTypography.body, color = OshoColors.TextSecondary, textAlign = TextAlign.Center)
+                                        OshoActionPill(label = "Retry", icon = Icons.Default.Refresh, onClick = onRetry)
+                                    }
+                                }
+                            }
+                        } else if (!journalHasContent) {
+                            item(key = "journal_empty") {
+                                OshoGroupedContainer(modifier = Modifier.padding(horizontal = screenMargin)) {
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "Nothing fits this view yet.",
+                                            style = OshoTypography.body,
+                                            color = OshoColors.TextSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        OshoActionPill(
+                                            label = "Browse the archive",
+                                            icon = Icons.Default.Explore,
+                                            onClick = onBrowseAllClick
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefreshHome,
                 modifier = Modifier.fillMaxSize()
@@ -2498,7 +3257,8 @@ fun HomeScreen(
                     }
                 }
             }
-            OshoStickyTopScrim(modifier = Modifier.align(Alignment.TopCenter))
+                OshoStickyTopScrim(modifier = Modifier.align(Alignment.TopCenter))
+            }
         }
     }
 
@@ -3841,23 +4601,89 @@ private fun isSeriesMatchActive(
     return false
 }
 
-private fun formatSeriesMeta(series: DiscourseSeries): String = when (series.sourceType) {
-    ContentSource.YOUTUBE_CHANNEL -> {
-        val lang = series.language.takeIf { it.isNotBlank() && !it.equals("channel", true) } ?: "Channel"
-        toEditorialSentenceCase(lang)
+private fun formatCompactRemaining(positionMs: Long, durationMs: Long): String {
+    val compact = formatMediaDuration(durationMs = (durationMs - positionMs).coerceAtLeast(0L))
+    return compact.takeIf { it.isNotBlank() }?.let { "$it left" }.orEmpty()
+}
+
+private fun formatHomeEpisodeMetadata(episode: DiscourseEpisode): String {
+    val cleanSeries = cleanEditorialTitle(episode.seriesTitle)
+    val resolvedSource = resolveEpisodeFrameSource(episode)
+    val seriesRepeatsTitle = subtitleKey(episode.title).let { titleKey ->
+        val seriesKey = subtitleKey(cleanSeries)
+        seriesKey.isNotBlank() && titleKey.isNotBlank() &&
+            (titleKey == seriesKey || titleKey.contains(seriesKey) || seriesKey.contains(titleKey))
     }
+    val identity = when {
+        cleanSeries.isNotBlank() && !seriesRepeatsTitle -> cleanSeries
+        resolvedSource == ContentSource.OSHO_WORLD -> "Osho"
+        resolvedSource == ContentSource.YOUTUBE_PLAYLIST -> "Audiobook"
+        resolvedSource == ContentSource.YOUTUBE_VIDEO ||
+            resolvedSource == ContentSource.YOUTUBE_CHANNEL -> "Podcast"
+        else -> ""
+    }
+    val duration = formatMediaDuration(episode.durationText, episode.durationMs)
+        .ifBlank { "Duration unavailable" }
+    return listOf(identity, duration)
+        .filter { it.isNotBlank() }
+        .joinToString("  ·  ")
+}
+
+private fun formatChannelDisplayMetadata(channel: DiscourseSeries): String {
+    val language = formatLanguageLabel(channel.language)
+    val isPodcastChannel = channel.sourceType == ContentSource.YOUTUBE_CHANNEL ||
+        channel.slug.startsWith("ytch:")
+    return when {
+        isPodcastChannel && language.isNotBlank() -> "$language podcast"
+        isPodcastChannel -> "Podcast channel"
+        language.isNotBlank() -> "$language channel"
+        else -> "Spoken channel"
+    }
+}
+
+private fun formatLanguageLabel(raw: String): String {
+    val value = raw
+        .substringBefore('•')
+        .substringBefore('|')
+        .trim()
+    if (value.isBlank() || value.equals("all", true) || value.equals("channel", true) ||
+        value.equals("unknown", true) || value.equals("n/a", true)
+    ) {
+        return ""
+    }
+    return value
+        .split(Regex("""\s*[,/]\s*"""))
+        .joinToString(", ") { part -> part.replaceFirstChar { it.titlecase() } }
+}
+
+private fun subtitleKey(raw: String): String = cleanEditorialTitle(raw)
+    .lowercase()
+    .replace(Regex("""\b(?:part|pt|episode|ep)?\s*\d+\s*$"""), "")
+    .replace(Regex("""[^a-z0-9]+"""), "")
+
+private fun formatSeriesMeta(series: DiscourseSeries): String = when (series.sourceType) {
+    ContentSource.YOUTUBE_CHANNEL -> formatLanguageLabel(series.language).ifBlank { "Channel" }
     ContentSource.YOUTUBE_VIDEO -> {
-        series.channelName?.takeIf { it.isNotBlank() }?.let { cleanEditorialTitle(it) }
-            ?: series.language.takeIf { it.isNotBlank() && !it.equals("all", true) }?.let { toEditorialSentenceCase(it) }
-            ?: "Spoken Talk"
+        series.channelName?.takeIf { it.isNotBlank() }?.let(::cleanEditorialTitle)
+            ?: formatLanguageLabel(series.language).ifBlank { "Spoken Talk" }
     }
     ContentSource.YOUTUBE_PLAYLIST -> {
-        if (series.episodeCount > 0) "${series.episodeCount} parts • Book" else "Audiobook"
+        val format = when {
+            series.episodeCount == 1 -> "1 part • Book"
+            series.episodeCount > 1 -> "${series.episodeCount} parts • Book"
+            else -> "Audiobook"
+        }
+        val language = formatLanguageLabel(series.language)
+        listOf(format, language).filter { it.isNotBlank() }.joinToString(" • ")
     }
     ContentSource.OSHO_WORLD -> {
-        val parts = if (series.episodeCount > 0) "${series.episodeCount} parts" else "Series"
-        val lang = series.language.takeIf { it.isNotBlank() }?.let { toEditorialSentenceCase(it) } ?: "Audio"
-        "$parts • $lang"
+        val parts = when {
+            series.episodeCount == 1 -> "1 part"
+            series.episodeCount > 1 -> "${series.episodeCount} parts"
+            else -> "Series"
+        }
+        val language = formatLanguageLabel(series.language).ifBlank { "Audio" }
+        "$parts • $language"
     }
 }
 

@@ -377,4 +377,26 @@ class OshoPreferences(
     var autoOpenPlayerBehavior: String
         get() = prefs.getString("auto_open_player_behavior", "always") ?: "always"
         set(v) = prefs.edit().putString("auto_open_player_behavior", v).apply()
+
+    fun getIgnoredSponsorUuids(episodeSlug: String): Set<String> {
+        val raw = prefs.getString("ignored_sponsor_uuids_v1", "") ?: ""
+        if (raw.isBlank()) return emptySet()
+        val prefix = "$episodeSlug|"
+        return raw.split('\n')
+            .asSequence()
+            .filter { it.startsWith(prefix) }
+            .map { it.removePrefix(prefix) }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+
+    fun addIgnoredSponsorUuid(episodeSlug: String, uuid: String) {
+        if (episodeSlug.isBlank() || uuid.isBlank()) return
+        val entry = "$episodeSlug|$uuid"
+        val current = (prefs.getString("ignored_sponsor_uuids_v1", "") ?: "")
+            .split('\n')
+            .filter { it.isNotBlank() && it != entry }
+            .takeLast(119)
+        prefs.edit().putString("ignored_sponsor_uuids_v1", (current + entry).joinToString("\n")).apply()
+    }
 }

@@ -93,6 +93,7 @@ import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oshostream.app.data.local.AuthStatus
+import com.oshostream.app.data.local.ListeningStats
 import com.oshostream.app.data.local.toDiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.ui.components.CadenceBottomBar
@@ -180,12 +181,12 @@ class MainActivity : ComponentActivity() {
         }
         enableHighRefreshRate()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(pipActionReceiver, IntentFilter(ACTION_PIP_CONTROL), Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(pipActionReceiver, IntentFilter(ACTION_PIP_CONTROL))
-        }
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            IntentFilter(ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -696,18 +697,30 @@ fun CadenceRoot(
             }
             }
 
-            // Opaque bottom dock (MiniPlayer + CadenceBottomBar) measured for LocalBottomDockInset
+            // Floating bottom dock: content remains visible through the top of the fade.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(CadenceTheme.colors.canvas)
+                    .heightIn(min = 132.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to CadenceTheme.colors.canvas.copy(alpha = 0.84f),
+                            0.72f to CadenceTheme.colors.canvas.copy(alpha = 0.96f),
+                            1.0f to CadenceTheme.colors.canvas
+                        )
+                    )
                     .navigationBarsPadding()
                     .onGloballyPositioned { coords ->
                         measuredDockHeightPx = coords.size.height
                     }
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
                     AnimatedVisibility(
                         visible = hasActiveEpisode && !showNowPlaying,
                         enter = if (reducedMotion) fadeIn(tween(CadenceMotion.ReducedFadeMs))
@@ -1095,7 +1108,6 @@ private fun SearchTabRoute(
     val allSeries by vm.seriesList.collectAsStateWithLifecycle()
     val fullSeriesList by vm.fullSeriesList.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
-    val followedChannels by vm.followedChannels.collectAsStateWithLifecycle()
     val followedChannelIds by vm.followedChannelIds.collectAsStateWithLifecycle()
     val savedSlugs by vm.savedSeriesSlugs.collectAsStateWithLifecycle()
     val isSearching by vm.isSearching.collectAsStateWithLifecycle()
@@ -1107,54 +1119,11 @@ private fun SearchTabRoute(
     val pinnedSearches by vm.pinnedSearches.collectAsStateWithLifecycle()
     val pastedLinkTarget by vm.pastedLinkTarget.collectAsStateWithLifecycle()
     val recentSearchEntities by vm.recentSearchEntities.collectAsStateWithLifecycle()
-    val recommendations by vm.recommendations.collectAsStateWithLifecycle()
-    val channelPicks = recommendations.channelPicks
-    val recommendedSeries = remember(recommendations) {
-        val buckets = listOf(
-            recommendations.audiobookPicks,
-            recommendations.deepDives,
-            recommendations.quickListens,
-            recommendations.becauseSeries,
-            recommendations.bestOshoCollections
-        )
-        buildList {
-            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxLen) {
-                for (b in buckets) {
-                    if (i < b.size) add(b[i])
-                }
-            }
-        }.distinctBy { it.slug }
-    }
-    val previewCandidates = remember(recommendations) {
-        val buckets = listOf(
-            recommendations.trendingPodcasts,
-            recommendations.channelEpisodes,
-            recommendations.previewCards.map { it.episode },
-            recommendations.standoutOshoEpisodes
-        )
-        buildList {
-            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxLen) {
-                for (b in buckets) {
-                    if (i < b.size) add(b[i])
-                }
-            }
-        }.distinctBy { it.slug }
-            .filter { !it.imageUrl.isNullOrBlank() }
-            .take(8)
-    }
     val playbackState by remember(vm) {
         vm.playerController.uiState
             .map { Triple(it.currentEpisode?.slug, it.currentEpisode?.seriesSlug, it.isPlaying) }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = Triple(null, null, false))
-    val previewState by remember(vm) {
-        vm.playerController.uiState
-            .map { it.previewEpisodeSlug to it.isPreviewPlaying }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null to false)
-    val tasteSummary by vm.profileTasteSummary.collectAsStateWithLifecycle()
     val genreExploreSeries by vm.genreExploreSeries.collectAsStateWithLifecycle()
     val genreExploreEpisodes by vm.genreExploreEpisodes.collectAsStateWithLifecycle()
     val isLoadingGenreExplore by vm.isLoadingGenreExplore.collectAsStateWithLifecycle()
@@ -1167,17 +1136,13 @@ private fun SearchTabRoute(
         quoteResults = quoteResults,
         allSeries = fullSeriesList.ifEmpty { allSeries },
         searchHistory = searchHistory,
-        followedChannels = followedChannels,
         followedChannelIds = followedChannelIds,
         savedSlugs = savedSlugs,
         isSearching = isSearching,
-        channelPicks = channelPicks,
-        recommendedSeries = recommendedSeries,
         downloadedSeriesSlugs = downloadedSeriesSlugs,
         searchDownloadedOnly = searchDownloadedOnly,
         searchLengthFilter = searchLengthFilter,
         pinnedSearches = pinnedSearches,
-        personalizedThemes = tasteSummary.topThemes,
         pastedLinkTarget = pastedLinkTarget,
         searchFocusTick = searchFocusTick,
         activeEpisodeSlug = playbackState.first,
@@ -1210,14 +1175,9 @@ private fun SearchTabRoute(
             vm.recordSearchEngagement()
             vm.playOrToggleEpisodeDirect(ep)
         },
-        onRecordSearchEngagement = vm::recordSearchEngagement,
         recentSearchEntities = recentSearchEntities,
-        previewCandidates = previewCandidates,
-        activePreviewSlug = previewState.first,
-        isPreviewPlaying = previewState.second,
         onRecordSearchEntityHit = vm::recordSearchEntityHit,
         onRemoveRecentEntity = vm::removeRecentSearchEntity,
-        onTogglePreviewClip = vm::toggleSearchPreviewClip,
         onExplainSearchMatch = vm::explainSearchMatch,
         onAddSeriesToQueueNext = vm::addSearchSeriesToQueueNext,
         onDismissRecommendation = vm::dismissRecommendation,
@@ -1245,7 +1205,7 @@ private fun LibraryTabRoute(
     val bookmarks by vm.allBookmarks.collectAsStateWithLifecycle()
     val stats by remember(vm) {
         vm.recommendations.map { it.stats }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = vm.recommendations.value.stats)
+    }.collectAsStateWithLifecycle(initialValue = ListeningStats())
     val streamCacheBytes by vm.streamCacheBytes.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val libraryTabKey by vm.libraryTabKey.collectAsStateWithLifecycle()
@@ -1376,7 +1336,13 @@ private fun SeriesDetailRoute(
     }.collectAsStateWithLifecycle(initialValue = false)
     val appSettings by vm.settings.collectAsStateWithLifecycle()
     val prefsMap by vm.seriesPlaybackPrefsMap.collectAsStateWithLifecycle()
-    val relatedSeries = remember(seriesDetail?.series?.slug) {
+    val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+    val relatedSeries = remember(
+        seriesDetail?.series?.slug,
+        recommendations.channelPicks,
+        recommendations.bestOshoCollections,
+        recommendations.audiobookPicks
+    ) {
         seriesDetail?.series?.let { vm.loadRelatedForSeries(it) } ?: emptyList()
     }
     val playingMeta by remember(vm) {
@@ -1670,7 +1636,6 @@ private fun MiniPlayerRoute(
             }
         },
         onExpand = onExpand,
-        onOpenOutputSwitcher = vm.playerController::openSystemOutputSwitcher,
         allowVideoSurface = allowVideoSurface,
         largerVideoPreview = largerVideoPreview,
         playbackTicks = vm.playerController.playbackTicks
@@ -1762,16 +1727,9 @@ private fun NowPlayingSheetRoute(
         waveformScrubberEnabled = appSettings.waveformScrubberEnabled,
         videoSubtitlesEnabled = appSettings.videoSubtitlesEnabled,
         subtitleTextSizeSp = appSettings.subtitleTextSizeSp,
-        largerMiniPlayerVideo = appSettings.largerMiniPlayerVideo,
         pipEnabled = appSettings.pipEnabled,
         onToggleVideoSubtitles = { vm.updateSetting { it.copy(videoSubtitlesEnabled = !it.videoSubtitlesEnabled) } },
-        onSetLargerMiniPlayerVideo = { enabled -> vm.updateSetting { it.copy(largerMiniPlayerVideo = enabled) } },
-        onSetPipEnabled = { enabled -> vm.updateSetting { it.copy(pipEnabled = enabled) } },
         onSetLoudnessMode = vm.playerController::setLoudnessMode,
-        onSetLoopPointA = vm.playerController::setLoopPointA,
-        onSetLoopPointB = vm.playerController::setLoopPointB,
-        onClearABLoop = vm.playerController::clearABLoop,
-        onOpenOutputSwitcher = vm.playerController::openSystemOutputSwitcher,
         onDismiss = onDismiss,
         onTogglePlay = vm.playerController::togglePlayPause,
         onRetryPlayback = vm.playerController::retryPlayback,
@@ -1786,7 +1744,6 @@ private fun NowPlayingSheetRoute(
         onChangeSpeed = vm.playerController::setPlaybackSpeed,
         onSetSleepMinutes = vm.playerController::setSleepTimerMinutes,
         onSetSleepEndOfEpisode = vm.playerController::setSleepAtEndOfEpisode,
-        onSetSleepEndOfChapter = vm.playerController::setSleepAtEndOfChapter,
         onSelectClarityPreset = vm.playerController::setClarityPreset,
         onSelectAudioTrack = vm.playerController::selectAudioTrack,
         onSetVideoMode = { enabled ->
@@ -1841,6 +1798,7 @@ private fun NowPlayingSheetRoute(
         onToggleAutoPlayRecommended = vm.playerController::toggleAutoPlayRecommended,
         onReverseQueue = vm.playerController::reverseQueueRemaining,
         onClearQueue = vm.playerController::clearQueueRemaining,
+        onClearQueueHistory = vm.playerController::clearQueueHistory,
         onSortQueueUpcoming = vm::sortQueueUpcoming,
         onSeedRadioFromEpisode = vm::seedRadioFromEpisode,
         onNotInterestedEpisode = { target -> vm.dismissRecommendation(target.slug, target.title, "episode") },
@@ -1884,10 +1842,6 @@ private fun NowPlayingSheetRoute(
         dspTelemetry = vm.playerController.dspTelemetry,
         onRefreshDspTelemetry = vm.playerController::refreshDspTelemetry,
         onExploreGenreOrEntity = onExploreGenreOrEntity,
-        shakeSleepEnabled = appSettings.shakeSleep,
-        sleepChimeEnabled = appSettings.sleepChime,
-        onToggleShakeSleep = { enabled -> vm.updateSetting { it.copy(shakeSleep = enabled) } },
-        onToggleSleepChime = { enabled -> vm.updateSetting { it.copy(sleepChime = enabled) } },
         transcriptError = transcriptError,
         openTranscriptRequestTick = openTranscriptRequestTick,
         openTranscriptTargetSlug = openTranscriptTargetSlug

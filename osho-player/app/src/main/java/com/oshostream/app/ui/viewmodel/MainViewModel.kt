@@ -1192,17 +1192,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshHome() {
         val lang = _selectedLanguage.value
-        val cur = _recommendations.value
-        val currentEpSlug = playerController.uiState.value.currentEpisode?.slug
-        val staleKeys = buildList {
-            cur.trendingPodcasts.take(6).forEach { if (it.slug != currentEpSlug) add(it.slug) }
-            cur.bestOshoCollections.take(4).forEach { add(it.slug) }
-            cur.exploreAdjacentItems.take(4).forEach { if (it.slug != currentEpSlug) add(it.slug) }
-            cur.previewCards.forEach { if (it.episode.slug != currentEpSlug) add(it.episode.slug) }
-        }
-        if (staleKeys.isNotEmpty()) {
-            recommendationEngine.markSessionSoftSkips(staleKeys)
-        }
         homeRecCache.clear()
         catalogByLangCache.remove(if (lang == "hindi" || lang == "english") lang else "all")
         prefs.recommendationRefreshNonce = prefs.recommendationRefreshNonce + 1
@@ -1212,7 +1201,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isRefreshingHome.value = true
             try {
-                withContext(Dispatchers.IO) { dao.clearHomeFeedCache() }
+                // Keep existing committed Home cache intact until loadHome commits the replacement snapshot atomically.
                 loadHome(lang, forceRefresh = true)
                 refreshChannelFeed(silent = true)
             } finally {
@@ -1977,7 +1966,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     YouTubeSpokenClient.isCuratedHandle(chId)
                 if (isTier0) score += 18f
                 if (item.slug in savedSet || followedIds.contains(chId)) score += 12f
-                if (!item.imageUrl.isNullOrBlank()) score += 8f
                 if (item.sourceType == ContentSource.YOUTUBE_CHANNEL && qTokens.size <= 2) score += 6f
                 val eval = com.oshostream.app.data.local.SpokenContentPurityGate.evaluateTrack(
                     title = item.title,
@@ -2168,21 +2156,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun searchQuotesInTranscripts(keyword: String): List<QuoteSearchHit> {
-        val rows = dao.searchTranscriptQuotes(keyword)
+        val ftsTokens = keyword
+            .split(Regex("\\s+"))
+            .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .filter { it.isNotBlank() }
+        val rows = if (ftsTokens.isNotEmpty()) {
+            val ftsQuery = ftsTokens.joinToString(" ") { "${it}*" }
+            runCatching { dao.searchTranscriptQuotesFts(ftsQuery) }
+                .getOrElse { dao.searchTranscriptQuotes(keyword) }
+        } else {
+            dao.searchTranscriptQuotes(keyword)
+        }
         val hits = mutableListOf<QuoteSearchHit>()
         for (row in rows) {
+            val origin = row.sourceOrigin.ifBlank {
+                when {
+                    row.isWordAligned -> "WORD_ALIGNED"
+                    YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) -> "OFFICIAL_CAPTIONS"
+                    else -> "GENERATED_NOTES"
+                }
+            }
+            if (origin == "GENERATED_NOTES") continue
             val lines: List<SyncLine> = runCatching {
                 quoteJson.decodeFromString<List<SyncLine>>(row.linesJson)
             }.getOrDefault(emptyList())
             val match = lines.firstOrNull { it.text.contains(keyword, ignoreCase = true) }
             if (match != null) {
-                val origin = row.sourceOrigin.ifBlank {
-                    when {
-                        row.isWordAligned -> "WORD_ALIGNED"
-                        YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) -> "OFFICIAL_CAPTIONS"
-                        else -> "GENERATED_NOTES"
-                    }
-                }
                 hits.add(
                     QuoteSearchHit(
                         episodeSlug = row.episodeSlug,
@@ -3015,7 +3014,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addToQueueNextWithToast(ep: DiscourseEpisode) {
         playerController.addToQueueNext(ep)
-        showMessage("Added \"${ep.title}\" to Queue")
+        showMessage(
+            message = "Added to queue",
+            actionLabel = "UNDO",
+            onAction = { playerController.removeFromQueue(ep.slug) }
+        )
     }
 
     fun addSearchSeriesToQueueNext(series: DiscourseSeries) {
@@ -3771,12 +3774,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadRelatedForSeries(series: DiscourseSeries): List<DiscourseSeries> {
+        val seedIsYouTube = series.sourceType != ContentSource.OSHO_WORLD ||
+            series.slug.startsWith("yt") ||
+            series.slug.startsWith("rss")
+        val seedIsChannel = series.sourceType == ContentSource.YOUTUBE_CHANNEL ||
+            series.slug.startsWith("ytch:") ||
+            series.slug.startsWith("rss:")
         val pool = _fullSeriesList.value.ifEmpty { _seriesList.value } +
             _recommendations.value.bestOshoCollections +
-            _recommendations.value.audiobookPicks
+            _recommendations.value.audiobookPicks +
+            if (seedIsYouTube) _recommendations.value.channelPicks else emptyList()
         val tokens = series.title.lowercase().split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
         return pool.asSequence()
             .filter { it.slug != series.slug }
+            .filter { !it.imageUrl.isNullOrBlank() }
+            .filter { candidate ->
+                val candidateIsYouTube = candidate.sourceType != ContentSource.OSHO_WORLD ||
+                    candidate.slug.startsWith("yt") ||
+                    candidate.slug.startsWith("rss")
+                val sameFamily = seedIsYouTube == candidateIsYouTube
+                val sameKind = !seedIsChannel || candidate.sourceType == ContentSource.YOUTUBE_CHANNEL
+                sameFamily && sameKind
+            }
             .sortedByDescending { cand ->
                 var score = 0
                 if (cand.language.equals(series.language, true)) score += 2

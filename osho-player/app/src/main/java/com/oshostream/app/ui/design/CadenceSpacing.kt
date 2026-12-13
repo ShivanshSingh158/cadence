@@ -38,8 +38,8 @@ data class CadenceSpacingScale(
     val textToAction: Dp = 8.dp,
     val touchTarget: Dp = 48.dp,
     val chipVisualHeight: Dp = 40.dp,
-    val rowMinHeight: Dp = 72.dp,
-    val rowPreferredHeight: Dp = 84.dp,
+    val rowMinHeight: Dp = 64.dp,
+    val rowPreferredHeight: Dp = 76.dp,
     val compactRowHeight: Dp = 56.dp,
     val bottomBreathingRoom: Dp = 24.dp
 )

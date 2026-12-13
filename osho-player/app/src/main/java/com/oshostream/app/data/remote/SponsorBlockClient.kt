@@ -97,7 +97,32 @@ object SponsorBlockClient {
                 result.add(SponsorSegment(uuid = uuid, startMs = startMs, endMs = endMs, category = cat))
             }
         }
-        return result.sortedBy { it.startMs }
+        return normalizeAndMergeSegments(result)
+    }
+
+    /**
+     * Removes malformed/zero-length segments, clamps boundaries, and merges overlapping or
+     * adjacent (< 2s) segments of the same category so auto-skip never double-jumps.
+     */
+    fun normalizeAndMergeSegments(segments: List<SponsorSegment>): List<SponsorSegment> {
+        if (segments.isEmpty()) return emptyList()
+        val valid = segments
+            .filter { it.uuid.isNotBlank() && it.startMs >= 0L && it.endMs > it.startMs + 750L }
+            .sortedBy { it.startMs }
+        if (valid.isEmpty()) return emptyList()
+        val merged = mutableListOf<SponsorSegment>()
+        for (seg in valid) {
+            val prev = merged.lastOrNull()
+            if (prev != null &&
+                prev.category.equals(seg.category, ignoreCase = true) &&
+                seg.startMs <= prev.endMs + 2_000L
+            ) {
+                merged[merged.lastIndex] = prev.copy(endMs = maxOf(prev.endMs, seg.endMs))
+            } else {
+                merged.add(seg)
+            }
+        }
+        return merged
     }
 
     fun findActiveSegment(

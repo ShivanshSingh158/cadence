@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,16 +96,15 @@ fun CadenceTopBar(
     }
 }
 
-/**
- * Three-slot detail top bar: 48 dp Back, collapsed title, and optional 48 dp More.
- * Share and Search do not sit in the detail top bar.
- */
+/** Compact detail top bar with back, collapsed title, optional search, and overflow. */
 @Composable
 fun CadenceDetailTopBar(
     title: String,
     showCollapsedTitle: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearchClick: (() -> Unit)? = null,
+    searchExpanded: Boolean = false,
     onMoreClick: (() -> Unit)? = null,
     moreExpanded: Boolean = false
 ) {
@@ -150,6 +151,14 @@ fun CadenceDetailTopBar(
                     .padding(horizontal = 8.dp)
                     .alpha(titleAlpha)
             )
+            if (onSearchClick != null) {
+                CadenceIconButton(
+                    icon = if (searchExpanded) CadenceIcons.Close else Icons.Default.Search,
+                    contentDescription = if (searchExpanded) "Close search" else "Search this collection",
+                    active = searchExpanded,
+                    onClick = onSearchClick
+                )
+            }
             if (onMoreClick != null) {
                 CadenceOverflowButton(
                     itemTitle = title,

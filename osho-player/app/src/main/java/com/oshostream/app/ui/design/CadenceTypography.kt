@@ -29,32 +29,32 @@ data class CadenceTypeScale(
     val display: TextStyle = TextStyle(
         color = CadencePalette.Neutral50,
         fontFamily = CadenceDisplayFamily,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp
     ),
     val pageTitle: TextStyle = TextStyle(
         color = CadencePalette.Neutral50,
         fontFamily = CadenceInterfaceFamily,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp
     ),
     val sectionTitle: TextStyle = TextStyle(
         color = CadencePalette.Neutral50,
         fontFamily = CadenceInterfaceFamily,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp
     ),
     val mediaTitle: TextStyle = TextStyle(
         color = CadencePalette.Neutral50,
         fontFamily = CadenceInterfaceFamily,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.sp
     ),
@@ -71,7 +71,7 @@ data class CadenceTypeScale(
         fontFamily = CadenceInterfaceFamily,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp
     ),
     val microLabel: TextStyle = TextStyle(

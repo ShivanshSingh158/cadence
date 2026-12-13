@@ -157,6 +157,18 @@ import kotlinx.coroutines.withContext
 
 private val COLLAPSE_WS_REGEX = Regex("\\s+")
 
+private fun relatedSeriesSubtitle(series: DiscourseSeries): String {
+    val creator = series.channelName
+        ?.trim()
+        ?.takeIf { it.isNotBlank() && !it.equals(series.title, ignoreCase = true) }
+    val countLabel = if (series.episodeCount > 0) {
+        "${series.episodeCount} ${if (series.sourceType == ContentSource.OSHO_WORLD) "talks" else "episodes"}"
+    } else {
+        series.language.replaceFirstChar { it.uppercase() }
+    }
+    return listOfNotNull(creator, countLabel.takeIf { it.isNotBlank() }).joinToString(" • ")
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SeriesDetailScreen(
@@ -605,7 +617,7 @@ fun SeriesDetailScreen(
                                 )
                             )
                             .statusBarsPadding()
-                            .padding(top = 62.dp, start = 20.dp, end = 20.dp, bottom = 18.dp),
+                            .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val isWideYt = !isChannel && (
@@ -616,7 +628,7 @@ fun SeriesDetailScreen(
                         val artCorner = if (isChannel) 999 else 20
                         val heroArtMod = when {
                             isWideYt -> Modifier.size(width = 192.dp, height = 108.dp)
-                            isChannel -> Modifier.size(104.dp)
+                            isChannel -> Modifier.size(80.dp)
                             else -> Modifier.size(112.dp)
                         }
                         Box(
@@ -633,13 +645,13 @@ fun SeriesDetailScreen(
                                 cornerRadius = artCorner
                             )
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = cleanEditorialTitle(detail.series.title),
                             color = Color.White,
-                            fontSize = 21.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            lineHeight = 26.sp,
+                            lineHeight = 28.sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -669,10 +681,9 @@ fun SeriesDetailScreen(
                             detail.series.episodeCount,
                             detail.episodes.size
                         )
-                        val newDeltaLabel = if (detail.newSinceLastVisitCount > 0) " • ${detail.newSinceLastVisitCount} new" else ""
                         val typeLabel = when {
-                            isChannel && subText.isNotBlank() -> "$subText • $trueCatalogCount videos$newDeltaLabel"
-                            isChannel -> "Podcast Channel • $trueCatalogCount videos$newDeltaLabel"
+                            isChannel && subText.isNotBlank() -> "$subText • $trueCatalogCount episodes"
+                            isChannel -> "Podcast Channel • $trueCatalogCount episodes"
                             detail.series.slug.startsWith("yts:") -> "Audiobook Editions"
                             isBook -> "Audiobook"
                             detail.series.sourceType == ContentSource.YOUTUBE_PLAYLIST -> "Audio Series • $trueCatalogCount items"
@@ -700,7 +711,7 @@ fun SeriesDetailScreen(
                                 (listOf(res.primaryL2Id) + res.orderedSubGenres).distinct().take(3)
                             }.take(3)
                         }
-                        if (heroGenres.isNotEmpty() || detail.series.spokenFormat.isNotBlank()) {
+                        if (!isChannel && (heroGenres.isNotEmpty() || detail.series.spokenFormat.isNotBlank())) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -744,7 +755,7 @@ fun SeriesDetailScreen(
                                 }
                             }
                         }
-                        if (detail.episodes.size > 1 && completedInSeries > 0) {
+                        if (!isChannel && detail.episodes.size > 1 && completedInSeries > 0) {
                             Spacer(modifier = Modifier.height(8.dp))
                             val doneFrac = (completedInSeries.toFloat() / detail.episodes.size).coerceIn(0f, 1f)
                             Text(
@@ -771,7 +782,7 @@ fun SeriesDetailScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         // Centered CTA Pair (Primary Play/Resume + Follow/Save; Download & Shuffle live in More)
                         Row(
@@ -908,19 +919,26 @@ fun SeriesDetailScreen(
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        if (publicHandle != null) {
+                                    }
+
+                                    if (isChannel) {
+                                        val channelMeta = buildList {
+                                            if (publicHandle != null) add(publicHandle)
+                                            if (avgDurationMin > 0) add("Avg length ${avgDurationMin}m")
+                                        }.joinToString(" • ")
+                                        if (channelMeta.isNotBlank()) {
                                             Text(
-                                                text = publicHandle,
-                                                color = GlacierSky,
+                                                text = channelMeta,
+                                                color = TextSecondary,
                                                 fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
 
-                                    if (statTiles.isNotEmpty()) {
+                                    if (!isChannel && statTiles.isNotEmpty()) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1062,7 +1080,7 @@ fun SeriesDetailScreen(
                                         pair.forEach { rel ->
                                             OshoSeriesCoverCard(
                                                 series = rel,
-                                                subtitle = if (rel.episodeCount > 0) "${rel.episodeCount} talks" else rel.language,
+                                                subtitle = relatedSeriesSubtitle(rel),
                                                 onClick = { onOpenSeriesPlaylist(rel) },
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -1081,22 +1099,13 @@ fun SeriesDetailScreen(
                             chapterMode = chapterMode,
                             isSequential = isSequentialSeries,
                             totalCount = maxOf(detail.series.totalCatalogCount, detail.series.episodeCount, detail.episodes.size),
-                            loadedCount = detail.episodes.size,
-                            downloadedCount = downloadedInSeries,
                             showJumpControl = showJumpControl,
-                            hasMoreEpisodes = detail.hasMoreEpisodes,
                             isLoadingMore = isLoadingMore,
                             bookmarkCount = seriesBookmarks.size,
-                            isFilterActive = inlineSearchExpanded || chapterFilter.isNotEmpty(),
-                            onToggleFilter = {
-                                inlineSearchExpanded = !inlineSearchExpanded
-                                if (!inlineSearchExpanded) chapterFilter = ""
-                            },
                             onOpenSort = { showSortSheet = true },
                             onOpenJump = { showJumpSheet = true },
                             onOpenBookmarks = { showSeriesBookmarksSheet = true },
-                            onSelectMode = { chapterMode = it },
-                            onLoadAllEpisodes = onLoadAllEpisodes
+                            onSelectMode = { chapterMode = it }
                         )
                     }
 
@@ -1202,9 +1211,9 @@ fun SeriesDetailScreen(
                                     Text(
                                         text = cleanEditorialTitle(decodeHtmlEntities(ep.title)),
                                         color = when {
-                                            isCurrent -> Color.White
+                                            isCurrent -> OshoColors.AccentGlow
                                             isCompleted -> OshoColors.TextSecondary
-                                            else -> OshoColors.IceCyanTint
+                                            else -> Color.White
                                         },
                                         fontSize = 14.5.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
@@ -1297,17 +1306,6 @@ fun SeriesDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         IconButton(
-                                            onClick = { playlistTargetEpisodes = listOf(ep) },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.AutoMirrored.Filled.PlaylistAdd,
-                                                contentDescription = "Add ${ep.title} to playlist",
-                                                tint = OshoColors.TextSecondary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        IconButton(
                                             onClick = {
                                                 when {
                                                     dlProgress != null -> cancelDownloadCandidate = ep
@@ -1315,7 +1313,7 @@ fun SeriesDetailScreen(
                                                     else -> onToggleDownload(ep)
                                                 }
                                             },
-                                            modifier = Modifier.size(48.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
                                             val dlStateKey = when {
                                                 dlProgress != null -> "active"
@@ -1370,19 +1368,8 @@ fun SeriesDetailScreen(
                                             }
                                         }
                                         IconButton(
-                                            onClick = { onPlayNextInQueue(ep) },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.AddCircleOutline,
-                                                contentDescription = "Play next in queue",
-                                                tint = OshoColors.TextSecondary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        IconButton(
                                             onClick = { contextEpisode = ep },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(40.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.MoreVert,
@@ -1477,9 +1464,9 @@ fun SeriesDetailScreen(
                                     Text(
                                         text = cleanEditorialTitle(decodeHtmlEntities(ep.title)),
                                         color = when {
-                                            isCurrent -> Color.White
+                                            isCurrent -> OshoColors.AccentGlow
                                             isCompleted -> OshoColors.TextSecondary
-                                            else -> OshoColors.IceCyanTint
+                                            else -> Color.White
                                         },
                                         fontSize = 14.5.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
@@ -1699,10 +1686,7 @@ fun SeriesDetailScreen(
                                     items(relatedSeries.take(10), key = { "rel_ep_${it.slug}" }) { rel ->
                                         OshoSeriesCoverCard(
                                             series = rel,
-                                            subtitle = rel.recommendationReason.ifBlank {
-                                                OshoGenreTaxonomy.shortLabelForGenreId(rel.primaryGenreId)
-                                                    .ifBlank { rel.channelName ?: rel.language }
-                                            },
+                                            subtitle = relatedSeriesSubtitle(rel),
                                             onClick = { onOpenSeriesPlaylist(rel) },
                                             width = 142.dp
                                         )
@@ -1882,6 +1866,11 @@ fun SeriesDetailScreen(
                     title = detail.series.title,
                     showCollapsedTitle = isScrolledPastHero,
                     onBack = onBack,
+                    onSearchClick = {
+                        inlineSearchExpanded = !inlineSearchExpanded
+                        if (!inlineSearchExpanded) chapterFilter = ""
+                    },
+                    searchExpanded = inlineSearchExpanded,
                     moreExpanded = showOverflowMenu,
                     onMoreClick = { showOverflowMenu = true }
                 )
@@ -1959,37 +1948,11 @@ fun SeriesDetailScreen(
                     exit = shrinkVertically(tween(190, easing = OshoMotion.ExitEase)) + fadeOut(tween(150))
                 ) {
                     Surface(color = lerp(BgBlack, headerTop, 0.22f)) {
-                        Column {
-                            DetailTabsStrip(
-                                tabs = dynamicTabs,
-                                selectedTab = selectedTab,
-                                onSelectTab = { selectedTab = it }
-                            )
-                            if (selectedTab == 0) {
-                                DetailFilterSortRow(
-                                    sortOrder = sortOrder,
-                                    chapterMode = chapterMode,
-                                    isSequential = isSequentialSeries,
-                                    totalCount = maxOf(detail.series.totalCatalogCount, detail.series.episodeCount, detail.episodes.size),
-                                    loadedCount = detail.episodes.size,
-                                    downloadedCount = downloadedInSeries,
-                                    showJumpControl = showJumpControl,
-                                    hasMoreEpisodes = detail.hasMoreEpisodes,
-                                    isLoadingMore = isLoadingMore,
-                                    bookmarkCount = seriesBookmarks.size,
-                                    isFilterActive = inlineSearchExpanded || chapterFilter.isNotEmpty(),
-                                    onToggleFilter = {
-                                        inlineSearchExpanded = !inlineSearchExpanded
-                                        if (!inlineSearchExpanded) chapterFilter = ""
-                                    },
-                                    onOpenSort = { showSortSheet = true },
-                                    onOpenJump = { showJumpSheet = true },
-                                    onOpenBookmarks = { showSeriesBookmarksSheet = true },
-                                    onSelectMode = { chapterMode = it },
-                                    onLoadAllEpisodes = onLoadAllEpisodes
-                                )
-                            }
-                        }
+                        DetailTabsStrip(
+                            tabs = dynamicTabs,
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it }
+                        )
                     }
                 }
             }
@@ -2653,29 +2616,17 @@ private fun DetailFilterSortRow(
     chapterMode: Int,
     isSequential: Boolean = false,
     totalCount: Int = 0,
-    loadedCount: Int = totalCount,
-    downloadedCount: Int = 0,
     showJumpControl: Boolean = false,
-    hasMoreEpisodes: Boolean = false,
     isLoadingMore: Boolean = false,
     bookmarkCount: Int = 0,
-    isFilterActive: Boolean = false,
-    onToggleFilter: () -> Unit = {},
     onOpenSort: () -> Unit,
     onOpenJump: () -> Unit,
     onOpenBookmarks: () -> Unit = {},
-    onSelectMode: (Int) -> Unit,
-    onLoadAllEpisodes: () -> Unit = {}
+    onSelectMode: (Int) -> Unit
 ) {
     val sortText = sortOrder.shortLabel(isSequential, totalCount)
     val isCustomSort = sortOrder != SeriesSortOrder.DEFAULT_ORDER
-    val segments = remember(downloadedCount) {
-        listOf(
-            "All",
-            "Unplayed",
-            if (downloadedCount > 0) "Offline ($downloadedCount)" else "Offline"
-        )
-    }
+    val segments = listOf("All", "Unplayed", "Downloaded")
 
     Column(
         modifier = Modifier
@@ -2690,24 +2641,28 @@ private fun DetailFilterSortRow(
         ) {
             // Borderless compact Obsidian tabs (no glowing white ovals or pill borders)
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 segments.forEachIndexed { idx, label ->
                     val selected = chapterMode == idx
-                    val tabShape = RoundedCornerShape(8.dp)
+                    val tabShape = RoundedCornerShape(999.dp)
                     Box(
                         modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
                             .clip(tabShape)
                             .background(if (selected) OshoColors.SurfaceControlTint else Color.Transparent)
                             .oshoPressClickable(pressedScale = 0.94f) { onSelectMode(idx) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             color = if (selected) Color.White else OshoColors.TextSecondary,
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )
@@ -2717,7 +2672,7 @@ private fun DetailFilterSortRow(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (bookmarkCount > 0) {
                     Row(
@@ -2767,6 +2722,14 @@ private fun DetailFilterSortRow(
                     }
                 }
 
+                if (isLoadingMore) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = OshoColors.AccentGlow,
+                        strokeWidth = 1.8.dp
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -2797,39 +2760,6 @@ private fun DetailFilterSortRow(
                         modifier = Modifier.size(14.dp)
                     )
                 }
-                CadenceIconButton(
-                    icon = if (isFilterActive) Icons.Default.Clear else Icons.Default.Search,
-                    contentDescription = if (isFilterActive) "Close episode filter" else "Filter episodes",
-                    active = isFilterActive,
-                    iconSize = 18.dp,
-                    onClick = onToggleFilter
-                )
-            }
-        }
-
-        if (hasMoreEpisodes && !isSequential) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 2.dp)
-            ) {
-                if (isLoadingMore) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(11.dp),
-                        color = OshoColors.AccentGlow,
-                        strokeWidth = 1.6.dp
-                    )
-                }
-                Text(
-                    text = if (isLoadingMore) {
-                        "Loading older talks ($loadedCount of $totalCount)..."
-                    } else {
-                        "Showing $loadedCount of $totalCount • Scroll or Search anytime"
-                    },
-                    color = OshoColors.TextTertiary,
-                    fontSize = 11.5.sp,
-                    style = OshoTypography.tabular
-                )
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.oshostream.app.player
 
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -28,12 +31,7 @@ class ResumeTileService : TileService() {
         super.onClick()
         val app = application as? OshoStreamApp ?: return
         if (app.authSessionManager.authState.value.status == com.oshostream.app.data.local.AuthStatus.SIGNED_OUT) {
-            runCatching {
-                val launch = android.content.Intent(this, com.oshostream.app.MainActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(launch)
-            }
+            openApp()
             return
         }
         val state = app.playerController.uiState.value
@@ -70,14 +68,28 @@ class ResumeTileService : TileService() {
                 }
             } else {
                 launch(Dispatchers.Main) {
-                    runCatching {
-                        val launch = android.content.Intent(this@ResumeTileService, com.oshostream.app.MainActivity::class.java)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        @Suppress("DEPRECATION")
-                        startActivityAndCollapse(launch)
-                    }
+                    openApp()
                 }
             }
+        }
+    }
+
+    // PendingIntent is only available on Android 14+; older tiles require the Intent overload.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun openApp() {
+        val launch = Intent(this, com.oshostream.app.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            startActivityAndCollapse(pendingIntent)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(launch)
         }
     }
 

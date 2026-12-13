@@ -4150,16 +4150,16 @@ class YouTubeSpokenClient(
                             channelAvatarCache[chHandle] = avatar to now
                             prefs?.setCachedChannelAvatar(chHandle, avatar)
                         }
-                    val cls = OshoGenreClassifier.classify(
-                        title = item.name.orEmpty(),
-                        description = item.shortDescription.orEmpty(),
-                        creatorName = chName,
-                        durationMs = durMs
-                    )
-                    if (cls.primaryL2Id == "unclassified_low_confidence" && cls.genreConfidence < 0.40f) {
-                        return@forEachIndexed
-                    }
-                    val ep = DiscourseEpisode(
+                        val cls = OshoGenreClassifier.classify(
+                            title = item.name.orEmpty(),
+                            description = item.shortDescription.orEmpty(),
+                            creatorName = chName,
+                            durationMs = durMs
+                        )
+                        if (cls.primaryL2Id == "unclassified_low_confidence" && cls.genreConfidence < 0.40f) {
+                            return@forEachIndexed
+                        }
+                        val ep = DiscourseEpisode(
                             slug = "ytv:$vid",
                             seriesSlug = chHandle?.let { "ytch:$it" } ?: "ytv:$vid",
                             seriesTitle = chName,
@@ -4180,28 +4180,28 @@ class YouTubeSpokenClient(
                             spokenFormat = cls.spokenFormat.label
                         )
                         out.add(ep)
-                    val vidEval = com.oshostream.app.data.local.SpokenContentPurityGate.auditChannelSamples(
-                        listOf(ep.title to durMs),
-                        chName,
-                        isTrustedTier0 = isCuratedHandle(chHandle)
-                    )
-                    if (!chHandle.isNullOrBlank()) {
-                        channelsOut.add(
-                            DiscoveredChannelEntity(
-                                channelHandle = chHandle,
-                                channelName = chName,
-                                avatarUrl = avatar,
-                                subscriberCount = 30_000L,
-                                medianDurationMs = durMs,
-                                slopScore = vidEval.slopScore,
-                                language = ep.language,
-                                themeTagsCsv = (listOf(genre.id) + cls.orderedSubGenres).distinct().joinToString(","),
-                                lastCheckedAt = now,
-                                primaryGenreId = genre.id,
-                                subGenresCsv = cls.orderedSubGenres.joinToString(",")
-                            )
+                        val vidEval = com.oshostream.app.data.local.SpokenContentPurityGate.auditChannelSamples(
+                            listOf(ep.title to durMs),
+                            chName,
+                            isTrustedTier0 = isCuratedHandle(chHandle)
                         )
-                    }
+                        if (!chHandle.isNullOrBlank()) {
+                            channelsOut.add(
+                                DiscoveredChannelEntity(
+                                    channelHandle = chHandle,
+                                    channelName = chName,
+                                    avatarUrl = avatar,
+                                    subscriberCount = 30_000L,
+                                    medianDurationMs = durMs,
+                                    slopScore = vidEval.slopScore,
+                                    language = ep.language,
+                                    themeTagsCsv = (listOf(genre.id) + cls.orderedSubGenres).distinct().joinToString(","),
+                                    lastCheckedAt = now,
+                                    primaryGenreId = genre.id,
+                                    subGenresCsv = cls.orderedSubGenres.joinToString(",")
+                                )
+                            )
+                        }
                         cls.extractedEntities.forEach { ent ->
                             entityOut.add(
                                 EntityEdgeEntity(

@@ -988,7 +988,7 @@ class PlayerController(
                     // SponsorBlock auto-skip check (YouTube podcasts/talks)
                     // Never auto-jump away from opening speech on intro segments near 0:00
                     if (mc.isPlaying && prefs.sponsorBlockEnabled && state.sponsorSegments.isNotEmpty()) {
-                        val ignored = ignoredSponsorUuidsByEpisode[curEp.slug].orEmpty()
+                        val ignored = ignoredSponsorUuidsByEpisode[curEp.slug].orEmpty() + prefs.getIgnoredSponsorUuids(curEp.slug)
                         val hitSeg = SponsorBlockClient.findActiveSegment(state.sponsorSegments, pos, ignored)
                         val skipAllowed = hitSeg != null &&
                             !(hitSeg.category == "intro" && pos < 10_000L)
@@ -999,7 +999,7 @@ class PlayerController(
                             _uiState.update { it.copy(skippedSponsorBanner = hitSeg) }
                             sponsorBannerClearJob?.cancel()
                             sponsorBannerClearJob = scope.launch {
-                                delay(5_000L)
+                                delay(8_000L)
                                 _uiState.update { st ->
                                     if (st.skippedSponsorBanner?.uuid == hitSeg.uuid) st.copy(skippedSponsorBanner = null) else st
                                 }
@@ -1089,6 +1089,7 @@ class PlayerController(
             episode.sourceType != ContentSource.OSHO_WORLD
     }
 
+    @OptIn(UnstableApi::class)
     private suspend fun resolveEpisodeMedia(
         episode: DiscourseEpisode,
         fetchProgress: Boolean
@@ -2453,6 +2454,7 @@ class PlayerController(
         val banner = _uiState.value.skippedSponsorBanner ?: return
         val ep = _uiState.value.currentEpisode ?: return
         ignoredSponsorUuidsByEpisode.getOrPut(ep.slug) { mutableSetOf() }.add(banner.uuid)
+        prefs.addIgnoredSponsorUuid(ep.slug, banner.uuid)
         sponsorBannerClearJob?.cancel()
         _uiState.update { it.copy(skippedSponsorBanner = null) }
         seekTo(banner.startMs)
@@ -2501,6 +2503,7 @@ class PlayerController(
         }
     }
 
+    @OptIn(UnstableApi::class)
     fun selectAudioTrack(trackKey: String) {
         val ep = _uiState.value.currentEpisode ?: return
         if (!isYouTubeEpisode(ep)) return
@@ -2863,6 +2866,10 @@ class PlayerController(
         }
         trimUpcomingMediaItems()
         persistQueueSnapshot()
+    }
+
+    fun clearQueueHistory() {
+        _uiState.update { it.copy(playedHistory = emptyList()) }
     }
 
     private fun persistQueueSnapshot() {

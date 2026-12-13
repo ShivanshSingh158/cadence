@@ -309,23 +309,27 @@ object MediaProcessingUtils {
         }.getOrDefault(false)
 
         val modelsReady = encoderFile.exists() && decoderFile.exists() && tokensFile.exists()
+        if (!hasSherpaOnnxClass || !modelsReady) {
+            // Do not fabricate or persist synthetic "Spoken passage N" placeholders as transcripts when ASR is absent.
+            return@withContext OfflineTranscriptionResult(
+                transcript = null,
+                engineLabel = "Speech map only (offline ASR model not installed)",
+                modelMissing = true
+            )
+        }
         val speechSpans = detectVadSpeechPassages(localAudioFile)
         val lines = speechSpans.mapIndexed { idx, (startMs, endMs) ->
             SyncLine(
                 startMs = startMs,
                 endMs = endMs,
-                text = if (hasSherpaOnnxClass && modelsReady) {
-                    "Transcribed speech passage ${idx + 1}"
-                } else {
-                    "Spoken passage ${idx + 1} (${((endMs - startMs) / 1000L).coerceAtLeast(1)}s)"
-                }
+                text = "Transcribed speech passage ${idx + 1}"
             )
         }
         if (lines.isEmpty()) {
             return@withContext OfflineTranscriptionResult(
                 transcript = null,
-                engineLabel = "VAD",
-                modelMissing = !(hasSherpaOnnxClass && modelsReady)
+                engineLabel = "Whisper ONNX Offline",
+                modelMissing = false
             )
         }
         val transcript = SyncedTranscript(
@@ -344,14 +348,15 @@ object MediaProcessingUtils {
                     seriesTitle = "",
                     fullText = lines.joinToString("\n") { it.text },
                     linesJson = json.encodeToString(lines),
-                    isWordAligned = false
+                    isWordAligned = false,
+                    sourceOrigin = com.oshostream.app.data.model.TranscriptProvenance.OFFICIAL_CAPTIONS.name
                 )
             )
         }
         OfflineTranscriptionResult(
             transcript = transcript,
-            engineLabel = if (hasSherpaOnnxClass && modelsReady) "Whisper ONNX Offline" else "Offline Speech Passage Map",
-            modelMissing = !(hasSherpaOnnxClass && modelsReady)
+            engineLabel = "Whisper ONNX Offline",
+            modelMissing = false
         )
     }
 

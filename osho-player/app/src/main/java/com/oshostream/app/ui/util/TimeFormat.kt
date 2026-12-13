@@ -41,6 +41,52 @@ fun formatRemaining(positionMs: Long, durationMs: Long): String {
 }
 
 /**
+ * Compact duration used by browsable media rows and cards.
+ * Both duration milliseconds and legacy colon strings resolve to one display grammar:
+ * "1h 25m", "35m", or "<1m".
+ */
+fun formatMediaDuration(durationText: String = "", durationMs: Long = 0L): String {
+    val resolvedMs = when {
+        durationMs > 0L -> durationMs
+        else -> parseDurationTextToMs(durationText)
+    }
+    if (resolvedMs <= 0L) {
+        return durationText.trim()
+            .takeIf { it.matches(Regex("""(?i)^(live|upcoming|new)$""")) }
+            ?.replaceFirstChar { it.titlecase() }
+            .orEmpty()
+    }
+    val totalMinutes = resolvedMs / 60_000L
+    return when {
+        totalMinutes < 1L -> "<1m"
+        totalMinutes < 60L -> "${totalMinutes}m"
+        else -> "${totalMinutes / 60L}h ${totalMinutes % 60L}m"
+    }
+}
+
+private fun parseDurationTextToMs(raw: String): Long {
+    val value = raw.trim()
+    if (value.isBlank()) return 0L
+    val colonParts = value.split(':')
+    if (colonParts.size in 2..3 && colonParts.all { it.trim().all(Char::isDigit) }) {
+        val seconds = colonParts.mapNotNull { it.trim().toLongOrNull() }
+        if (seconds.size == colonParts.size) {
+            val totalSeconds = when (seconds.size) {
+                2 -> seconds[0] * 60L + seconds[1]
+                else -> seconds[0] * 3600L + seconds[1] * 60L + seconds[2]
+            }
+            return totalSeconds * 1000L
+        }
+    }
+    val hourMatch = Regex("""(?i)(\d+)\s*(?:h|hr|hour|hours)""").find(value)
+    val minuteMatch = Regex("""(?i)(\d+)\s*(?:m|min|minute|minutes)""").find(value)
+    val hours = hourMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+    val minutes = minuteMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+    if (hours > 0L || minutes > 0L) return (hours * 60L + minutes) * 60_000L
+    return value.toLongOrNull()?.takeIf { it > 0L }?.let { it * 60_000L } ?: 0L
+}
+
+/**
  * Formats cached or fetched episode dates cleanly:
  * - Same calendar year as [currentYear]: "3 Jan" (omits year)
  * - Earlier or other years: "3 Nov 2025" (keeps 4-digit year)
