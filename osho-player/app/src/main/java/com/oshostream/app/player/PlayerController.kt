@@ -1,0 +1,3680 @@
+package com.oshostream.app.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import com.oshostream.app.NetworkStatus
+import com.oshostream.app.OshoStreamApp
+import com.oshostream.app.data.local.SeriesPlaybackPrefsEntity
+import androidx.annotation.OptIn
+import androidx.compose.runtime.Immutable
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import com.oshostream.app.data.local.BookmarkEntity
+import com.oshostream.app.data.local.LecturePreviewCard
+import com.oshostream.app.data.local.ListeningEventEntity
+import com.oshostream.app.data.local.ListeningTransitionEntity
+import com.oshostream.app.data.local.MediaProcessingUtils
+import com.oshostream.app.data.local.OshoDao
+import com.oshostream.app.data.local.OshoPreferences
+import com.oshostream.app.data.local.PlaybackProgressEntity
+import com.oshostream.app.data.local.RecommendationScoringBrain
+import com.oshostream.app.data.model.ContentSource
+import com.oshostream.app.data.model.DiscourseEpisode
+import com.oshostream.app.data.remote.AudioTrackOption
+import com.oshostream.app.data.remote.OshoWorldClient
+import com.oshostream.app.data.remote.SponsorBlockClient
+import com.oshostream.app.data.remote.SponsorSegment
+import com.oshostream.app.data.remote.VideoTrackOption
+import com.oshostream.app.data.remote.YouTubeSpokenClient
+import com.oshostream.app.widget.OshoWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+@Immutable
+data class AudioEngineTelemetry(
+    val preset: ClarityPreset = ClarityPreset.OFF,
+    val routeLabel: String = "Phone Speaker",
+    val sampleRateHz: Int = 0,
+    val channelCount: Int = 2,
+    val isFloatPipeline: Boolean = true,
+    val gainReductionDb: Float = 0f,
+    val outputLevelDb: Float = -60f,
+    val processedFrames: Long = 0L,
+    val isOffloadMode: Boolean = false,
+    val trimmedSilenceMs: Long = 0L
+)
+
+@Immutable
+data class PlaybackTickState(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val previewProgress: Float = 0f,
+    val previewPositionMs: Long = 0L,
+    val sleepTimerRemainingMs: Long? = null
+)
+
+enum class QueueRepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
+
+@Immutable
+data class PlayerUiState(
+    val currentEpisode: DiscourseEpisode? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val sleepTimerRemainingMs: Long? = null,
+    val sleepAtEndOfEpisode: Boolean = false,
+    val sleepAtEndOfChapter: Boolean = false,
+    val shakeExtendArmed: Boolean = false,
+    val clarityPreset: ClarityPreset = ClarityPreset.OFF,
+    val skipSilenceEnabled: Boolean = false,
+    val centeredMonoEnabled: Boolean = false,
+    val availableAudioTracks: List<AudioTrackOption> = emptyList(),
+    val activeAudioTrackKey: String? = null,
+    val playbackSourceLabel: String = "STREAM",
+    val queue: List<DiscourseEpisode> = emptyList(),
+    val playedHistory: List<DiscourseEpisode> = emptyList(),
+    val isQueueShuffled: Boolean = false,
+    val queueSourceSlug: String? = null,
+    val queueHasMore: Boolean = false,
+    val chapters: List<DiscourseEpisode> = emptyList(),
+    val previewEpisodeSlug: String? = null,
+    val isPreviewPlaying: Boolean = false,
+    val previewProgress: Float = 0f,
+    val previewPositionMs: Long = 0L,
+    val loopPointAMs: Long? = null,
+    val loopPointBMs: Long? = null,
+    val eqPresetName: String = "Flat",
+    val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val loudnessMode: LoudnessMode = LoudnessMode.OFF,
+    val activeRouteKey: String = "speaker",
+    val activeOutputDeviceLabel: String = "Phone Speaker",
+    val crossfadeSeconds: Int = 0,
+    val sleepFadeOutSeconds: Int = 15,
+    val errorMessage: String? = null,
+    val isVideoMode: Boolean = false,
+    val hasVideoStreams: Boolean = false,
+    val availableVideoTracks: List<VideoTrackOption> = emptyList(),
+    val selectedVideoMaxHeight: Int = 0, // 0 = Auto ABR
+    val activeVideoResolutionHeight: Int = 0,
+    val warmedChapterIndices: Set<Int> = emptySet(),
+    val isChapterWarming: Boolean = false,
+    val sponsorSegments: List<SponsorSegment> = emptyList(),
+    val skippedSponsorBanner: SponsorSegment? = null,
+    val trimSilenceMode: TrimSilenceMode = TrimSilenceMode.OFF,
+    val autoEqDeviceName: String? = null,
+    val waveformPeaks: List<Int> = emptyList(),
+    val hasOfflineVideo: Boolean = false,
+    val isCastAvailable: Boolean = false,
+    val isCasting: Boolean = false,
+    val castDeviceName: String? = null,
+    val manualQueueSlugs: Set<String> = emptySet(),
+    val recommendedQueue: List<DiscourseEpisode> = emptyList(),
+    val isLoadingRecommendedQueue: Boolean = false,
+    val queueRecommendationReason: String = "",
+    val queueVibeFilter: String = "best",
+    val repeatMode: QueueRepeatMode = QueueRepeatMode.OFF,
+    val autoPlayRecommended: Boolean = true,
+    val skipBackSec: Int = 10,
+    val skipForwardSec: Int = 30
+)
+
+object QueueShaper {
+    const val MAX_UPCOMING_QUEUE_SIZE = 14
+    const val MAX_TOTAL_QUEUE_SIZE = 15
+
+    fun isOrderedCollectionContext(episode: DiscourseEpisode, sourceSlug: String?): Boolean {
+        val effectiveSlug = sourceSlug?.takeIf { it.isNotBlank() } ?: episode.seriesSlug
+        if (effectiveSlug.startsWith("playlist:") || effectiveSlug.startsWith("mix:") ||
+            effectiveSlug.startsWith("routine:") || effectiveSlug == "downloads:all" ||
+            effectiveSlug.startsWith("ytp:") || effectiveSlug.startsWith("yts:")
+        ) {
+            return true
+        }
+        if (effectiveSlug.startsWith("ytch:") || effectiveSlug.startsWith("ytv:") ||
+            episode.sourceType == ContentSource.YOUTUBE_CHANNEL ||
+            episode.sourceType == ContentSource.YOUTUBE_VIDEO
+        ) {
+            return false
+        }
+        return episode.sourceType == ContentSource.OSHO_WORLD ||
+            episode.sourceType == ContentSource.YOUTUBE_PLAYLIST
+    }
+
+    fun shapePlayQueue(
+        episode: DiscourseEpisode,
+        suppliedQueue: List<DiscourseEpisode>,
+        existingQueue: List<DiscourseEpisode>,
+        manualQueueSlugs: Set<String>,
+        sourceSlug: String?,
+        explicitCollectionPlay: Boolean = false
+    ): List<DiscourseEpisode> {
+        val pinnedManual = existingQueue
+            .filter { it.slug in manualQueueSlugs && it.slug != episode.slug }
+            .distinctBy { it.slug }
+            .take(MAX_UPCOMING_QUEUE_SIZE)
+
+        if (suppliedQueue.isEmpty()) {
+            return (listOf(episode) + pinnedManual)
+                .distinctBy { it.slug }
+                .take(MAX_TOTAL_QUEUE_SIZE)
+        }
+
+        val isNavigatingWithinCurrentQueue = suppliedQueue === existingQueue
+        val isOrdered = explicitCollectionPlay || isOrderedCollectionContext(episode, sourceSlug)
+        if (!isOrdered && !isNavigatingWithinCurrentQueue) {
+            return (listOf(episode) + pinnedManual)
+                .distinctBy { it.slug }
+                .take(MAX_TOTAL_QUEUE_SIZE)
+        }
+
+        val idx = suppliedQueue.indexOfFirst { it.slug == episode.slug }
+        val forwardTail = if (idx >= 0) {
+            suppliedQueue.drop(idx + 1)
+        } else {
+            suppliedQueue.filter { it.slug != episode.slug }
+        }
+        return (listOf(episode) + pinnedManual + forwardTail)
+            .distinctBy { it.slug }
+            .take(MAX_TOTAL_QUEUE_SIZE)
+    }
+}
+
+class PlayerController(
+    private val context: Context,
+    private val dao: OshoDao,
+    private val client: OshoWorldClient,
+    private val youtubeClient: YouTubeSpokenClient,
+    private val prefs: OshoPreferences
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var controller: MediaController? = null
+    private var previewPlayer: ExoPlayer? = null
+    private var tickerJob: Job? = null
+    private var previewTickerJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var shakeWindowJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var scrubPrewarmJob: Job? = null
+    private var lookaheadPacketJob: Job? = null
+    private var chapterWarmJob: Job? = null
+    private var playJob: Job? = null
+    private var bufferingDelayJob: Job? = null
+    private var playGeneration: Long = 0L
+    private var restoreJob: Job? = null
+
+    private fun scheduleDelayedBuffering(delayMs: Long = 250L) {
+        bufferingDelayJob?.cancel()
+        bufferingDelayJob = scope.launch {
+            delay(delayMs)
+            val st = _uiState.value
+            if (!st.isPlaying && st.errorMessage.isNullOrBlank()) {
+                _uiState.update { it.copy(isBuffering = true) }
+            }
+        }
+    }
+
+    private fun clearBufferingImmediately() {
+        bufferingDelayJob?.cancel()
+        if (_uiState.value.isBuffering) {
+            _uiState.update { it.copy(isBuffering = false) }
+        }
+    }
+    @Volatile private var lastExplicitPlaySlug: String? = null
+    @Volatile private var lastExplicitPlayAtMs: Long = 0L
+    private var videoSwitchJob: Job? = null
+    private var recommendedQueueJob: Job? = null
+    private var volumeRampJob: Job? = null
+    private var errorNoticeJob: Job? = null
+    private var isFadingToPause = false
+    private var preShuffleQueue: List<DiscourseEpisode>? = null
+    private var consecutiveQueueSkips = 0
+    private var queueRefreshNonce = 0
+    private val queueJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val selectedTrackByEpisode = ConcurrentHashMap<String, String>()
+    private val activeTrackByEpisode = ConcurrentHashMap<String, AudioTrackOption>()
+    private val videoTracksByEpisode = ConcurrentHashMap<String, List<VideoTrackOption>>()
+    private val dualMpdLoadedSlugs = ConcurrentHashMap.newKeySet<String>()
+    private var userWantsVideoMode: Boolean = prefs.preferVideoMode
+    private val streamUrlByEpisode = ConcurrentHashMap<String, String>()
+    private val cacheKeyByEpisode = ConcurrentHashMap<String, String>()
+    private val ignoredSponsorUuidsByEpisode = ConcurrentHashMap<String, MutableSet<String>>()
+    private var sponsorBannerClearJob: Job? = null
+    private val castBridge = CastBridge(context)
+    private var lastLookaheadSlotBySlug: Pair<String, Long>? = null
+    private var lastUrlRefreshCheckAtMs = 0L
+    private var lastSaveTimeMs = 0L
+
+    private data class ResolvedEpisodeMedia(
+        val episode: DiscourseEpisode,
+        val uri: Uri,
+        val sourceLabel: String,
+        val cacheKey: String,
+        val mediaItem: MediaItem,
+        val saved: PlaybackProgressEntity?,
+        val audioTracks: List<AudioTrackOption> = emptyList(),
+        val activeTrackKey: String? = null,
+        val rawStreamUrl: String = "",
+        val activeTrack: AudioTrackOption? = null,
+        val videoTracks: List<VideoTrackOption> = emptyList(),
+        val waveformPeaks: List<Int> = emptyList(),
+        val offlineVideoPath: String? = null,
+        val seriesPrefs: SeriesPlaybackPrefsEntity? = null
+    )
+    private var lastPausedAtMs = 0L
+    private var sessionStartPositionMs = 0L
+    private var episodeSessionStartWallMs = 0L
+    private var sessionRewindCount = 0
+    private var sessionForwardJumpCount = 0
+    private var onAutoDownloadTrigger: ((DiscourseEpisode, List<DiscourseEpisode>) -> Unit)? = null
+    private var onAutoCleanupTrigger: ((String) -> Unit)? = null
+    private var onContinuousRadioTrigger: ((DiscourseEpisode) -> Unit)? = null
+    private var onNeedMoreQueueTrigger: (suspend (String) -> Pair<List<DiscourseEpisode>, Boolean>)? = null
+    private var onLoadRecommendedQueueTrigger: (suspend (DiscourseEpisode, Set<String>, String, Int) -> Pair<List<DiscourseEpisode>, String>)? = null
+    private var onDismissRecommendedTrigger: ((DiscourseEpisode) -> Unit)? = null
+    private var onCloudMutationTrigger: ((String, String, Boolean) -> Unit)? = null
+    private var isFetchingMoreQueue = false
+
+    private var sensorManager: SensorManager? = null
+    private var shakeListener: SensorEventListener? = null
+    private var lastShakeTimeMs = 0L
+    private var activeSeriesOutroSkipSec = 0
+    private var outroTriggeredForSlug: String? = null
+
+    private val _uiState = MutableStateFlow(
+        PlayerUiState(
+            clarityPreset = if (prefs.outputAwareClarityEnabled) {
+                prefs.getPresetForRoute("speaker")
+            } else {
+                prefs.lastClarityPreset
+            },
+            centeredMonoEnabled = prefs.centeredMonoEnabled,
+            eqPresetName = prefs.eqPresetName,
+            eqBandsDb = prefs.eqBandsDb10,
+            autoEqDeviceName = prefs.autoEqDeviceName,
+            trimSilenceMode = runCatching {
+                TrimSilenceMode.valueOf(prefs.trimSilenceMode.uppercase())
+            }.getOrDefault(TrimSilenceMode.OFF),
+            skipSilenceEnabled = prefs.trimSilenceMode != "off",
+            loudnessMode = runCatching {
+                LoudnessMode.valueOf(prefs.loudnessMode.uppercase())
+            }.getOrDefault(LoudnessMode.OFF),
+            crossfadeSeconds = prefs.crossfadeSeconds,
+            sleepFadeOutSeconds = prefs.sleepFadeOutSeconds,
+            autoPlayRecommended = prefs.continuousPlayEnabled,
+            skipBackSec = prefs.skipBackSec,
+            skipForwardSec = prefs.skipForwardSec
+        )
+    )
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private val _playbackTicks = MutableStateFlow(PlaybackTickState())
+    val playbackTicks: StateFlow<PlaybackTickState> = _playbackTicks.asStateFlow()
+
+    private val _autoOpenPlayerEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    val autoOpenPlayerEvents: SharedFlow<Boolean> = _autoOpenPlayerEvents.asSharedFlow()
+
+    private val _dspTelemetry = MutableStateFlow(
+        AudioEngineTelemetry(preset = _uiState.value.clarityPreset)
+    )
+    val dspTelemetry: StateFlow<AudioEngineTelemetry> = _dspTelemetry.asStateFlow()
+
+    val currentPositionMs: Long get() = _playbackTicks.value.positionMs
+    val currentDurationMs: Long get() = _playbackTicks.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
+
+    init {
+        connectController()
+        restoreLastPlayedPreview()
+        startProactiveUrlRefreshLoop()
+        preconnectStreamHosts()
+        scope.launch {
+            castBridge.isCastAvailable.collect { avail ->
+                _uiState.update { it.copy(isCastAvailable = avail) }
+            }
+        }
+        scope.launch {
+            castBridge.isCasting.collect { casting ->
+                _uiState.update { it.copy(isCasting = casting) }
+            }
+        }
+        scope.launch {
+            castBridge.castDeviceName.collect { dev ->
+                _uiState.update { it.copy(castDeviceName = dev) }
+            }
+        }
+    }
+
+    private fun preconnectStreamHosts() {
+        scope.launch(Dispatchers.IO) {
+            runCatching { ExoCacheProvider.getCache(context) }
+            listOf(
+                "https://www.youtube.com/generate_204",
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg",
+                "https://oshoworld.com"
+            ).forEach { url ->
+                runCatching {
+                    val req = okhttp3.Request.Builder().url(url).head().build()
+                    client.httpClient.newCall(req).execute().close()
+                }
+            }
+        }
+    }
+
+    private fun startProactiveUrlRefreshLoop() {
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(120_000L)
+                val state = _uiState.value
+                val ep = state.currentEpisode ?: continue
+                if (!isYouTubeEpisode(ep)) continue
+                val curUrl = streamUrlByEpisode[ep.slug] ?: continue
+                val expSec = runCatching { Uri.parse(curUrl).getQueryParameter("expire")?.toLongOrNull() }.getOrNull()
+                    ?: continue
+                val nowSec = System.currentTimeMillis() / 1000L
+                if (nowSec >= expSec - 600L) {
+                    val trackKey = selectedTrackByEpisode[ep.slug] ?: state.activeAudioTrackKey
+                    val refreshed = runCatching {
+                        youtubeClient.resolveAudioStreamUrl(
+                            videoIdOrSlug = ep.audioUrl.ifBlank { ep.slug },
+                            dataSaver = shouldUseDataSaver(),
+                            forceRefresh = true,
+                            preferredTrackKey = trackKey
+                        )
+                    }.getOrNull()
+                    if (!refreshed.isNullOrBlank()) {
+                        val cKey = cacheKeyByEpisode[ep.slug]
+                        if (!cKey.isNullOrBlank()) {
+                            ExoCacheProvider.registerStreamCacheKey(refreshed, cKey)
+                        }
+                        streamUrlByEpisode[ep.slug] = refreshed
+                    }
+                }
+            }
+        }
+    }
+
+    fun attachAutomationHooks(
+        onWifiAutoDownload: (DiscourseEpisode, List<DiscourseEpisode>) -> Unit,
+        onCleanupCompleted: (String) -> Unit,
+        onContinuousRadio: (DiscourseEpisode) -> Unit = {},
+        onNeedMoreQueue: (suspend (String) -> Pair<List<DiscourseEpisode>, Boolean>)? = null,
+        onLoadRecommendedQueue: (suspend (DiscourseEpisode, Set<String>, String, Int) -> Pair<List<DiscourseEpisode>, String>)? = null,
+        onDismissRecommended: ((DiscourseEpisode) -> Unit)? = null
+    ) {
+        onAutoDownloadTrigger = onWifiAutoDownload
+        onAutoCleanupTrigger = onCleanupCompleted
+        onContinuousRadioTrigger = onContinuousRadio
+        onNeedMoreQueueTrigger = onNeedMoreQueue
+        onLoadRecommendedQueueTrigger = onLoadRecommendedQueue
+        onDismissRecommendedTrigger = onDismissRecommended
+        if (_uiState.value.currentEpisode != null && _uiState.value.recommendedQueue.isEmpty()) {
+            refreshRecommendedQueue()
+        }
+    }
+
+    fun updateChaptersForEpisode(slug: String, chapters: List<DiscourseEpisode>) {
+        if (chapters.size < 2) return
+        var matchedCurrent = false
+        _uiState.update { state ->
+            if (state.currentEpisode?.slug == slug) {
+                matchedCurrent = true
+                state.copy(
+                    chapters = chapters,
+                    warmedChapterIndices = emptySet(),
+                    isChapterWarming = false
+                )
+            } else {
+                state
+            }
+        }
+        if (matchedCurrent) {
+            refreshAndMaybeAutoWarmChapters()
+        }
+    }
+
+    private fun connectController() {
+        scope.launch {
+            try {
+                val token = SessionToken(context, ComponentName(context, OshoPlaybackService::class.java))
+                val mc = MediaController.Builder(context, token)
+                    .setListener(object : MediaController.Listener {
+                        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                            applyServiceTelemetry(extras)
+                        }
+                    })
+                    .buildAsync()
+                    .await()
+                controller = mc
+                applyServiceTelemetry(mc.sessionExtras)
+                attachPlayerListener(mc)
+                reconcileUiWithLiveController(mc)
+                startPositionTicker()
+                refreshDspTelemetry()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun reconcileUiWithLiveController(mc: MediaController) {
+        val activeMediaId = mc.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
+        val mcPlaying = mc.isPlaying
+        val mcBuffering = mc.playbackState == Player.STATE_BUFFERING
+        if (activeMediaId == null) {
+            if (_uiState.value.isPlaying != mcPlaying || _uiState.value.isBuffering != mcBuffering) {
+                _uiState.update { it.copy(isPlaying = mcPlaying, isBuffering = mcBuffering) }
+            }
+            return
+        }
+        val curEp = _uiState.value.currentEpisode
+        val pos = mc.currentPosition.coerceAtLeast(0L)
+        val dur = mc.duration.takeIf { it > 0L } ?: 0L
+        if (curEp?.slug == activeMediaId) {
+            _uiState.update {
+                it.copy(
+                    isPlaying = mcPlaying,
+                    isBuffering = mcBuffering,
+                    positionMs = pos,
+                    durationMs = if (dur > 0L) dur else it.durationMs
+                )
+            }
+            _playbackTicks.update {
+                it.copy(positionMs = pos, durationMs = if (dur > 0L) dur else it.durationMs)
+            }
+            return
+        }
+        if (playJob?.isActive == true && lastExplicitPlaySlug != null && lastExplicitPlaySlug != activeMediaId) {
+            return
+        }
+        val matchedFromMemory = _uiState.value.queue.firstOrNull { it.slug == activeMediaId }
+            ?: _uiState.value.recommendedQueue.firstOrNull { it.slug == activeMediaId }
+            ?: _uiState.value.playedHistory.firstOrNull { it.slug == activeMediaId }
+        val resolvedEp = matchedFromMemory ?: withContext(Dispatchers.IO) {
+            dao.getProgress(activeMediaId)?.let { recent ->
+                val isYt = YouTubeSpokenClient.isYouTubeSlug(recent.episodeSlug) ||
+                    YouTubeSpokenClient.isYouTubeSlug(recent.seriesSlug) ||
+                    recent.audioUrl.startsWith("ytv:")
+                DiscourseEpisode(
+                    slug = recent.episodeSlug,
+                    seriesSlug = recent.seriesSlug,
+                    seriesTitle = recent.seriesTitle,
+                    title = recent.episodeTitle,
+                    index = 1,
+                    durationText = "",
+                    durationMs = dur.takeIf { it > 0L } ?: recent.durationMs,
+                    audioUrl = recent.audioUrl,
+                    imageUrl = recent.imageUrl,
+                    sourceType = when {
+                        recent.seriesSlug.startsWith("ytch:") -> ContentSource.YOUTUBE_CHANNEL
+                        isYt -> ContentSource.YOUTUBE_VIDEO
+                        else -> ContentSource.OSHO_WORLD
+                    }
+                )
+            }
+        } ?: mc.currentMediaItem?.let { item ->
+            val meta = item.mediaMetadata
+            val title = meta.title?.toString().orEmpty().ifBlank { activeMediaId }
+            val artist = meta.artist?.toString().orEmpty()
+            val artUri = meta.artworkUri?.toString()
+            val isYt = YouTubeSpokenClient.isYouTubeSlug(activeMediaId)
+            DiscourseEpisode(
+                slug = activeMediaId,
+                seriesSlug = activeMediaId,
+                seriesTitle = artist,
+                title = title,
+                index = 1,
+                durationText = "",
+                durationMs = dur,
+                audioUrl = activeMediaId,
+                imageUrl = artUri,
+                sourceType = if (isYt) ContentSource.YOUTUBE_VIDEO else ContentSource.OSHO_WORLD
+            )
+        } ?: return
+
+        val effectiveDur = dur.takeIf { it > 0L } ?: resolvedEp.durationMs
+        _uiState.update { st ->
+            st.copy(
+                currentEpisode = resolvedEp,
+                positionMs = pos,
+                durationMs = effectiveDur,
+                isPlaying = mcPlaying,
+                isBuffering = mcBuffering,
+                errorMessage = null
+            )
+        }
+        _playbackTicks.update { it.copy(positionMs = pos, durationMs = effectiveDur) }
+    }
+
+    private fun applyServiceTelemetry(extras: Bundle) {
+        if (extras.isEmpty) return
+        val presetName = extras.getString(OshoPlaybackService.EXTRA_ACTIVE_PRESET)
+        val syncedPreset = presetName?.let {
+            runCatching { ClarityPreset.valueOf(it) }.getOrNull()
+        } ?: _uiState.value.clarityPreset
+        val routeKey = extras.getString(OshoPlaybackService.EXTRA_ROUTE_KEY) ?: _uiState.value.activeRouteKey
+        val routeLabel = extras.getString(OshoPlaybackService.EXTRA_BT_DEVICE_NAME)
+            ?: extras.getString(OshoPlaybackService.EXTRA_ROUTE_LABEL)
+            ?: _uiState.value.activeOutputDeviceLabel
+        val loudness = extras.getString(OshoPlaybackService.EXTRA_LOUDNESS_MODE)?.let {
+            runCatching { LoudnessMode.valueOf(it) }.getOrNull()
+        } ?: _uiState.value.loudnessMode
+
+        val videoActive = extras.getBoolean(OshoPlaybackService.EXTRA_VIDEO_ACTIVE, _uiState.value.isVideoMode)
+        val videoHeight = extras.getInt(OshoPlaybackService.EXTRA_VIDEO_HEIGHT, _uiState.value.activeVideoResolutionHeight)
+        val trimmedMs = extras.getLong(OshoPlaybackService.EXTRA_DSP_TRIM_SAVED_MS, _dspTelemetry.value.trimmedSilenceMs)
+        val trimMode = extras.getString(OshoPlaybackService.EXTRA_TRIM_MODE)?.let {
+            runCatching { TrimSilenceMode.valueOf(it) }.getOrNull()
+        } ?: _uiState.value.trimSilenceMode
+
+        _uiState.update {
+            it.copy(
+                clarityPreset = syncedPreset,
+                activeRouteKey = routeKey,
+                activeOutputDeviceLabel = routeLabel,
+                loudnessMode = loudness,
+                activeVideoResolutionHeight = if (videoActive) videoHeight else 0,
+                trimSilenceMode = trimMode,
+                skipSilenceEnabled = trimMode != TrimSilenceMode.OFF
+            )
+        }
+        _dspTelemetry.value = AudioEngineTelemetry(
+            preset = syncedPreset,
+            routeLabel = routeLabel,
+            sampleRateHz = extras.getInt(OshoPlaybackService.EXTRA_DSP_SAMPLE_RATE, 0),
+            channelCount = extras.getInt(OshoPlaybackService.EXTRA_DSP_CHANNELS, 2),
+            isFloatPipeline = extras.getBoolean(OshoPlaybackService.EXTRA_DSP_FLOAT, true),
+            gainReductionDb = extras.getFloat(OshoPlaybackService.EXTRA_DSP_GR_DB, 0f),
+            outputLevelDb = extras.getFloat(OshoPlaybackService.EXTRA_DSP_LEVEL_DB, -60f),
+            processedFrames = extras.getLong(OshoPlaybackService.EXTRA_DSP_FRAMES, 0L),
+            isOffloadMode = extras.getBoolean(OshoPlaybackService.EXTRA_OFFLOAD_MODE, false),
+            trimmedSilenceMs = trimmedMs
+        )
+    }
+
+    fun refreshDspTelemetry() {
+        val mc = controller ?: return
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_GET_DSP_TELEMETRY, Bundle.EMPTY),
+                    Bundle.EMPTY
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun attachPlayerListener(mc: MediaController) {
+        mc.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    errorNoticeJob?.cancel()
+                    val activeMediaId = mc.currentMediaItem?.mediaId
+                    val curEpSlug = _uiState.value.currentEpisode?.slug
+                    if (!activeMediaId.isNullOrBlank() && curEpSlug != activeMediaId &&
+                        (playJob?.isActive != true || lastExplicitPlaySlug == activeMediaId)
+                    ) {
+                        scope.launch { reconcileUiWithLiveController(mc) }
+                    }
+                    _uiState.update { it.copy(isPlaying = true, errorMessage = null) }
+                    stopPreview()
+                    isFadingToPause = false
+                    if (volumeRampJob?.isActive != true) {
+                        mc.volume = 1.0f
+                    }
+                    sessionStartPositionMs = mc.currentPosition.coerceAtLeast(0L)
+                } else {
+                    _uiState.update { it.copy(isPlaying = false) }
+                    lastPausedAtMs = System.currentTimeMillis()
+                    recordListeningDelta(completed = false)
+                    saveCurrentProgress()
+                }
+                OshoWidgetProvider.requestUpdate(context)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) {
+                    errorNoticeJob?.cancel()
+                    clearBufferingImmediately()
+                } else if (playbackState == Player.STATE_BUFFERING) {
+                    scheduleDelayedBuffering(250L)
+                } else {
+                    clearBufferingImmediately()
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    onEpisodeEnded()
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                errorNoticeJob?.cancel()
+                clearBufferingImmediately()
+                errorNoticeJob = scope.launch {
+                    // Allow OshoPlaybackService up to ~2.2s for background cache eviction & retry recovery
+                    delay(2_200L)
+                    val cur = controller ?: return@launch
+                    if (!cur.isPlaying && cur.playbackState != Player.STATE_READY && cur.playbackState != Player.STATE_BUFFERING) {
+                        val detail = error.cause?.message?.takeIf { it.isNotBlank() } ?: error.errorCodeName
+                        _uiState.update {
+                            it.copy(
+                                isBuffering = false,
+                                isPlaying = false,
+                                errorMessage = "Couldn't play discourse ($detail)"
+                            )
+                        }
+                    }
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if ((reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                        reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) ||
+                    mediaItem == null
+                ) return
+                val state = _uiState.value
+                val prevEp = state.currentEpisode
+                if (prevEp != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    markEpisodeCompleted(prevEp)
+                }
+                var nextEp = state.queue.firstOrNull { it.slug == mediaItem.mediaId }
+                if (nextEp == null) {
+                    val recMatch = state.recommendedQueue.firstOrNull { it.slug == mediaItem.mediaId } ?: return
+                    nextEp = recMatch
+                    _uiState.update { st ->
+                        st.copy(
+                            queue = (st.queue.filterNot { it.slug == recMatch.slug } + recMatch).distinctBy { it.slug },
+                            recommendedQueue = st.recommendedQueue.filterNot { it.slug == recMatch.slug },
+                            manualQueueSlugs = st.manualQueueSlugs - recMatch.slug
+                        )
+                    }
+                    persistQueueSnapshot()
+                    refreshRecommendedQueue(force = _uiState.value.recommendedQueue.size < 4)
+                }
+                scope.launch {
+                    val tuple = withContext(Dispatchers.IO) {
+                        val dl = dao.getDownload(nextEp.slug)
+                        val masterExists = File(context.getExternalFilesDir(null), "mastered/${nextEp.slug}.mp3").exists() ||
+                            File(context.filesDir, "mastered/${nextEp.slug}.mp3").exists()
+                        val label = when {
+                            masterExists -> "MASTERED"
+                            dl != null && File(dl.localPath).exists() -> "OFFLINE"
+                            else -> "STREAMING"
+                        }
+                        val hasOfflineVid = dl?.localVideoPath?.let { File(it).exists() } == true
+                        val prog = dao.getProgress(nextEp.slug)
+                        val chaps = if (isYouTubeEpisode(nextEp)) youtubeClient.getCachedChapters(nextEp.slug) else emptyList()
+                        val sp = dao.getSeriesPlaybackPrefs(nextEp.seriesSlug)
+                        listOf(label, prog, chaps, sp, hasOfflineVid)
+                    }
+                    val sourceLabel = tuple[0] as String
+                    val saved = tuple[1] as? PlaybackProgressEntity
+                    @Suppress("UNCHECKED_CAST")
+                    val chapters = tuple[2] as List<DiscourseEpisode>
+                    val seriesPrefs = tuple[3] as? SeriesPlaybackPrefsEntity
+                    val hasNextOfflineVid = tuple[4] as Boolean
+                    val isNextYt = isYouTubeEpisode(nextEp)
+                    val canNextHaveVideo = isNextYt && (hasNextOfflineVid || !prefs.offlineModeEnabled)
+                    val speed = saved?.playbackSpeed
+                        ?: (if (prefs.rememberPerSeriesSpeed) seriesPrefs?.customSpeed else null)
+                        ?: state.playbackSpeed
+                    mc.setPlaybackSpeed(speed)
+                    val introMs = ((seriesPrefs?.introSkipSec ?: 0) * 1000L).coerceAtLeast(0L)
+                    activeSeriesOutroSkipSec = seriesPrefs?.outroSkipSec ?: 0
+                    outroTriggeredForSlug = null
+                    val startPos = when {
+                        saved != null && !saved.isCompleted && saved.positionMs > 1000L -> saved.positionMs
+                        introMs > 0L -> introMs
+                        else -> 0L
+                    }
+                    if (startPos > 0L && mc.currentMediaItem?.mediaId == nextEp.slug) {
+                        mc.seekTo(startPos)
+                    }
+                    if (prefs.crossfadeSeconds > 0) {
+                        rampVolume(mc, 0.15f, 1.0f, (prefs.crossfadeSeconds * 450L).coerceIn(150L, 2500L))
+                    }
+                    sessionStartPositionMs = startPos
+                    val nextTracks = if (isYouTubeEpisode(nextEp)) {
+                        runCatching {
+                            youtubeClient.resolveAudioTracks(
+                                nextEp.audioUrl.ifBlank { nextEp.slug },
+                                dataSaver = shouldUseDataSaver()
+                            )
+                        }.getOrDefault(emptyList())
+                    } else emptyList()
+                    val nextTrackKey = selectedTrackByEpisode[nextEp.slug]
+                        ?: nextTracks.firstOrNull()?.trackKey
+                    _uiState.update { st ->
+                        val updatedHist = if (prevEp != null) {
+                            (listOf(prevEp) + st.playedHistory.filterNot { it.slug == prevEp.slug }).take(25)
+                        } else st.playedHistory
+                        st.copy(
+                            currentEpisode = nextEp,
+                            positionMs = startPos,
+                            durationMs = nextEp.durationMs,
+                            playbackSpeed = speed,
+                            playbackSourceLabel = sourceLabel,
+                            availableAudioTracks = nextTracks,
+                            activeAudioTrackKey = nextTrackKey,
+                            chapters = chapters,
+                            hasVideoStreams = canNextHaveVideo,
+                            hasOfflineVideo = hasNextOfflineVid,
+                            isVideoMode = if (!canNextHaveVideo) false else st.isVideoMode,
+                            activeVideoResolutionHeight = if (!canNextHaveVideo) 0 else st.activeVideoResolutionHeight,
+                            playedHistory = updatedHist,
+                            loopPointAMs = null,
+                            loopPointBMs = null,
+                            isBuffering = false,
+                            errorMessage = null
+                        )
+                    }
+                    if (prefs.preferVideoMode && canNextHaveVideo) {
+                        userWantsVideoMode = true
+                        setVideoModeEnabled(true)
+                    } else if (!canNextHaveVideo) {
+                        userWantsVideoMode = false
+                        sendVideoModeCommand(enabled = false, maxHeight = effectiveVideoMaxHeight(0))
+                    }
+                    _playbackTicks.update {
+                        it.copy(positionMs = startPos, durationMs = nextEp.durationMs)
+                    }
+                    OshoWidgetProvider.requestUpdate(context)
+                    val latestQueue = _uiState.value.queue
+                    prefetchNextInQueue(nextEp, latestQueue)
+                    maybeExtendPaginatedQueue(nextEp, latestQueue)
+                    maybeTriggerWifiAutoDownload(nextEp, latestQueue)
+                }
+            }
+        })
+    }
+
+    fun attachCloudMutationHook(onMutation: (entityType: String, entityKey: String, isDeleted: Boolean) -> Unit) {
+        onCloudMutationTrigger = onMutation
+    }
+
+    fun refreshRestoredStateFromPrefs() {
+        restoreLastPlayedPreview(forceIfNotPlaying = true)
+    }
+
+    private fun restoreLastPlayedPreview(forceIfNotPlaying: Boolean = false) {
+        restoreJob?.cancel()
+        restoreJob = scope.launch {
+            if (playJob?.isActive == true || _uiState.value.isPlaying) return@launch
+            val mcOnEntry = controller
+            if (mcOnEntry != null && (mcOnEntry.isPlaying || mcOnEntry.playbackState == Player.STATE_BUFFERING)) {
+                return@launch
+            }
+            val (recent, dlPreview) = withContext(Dispatchers.IO) {
+                val r = dao.getMostRecentProgress() ?: return@withContext null to null
+                val d = dao.getDownload(r.episodeSlug)
+                r to d
+            }
+            if (recent == null) return@launch
+            if (playJob?.isActive == true || _uiState.value.isPlaying) return@launch
+            val mcAfterDb = controller
+            if (mcAfterDb != null && (mcAfterDb.isPlaying || mcAfterDb.playbackState == Player.STATE_BUFFERING)) {
+                return@launch
+            }
+            val existingEp = _uiState.value.currentEpisode
+            val activeMcMediaId = mcAfterDb?.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
+            val allowOverwrite = when {
+                existingEp == null -> activeMcMediaId == null || activeMcMediaId == recent.episodeSlug
+                forceIfNotPlaying && !_uiState.value.isPlaying -> {
+                    // Never clobber an active local/explicit episode with an older local row from saveCurrentProgress()
+                    recent.episodeSlug != existingEp.slug &&
+                        recent.lastPlayedAt > lastExplicitPlayAtMs + 2_000L &&
+                        (activeMcMediaId == null || activeMcMediaId == recent.episodeSlug)
+                }
+                else -> false
+            }
+            if (allowOverwrite && playJob?.isActive != true) {
+                lastPausedAtMs = recent.lastPlayedAt
+                val isYt = YouTubeSpokenClient.isYouTubeSlug(recent.episodeSlug) ||
+                    YouTubeSpokenClient.isYouTubeSlug(recent.seriesSlug) ||
+                    recent.audioUrl.startsWith("ytv:")
+                val hasOfflineVid = dlPreview?.localVideoPath?.let { File(it).exists() } == true
+                val canPreviewHaveVideo = isYt && (hasOfflineVid || !prefs.offlineModeEnabled)
+                val inferredSource = when {
+                    recent.seriesSlug.startsWith("ytch:") -> ContentSource.YOUTUBE_CHANNEL
+                    isYt -> ContentSource.YOUTUBE_VIDEO
+                    else -> ContentSource.OSHO_WORLD
+                }
+                val fallbackArt = if (isYt && recent.imageUrl.isNullOrBlank()) {
+                    val vid = recent.episodeSlug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
+                    "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                } else recent.imageUrl
+                val restoredEp = DiscourseEpisode(
+                    slug = recent.episodeSlug,
+                    seriesSlug = recent.seriesSlug,
+                    seriesTitle = recent.seriesTitle,
+                    title = recent.episodeTitle,
+                    index = 1,
+                    durationText = "",
+                    durationMs = recent.durationMs,
+                    audioUrl = recent.audioUrl,
+                    imageUrl = fallbackArt,
+                    sourceType = inferredSource
+                )
+                val savedQueue = runCatching {
+                    val raw = prefs.savedQueueJson
+                    if (raw.isBlank()) emptyList() else queueJson.decodeFromString<List<DiscourseEpisode>>(raw)
+                }.getOrDefault(emptyList())
+                val restoredManual = prefs.savedManualQueueSlugsCsv
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val lastSavedSourceSlug = prefs.lastActiveSourcePlaylistSlug
+                val mergedQueue = QueueShaper.shapePlayQueue(
+                    episode = restoredEp,
+                    suppliedQueue = savedQueue,
+                    existingQueue = savedQueue,
+                    manualQueueSlugs = restoredManual,
+                    sourceSlug = lastSavedSourceSlug,
+                    explicitCollectionPlay = false
+                )
+                val restoredRepeat = runCatching {
+                    QueueRepeatMode.valueOf(prefs.savedRepeatMode.uppercase())
+                }.getOrDefault(QueueRepeatMode.OFF)
+                _uiState.update {
+                    it.copy(
+                        currentEpisode = restoredEp,
+                        queue = mergedQueue,
+                        manualQueueSlugs = restoredManual,
+                        repeatMode = restoredRepeat,
+                        positionMs = recent.positionMs,
+                        durationMs = recent.durationMs,
+                        playbackSpeed = recent.playbackSpeed,
+                        hasVideoStreams = canPreviewHaveVideo,
+                        hasOfflineVideo = hasOfflineVid
+                    )
+                }
+                _playbackTicks.update {
+                    it.copy(positionMs = recent.positionMs, durationMs = recent.durationMs)
+                }
+                OshoWidgetProvider.requestUpdate(context)
+            }
+        }
+    }
+
+    private fun startPositionTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+            while (isActive) {
+                val mc = controller
+                val state = _uiState.value
+                val curEp = state.currentEpisode
+                if (mc != null && curEp != null && mc.currentMediaItem?.mediaId == curEp.slug) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    val mcDur = mc.duration.takeIf { it > 0L } ?: 0L
+                    val dur = when {
+                        mcDur > 0L -> mcDur
+                        else -> state.durationMs
+                    }
+                    _playbackTicks.update { it.copy(positionMs = pos, durationMs = dur) }
+                    if (dur > 0L && state.durationMs != dur) {
+                        _uiState.update { it.copy(durationMs = dur) }
+                    }
+
+                    // A-B Segment Loop check
+                    val loopA = state.loopPointAMs
+                    val loopB = state.loopPointBMs
+                    if (mc.isPlaying && loopA != null && loopB != null && loopB > loopA + 500L && pos >= loopB) {
+                        mc.seekTo(loopA)
+                    }
+
+                    // Per-series Outro Auto-Skip check
+                    if (mc.isPlaying &&
+                        activeSeriesOutroSkipSec > 0 &&
+                        outroTriggeredForSlug != curEp.slug &&
+                        dur > (activeSeriesOutroSkipSec + 12) * 1000L &&
+                        pos >= dur - activeSeriesOutroSkipSec * 1000L
+                    ) {
+                        outroTriggeredForSlug = curEp.slug
+                        playNextInQueue()
+                    }
+
+                    // SponsorBlock auto-skip check (YouTube podcasts/talks)
+                    // Never auto-jump away from opening speech on intro segments near 0:00
+                    if (mc.isPlaying && prefs.sponsorBlockEnabled && state.sponsorSegments.isNotEmpty()) {
+                        val ignored = ignoredSponsorUuidsByEpisode[curEp.slug].orEmpty()
+                        val hitSeg = SponsorBlockClient.findActiveSegment(state.sponsorSegments, pos, ignored)
+                        val skipAllowed = hitSeg != null &&
+                            !(hitSeg.category == "intro" && pos < 10_000L)
+                        if (skipAllowed && hitSeg != null) {
+                            ignoredSponsorUuidsByEpisode.getOrPut(curEp.slug) { mutableSetOf() }.add(hitSeg.uuid)
+                            mc.seekTo(hitSeg.endMs)
+                            _playbackTicks.update { it.copy(positionMs = hitSeg.endMs) }
+                            _uiState.update { it.copy(skippedSponsorBanner = hitSeg) }
+                            sponsorBannerClearJob?.cancel()
+                            sponsorBannerClearJob = scope.launch {
+                                delay(5_000L)
+                                _uiState.update { st ->
+                                    if (st.skippedSponsorBanner?.uuid == hitSeg.uuid) st.copy(skippedSponsorBanner = null) else st
+                                }
+                            }
+                        }
+                    }
+
+                    // Smooth optional crossfade pre-ramp near episode end
+                    val xfadeSec = prefs.crossfadeSeconds
+                    if (mc.isPlaying && xfadeSec > 0 && !state.sleepAtEndOfEpisode &&
+                        state.sleepTimerRemainingMs == null && dur > 25_000L
+                    ) {
+                        val remMs = (dur - pos).coerceAtLeast(0L)
+                        val xfadeMs = xfadeSec * 1000L
+                        if (remMs in 200L..xfadeMs) {
+                            mc.volume = (remMs.toFloat() / xfadeMs.toFloat()).coerceIn(0.15f, 1.0f)
+                        }
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (mc.isPlaying) {
+                        scheduleLookaheadPacketWarm(curEp, pos, dur)
+                    }
+                    if (isYouTubeEpisode(curEp) && _uiState.value.playbackSourceLabel == "STREAMING" &&
+                        now - lastUrlRefreshCheckAtMs >= 30_000L
+                    ) {
+                        lastUrlRefreshCheckAtMs = now
+                        proactivelyRefreshExpiringUrlIfNeeded(curEp)
+                    }
+                    if (mc.isPlaying && now - lastSaveTimeMs > 12_000L) {
+                        lastSaveTimeMs = now
+                        saveCurrentProgress()
+                    }
+                }
+                delay(if (mc?.isPlaying == true) 200L else 600L)
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun proactivelyRefreshExpiringUrlIfNeeded(episode: DiscourseEpisode) {
+        val currentUrl = streamUrlByEpisode[episode.slug] ?: return
+        val expSec = Uri.parse(currentUrl).getQueryParameter("expire")?.toLongOrNull() ?: return
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (nowSec < expSec - 600L) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val tracks = youtubeClient.resolveAudioTracks(
+                    videoIdOrSlug = episode.audioUrl.ifBlank { episode.slug },
+                    dataSaver = shouldUseDataSaver(),
+                    forceRefresh = true
+                )
+                val preferredKey = selectedTrackByEpisode[episode.slug]
+                val chosen = tracks.firstOrNull { it.trackKey == preferredKey } ?: tracks.firstOrNull()
+                    ?: return@runCatching
+                val cKey = cacheKeyByEpisode[episode.slug] ?: return@runCatching
+                streamUrlByEpisode[episode.slug] = chosen.streamUrl
+                activeTrackByEpisode[episode.slug] = chosen
+                ExoCacheProvider.registerStreamCacheKey(chosen.streamUrl, cKey)
+            }
+        }
+    }
+
+    fun setTemporaryPlaybackSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed.coerceIn(0.5f, 2.5f))
+    }
+
+    fun restoreConfiguredPlaybackSpeed() {
+        controller?.setPlaybackSpeed(_uiState.value.playbackSpeed.coerceIn(0.5f, 2.5f))
+    }
+
+    private fun shouldUseDataSaver(): Boolean {
+        return when (prefs.streamQualityMode) {
+            "saver" -> true
+            "high" -> false
+            else -> {
+                val app = context.applicationContext as? OshoStreamApp ?: return false
+                app.networkStatus.value == NetworkStatus.METERED
+            }
+        }
+    }
+
+    private fun isYouTubeEpisode(episode: DiscourseEpisode): Boolean {
+        if (episode.slug.startsWith("rss_ep:")) return false
+        return YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
+            episode.audioUrl.startsWith("ytv:") ||
+            episode.sourceType != ContentSource.OSHO_WORLD
+    }
+
+    private suspend fun resolveEpisodeMedia(
+        episode: DiscourseEpisode,
+        fetchProgress: Boolean
+    ): ResolvedEpisodeMedia? = coroutineScope {
+        val isYouTube = isYouTubeEpisode(episode)
+        val resDef = async(Dispatchers.IO) {
+            if (!isYouTube && episode.audioUrl.isBlank()) {
+                client.fetchEpisodeDetail(
+                    episode.slug,
+                    episode.seriesSlug,
+                    episode.seriesTitle,
+                    episode.index
+                ).let { fetched ->
+                    if (fetched.imageUrl.isNullOrBlank()) fetched.copy(imageUrl = episode.imageUrl) else fetched
+                }
+            } else {
+                episode
+            }
+        }
+        val dlDef = async(Dispatchers.IO) { dao.getDownload(episode.slug) }
+        val progDef = if (fetchProgress) async(Dispatchers.IO) { dao.getProgress(episode.slug) } else null
+        val prefsDef = if (fetchProgress) async(Dispatchers.IO) { dao.getSeriesPlaybackPrefs(episode.seriesSlug) } else null
+
+        val resolved = resDef.await()
+        val downloaded = dlDef.await()
+        val saved = progDef?.await()
+        val seriesPrefs = prefsDef?.await()
+
+        if (!isYouTube && resolved.audioUrl.isBlank()) {
+            return@coroutineScope null
+        }
+
+        val masteredExt = File(context.getExternalFilesDir(null), "mastered/${resolved.slug}.mp3")
+        val masteredInt = File(context.filesDir, "mastered/${resolved.slug}.mp3")
+        val masteredFile = when {
+            masteredExt.exists() -> masteredExt
+            masteredInt.exists() -> masteredInt
+            else -> null
+        }
+
+        var resolvedTracks: List<AudioTrackOption> = emptyList()
+        var chosenTrackKey: String? = null
+        var chosenTrackOption: AudioTrackOption? = null
+        val dataSaver = shouldUseDataSaver()
+        ExoCacheProvider.setSaverPacketMode(dataSaver)
+
+        val offlineLocked = prefs.offlineModeEnabled
+        val (uri, sourceLabel) = when {
+            masteredFile != null -> Uri.fromFile(masteredFile) to "MASTERED"
+            downloaded != null && File(downloaded.localPath).exists() ->
+                Uri.fromFile(File(downloaded.localPath)) to "OFFLINE"
+            offlineLocked -> throw IllegalStateException("Offline Mode is enabled — download this talk first")
+            isYouTube -> {
+                val ytRef = resolved.audioUrl.ifBlank { resolved.slug }
+                val tracks = withContext(Dispatchers.IO) {
+                    youtubeClient.resolveAudioTracks(ytRef, dataSaver = dataSaver)
+                }
+                resolvedTracks = tracks
+                val preferredKey = selectedTrackByEpisode[resolved.slug]
+                val chosen = if (!preferredKey.isNullOrBlank()) {
+                    tracks.firstOrNull { it.trackKey == preferredKey } ?: tracks.firstOrNull()
+                } else {
+                    tracks.firstOrNull()
+                }
+                chosenTrackKey = chosen?.trackKey
+                chosenTrackOption = chosen
+                val freshUrl = chosen?.streamUrl
+                    ?: throw IllegalStateException("No playable audio stream found for $ytRef")
+                Uri.parse(freshUrl) to "STREAMING"
+            }
+            else -> Uri.parse(resolved.audioUrl.trim().replace(" ", "%20")) to "STREAMING"
+        }
+
+        val effectiveArt = resolved.imageUrl?.takeIf {
+            it.isNotBlank() && !it.contains("no_image", ignoreCase = true)
+        }
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(resolved.title)
+            .setArtist(resolved.seriesTitle.ifBlank { "Cadence" })
+            .setAlbumTitle(resolved.seriesTitle)
+            .apply {
+                if (effectiveArt != null) setArtworkUri(Uri.parse(effectiveArt))
+            }
+            .build()
+
+        val cacheKey = if (isYouTube) {
+            val ytId = resolved.slug.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                .removePrefix("ytc_ep:").substringBefore(":")
+            "ytv_t:$ytId:${chosenTrackKey ?: "orig"}"
+        } else {
+            "osho:${resolved.slug}"
+        }
+
+        val rawStreamUrl = uri.toString()
+        if (sourceLabel == "STREAMING") {
+            ExoCacheProvider.registerStreamCacheKey(rawStreamUrl, cacheKey)
+            streamUrlByEpisode[resolved.slug] = rawStreamUrl
+            cacheKeyByEpisode[resolved.slug] = cacheKey
+            if (chosenTrackOption != null) {
+                activeTrackByEpisode[resolved.slug] = chosenTrackOption
+            }
+        }
+
+        val effectiveDurationMs = resolved.durationMs.takeIf { it > 0L } ?: (chosenTrackOption?.durationMs ?: 0L)
+        val hasPrewarmedHead = sourceLabel == "STREAMING" && ExoCacheProvider.hasHeadPacketCached(context, cacheKey)
+        val expectedStartMs = maxOf(
+            saved?.takeIf { !it.isCompleted }?.positionMs ?: 0L,
+            resolved.startPositionMs
+        )
+        // Direct progressive GET when uncached at 0:00 eliminates sequential DASH init+sidx round-trips;
+        // use DASH MPD immediately when head packet is prewarmed, resuming/seeking > 1s, or video mode is on.
+        val useDashMpd = sourceLabel == "STREAMING" && chosenTrackOption != null &&
+            (hasPrewarmedHead || expectedStartMs > 1_000L || prefs.preferVideoMode)
+        val dashUri = if (useDashMpd) {
+            DashManifestBuilder.buildDataUri(chosenTrackOption!!, effectiveDurationMs)
+        } else null
+
+        val mediaItem = MediaItem.Builder()
+            .setMediaId(resolved.slug)
+            .setMediaMetadata(metadata)
+            .apply {
+                if (dashUri != null) {
+                    setUri(dashUri)
+                    setMimeType(MimeTypes.APPLICATION_MPD)
+                } else {
+                    setUri(uri)
+                    setCustomCacheKey(cacheKey)
+                }
+            }
+            .build()
+
+        val videoTracks = if (sourceLabel == "STREAMING" && isYouTube) {
+            youtubeClient.getCachedVideoTracks(resolved.slug).also { list ->
+                if (list.isNotEmpty()) {
+                    videoTracksByEpisode[resolved.slug] = list
+                    list.forEach { vt -> ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl) }
+                }
+            }
+        } else emptyList()
+
+        val offlineVideoPath = downloaded?.localVideoPath?.takeIf { File(it).exists() }
+        // Defer waveform CSV decoding until after mc.play() so first-audible startup is unblocked
+        val waveformPeaks = emptyList<Int>()
+
+        ResolvedEpisodeMedia(
+            episode = resolved,
+            uri = uri,
+            sourceLabel = sourceLabel,
+            cacheKey = cacheKey,
+            mediaItem = mediaItem,
+            saved = saved,
+            audioTracks = resolvedTracks,
+            activeTrackKey = chosenTrackKey,
+            rawStreamUrl = rawStreamUrl,
+            activeTrack = chosenTrackOption,
+            videoTracks = videoTracks,
+            waveformPeaks = waveformPeaks,
+            offlineVideoPath = offlineVideoPath,
+            seriesPrefs = seriesPrefs
+        )
+    }
+
+    private fun rampVolume(
+        mc: MediaController,
+        from: Float,
+        to: Float,
+        durationMs: Long = 90L,
+        onEnd: (() -> Unit)? = null
+    ) {
+        volumeRampJob?.cancel()
+        volumeRampJob = scope.launch {
+            val steps = 16
+            val stepDelay = (durationMs / steps).coerceAtLeast(10L)
+            mc.volume = from
+            for (i in 1..steps) {
+                delay(stepDelay)
+                val t = i.toFloat() / steps
+                mc.volume = from + (to - from) * t
+            }
+            mc.volume = to
+            onEnd?.invoke()
+        }
+    }
+
+    private fun trimUpcomingMediaItems() {
+        val mc = controller ?: return
+        val nextIdx = mc.currentMediaItemIndex + 1
+        if (nextIdx in 1 until mc.mediaItemCount) {
+            mc.removeMediaItems(nextIdx, mc.mediaItemCount)
+        }
+    }
+
+    private fun syncGaplessNextTrack() {
+        trimUpcomingMediaItems()
+        val state = _uiState.value
+        val cur = state.currentEpisode ?: return
+        if (!state.sleepAtEndOfEpisode) {
+            prefetchNextInQueue(cur, state.queue)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun playEpisode(
+        episode: DiscourseEpisode,
+        queue: List<DiscourseEpisode> = emptyList(),
+        sourceSlug: String? = null,
+        hasMoreInSource: Boolean? = null,
+        sourceTitle: String? = null,
+        isExplicitPlay: Boolean = true,
+        forceStartPosition: Boolean = false
+    ) {
+        stopPreview()
+        restoreJob?.cancel()
+        volumeRampJob?.cancel()
+        chapterWarmJob?.cancel()
+        isFadingToPause = false
+        playJob?.cancel()
+        bufferingDelayJob?.cancel()
+        val myGen = ++playGeneration
+        videoSwitchJob?.cancel()
+        lastExplicitPlaySlug = episode.slug
+        lastExplicitPlayAtMs = System.currentTimeMillis()
+        if (queue.isNotEmpty()) {
+            preShuffleQueue = null
+        }
+        val previousEp = _uiState.value.currentEpisode?.takeIf { it.slug != episode.slug }
+        if (previousEp != null) {
+            val snapState = _uiState.value
+            val snapPos = currentPositionMs
+            val snapDur = currentDurationMs.takeIf { it > 0L } ?: previousEp.durationMs
+            val prevPosDelta = (snapPos - sessionStartPositionMs).coerceAtLeast(0L)
+            val prevWallDelta = if (episodeSessionStartWallMs > 0L) {
+                (System.currentTimeMillis() - episodeSessionStartWallMs).coerceAtLeast(0L)
+            } else 0L
+            recordListeningDelta(completed = false, overrideEpisode = previousEp)
+            saveProgressSnapshot(
+                ep = previousEp,
+                posMs = snapPos,
+                durMs = snapDur,
+                speed = snapState.playbackSpeed,
+                sourcePlaylistSlug = snapState.queueSourceSlug,
+                lastPlayedAtMs = (lastExplicitPlayAtMs - 5_000L).coerceAtLeast(0L)
+            )
+            if (prevPosDelta >= 45_000L || prevWallDelta >= 45_000L || snapPos >= 90_000L) {
+                val fromSeries = previousEp.seriesSlug.ifBlank { previousEp.slug }
+                val toSeries = episode.seriesSlug.ifBlank { episode.slug }
+                val fromCreator = resolveCreatorKeyForTelemetry(previousEp)
+                val toCreator = resolveCreatorKeyForTelemetry(episode)
+                val nowMs = System.currentTimeMillis()
+                scope.launch(Dispatchers.IO) {
+                    if (fromSeries != toSeries) {
+                        val sKey = "$fromSeries::$toSeries"
+                        val existingSeries = runCatching { dao.getTransition(sKey) }.getOrNull()
+                        runCatching {
+                            dao.upsertTransition(
+                                ListeningTransitionEntity(
+                                    edgeKey = sKey,
+                                    fromKey = fromSeries,
+                                    toKey = toSeries,
+                                    transitionKind = "series",
+                                    count = (existingSeries?.count ?: 0) + 1,
+                                    lastAt = nowMs
+                                )
+                            )
+                        }
+                    }
+                    if (fromCreator.isNotBlank() && toCreator.isNotBlank() && fromCreator != toCreator) {
+                        val cKey = "cr:$fromCreator::cr:$toCreator"
+                        val existingCreator = runCatching { dao.getTransition(cKey) }.getOrNull()
+                        runCatching {
+                            dao.upsertTransition(
+                                ListeningTransitionEntity(
+                                    edgeKey = cKey,
+                                    fromKey = "cr:$fromCreator",
+                                    toKey = "cr:$toCreator",
+                                    transitionKind = "creator",
+                                    count = (existingCreator?.count ?: 0) + 1,
+                                    lastAt = nowMs
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        sessionRewindCount = 0
+        sessionForwardJumpCount = 0
+        episodeSessionStartWallMs = System.currentTimeMillis()
+        val resolvedOriginSlug = sourceSlug?.takeIf { it.isNotBlank() } ?: episode.seriesSlug
+        val resolvedOriginTitle = sourceTitle?.takeIf { it.isNotBlank() } ?: episode.seriesTitle
+        prefs.lastActiveSourcePlaylistSlug = resolvedOriginSlug
+        prefs.lastActiveSourcePlaylistTitle = resolvedOriginTitle
+        val currentState = _uiState.value
+        val manualSlugsRemaining = currentState.manualQueueSlugs - episode.slug
+        val optimisticQueue = QueueShaper.shapePlayQueue(
+            episode = episode,
+            suppliedQueue = queue,
+            existingQueue = currentState.queue,
+            manualQueueSlugs = manualSlugsRemaining,
+            sourceSlug = sourceSlug,
+            explicitCollectionPlay = sourceSlug?.startsWith("shuffle:") == true ||
+                sourceSlug?.startsWith("mix:") == true ||
+                sourceSlug?.startsWith("playlist:") == true ||
+                sourceSlug == "downloads:all"
+        )
+        val initialDur = episode.durationMs.coerceAtLeast(0L)
+        _playbackTicks.update { it.copy(positionMs = 0L, durationMs = initialDur) }
+        _uiState.update { st ->
+            val updatedHist = if (previousEp != null) {
+                (listOf(previousEp) + st.playedHistory.filterNot { it.slug == previousEp.slug }).take(25)
+            } else st.playedHistory
+            st.copy(
+                currentEpisode = episode,
+                positionMs = 0L,
+                durationMs = initialDur,
+                isBuffering = false,
+                errorMessage = null,
+                availableAudioTracks = emptyList(),
+                activeAudioTrackKey = null,
+                queue = optimisticQueue,
+                playedHistory = updatedHist,
+                manualQueueSlugs = manualSlugsRemaining.filter { slug -> optimisticQueue.any { it.slug == slug } }.toSet(),
+                recommendedQueue = st.recommendedQueue.filterNot { it.slug == episode.slug || optimisticQueue.any { q -> q.slug == it.slug } },
+                loopPointAMs = null,
+                loopPointBMs = null,
+                isQueueShuffled = if (queue.isNotEmpty()) false else st.isQueueShuffled,
+                warmedChapterIndices = emptySet(),
+                isChapterWarming = false,
+                sponsorSegments = emptyList(),
+                skippedSponsorBanner = null
+            )
+        }
+        scheduleDelayedBuffering(250L)
+        if (isExplicitPlay) {
+            val wantVideoOnStart = prefs.preferVideoMode && isYouTubeEpisode(episode)
+            when (prefs.autoOpenPlayerBehavior) {
+                "always" -> _autoOpenPlayerEvents.tryEmit(wantVideoOnStart)
+                "video_only" -> if (wantVideoOnStart) _autoOpenPlayerEvents.tryEmit(true)
+            }
+        }
+        playJob = scope.launch {
+            try {
+                val controllerDeferred = if (controller == null) {
+                    async {
+                        val token = SessionToken(context, ComponentName(context, OshoPlaybackService::class.java))
+                        MediaController.Builder(context, token).buildAsync().await().also { mc ->
+                            controller = mc
+                            attachPlayerListener(mc)
+                            startPositionTicker()
+                        }
+                    }
+                } else null
+
+                val mediaResult = resolveEpisodeMedia(episode, fetchProgress = true)
+                if (mediaResult == null) {
+                    _uiState.update {
+                        it.copy(isBuffering = false, errorMessage = "Audio URL unavailable for this discourse")
+                    }
+                    return@launch
+                }
+
+                val resolved = mediaResult.episode
+                val saved = mediaResult.saved
+                val isYouTube = isYouTubeEpisode(resolved)
+                val seriesPrefs = mediaResult.seriesPrefs
+
+                val introMs = ((seriesPrefs?.introSkipSec ?: 0) * 1000L).coerceAtLeast(0L)
+                activeSeriesOutroSkipSec = seriesPrefs?.outroSkipSec ?: 0
+                outroTriggeredForSlug = null
+
+                val authorDurMs = mediaResult.activeTrack?.durationMs?.takeIf { it > 0L }
+                    ?: resolved.durationMs.takeIf { it > 0L }
+                    ?: 0L
+                val resolvedWithDur = if (authorDurMs > 0L && resolved.durationMs != authorDurMs) {
+                    resolved.copy(durationMs = authorDurMs)
+                } else resolved
+
+                var resumePos = when {
+                    forceStartPosition && resolvedWithDur.startPositionMs > 0L -> resolvedWithDur.startPositionMs
+                    saved != null && !saved.isCompleted && saved.positionMs > 1000L -> saved.positionMs
+                    resolvedWithDur.startPositionMs > 0L -> resolvedWithDur.startPositionMs
+                    introMs > 0L -> introMs
+                    else -> 0L
+                }
+                if (authorDurMs > 0L && resumePos >= authorDurMs) {
+                    resumePos = 0L
+                }
+                if (saved != null && authorDurMs > 0L && kotlin.math.abs(saved.durationMs - authorDurMs) > 5_000L) {
+                    scope.launch(Dispatchers.IO) {
+                        dao.upsertProgress(
+                            saved.copy(
+                                positionMs = resumePos,
+                                durationMs = authorDurMs,
+                                isCompleted = resumePos >= authorDurMs - 5000L
+                            )
+                        )
+                    }
+                }
+
+                // Smart Rewind on Resume: if paused > 10 minutes, rewind 7 seconds to catch context
+                if (resumePos > 10_000L && saved != null && prefs.smartRewindEnabled &&
+                    System.currentTimeMillis() - saved.lastPlayedAt > 10 * 60_000L
+                ) {
+                    resumePos = (resumePos - 7_000L).coerceAtLeast(introMs)
+                }
+
+                val contentTypeSpeed = if (isYouTube && !resolvedWithDur.title.contains("meditation", true)) {
+                    prefs.podcastDefaultSpeed
+                } else {
+                    prefs.oshoDefaultSpeed
+                }
+                val speed = saved?.playbackSpeed
+                    ?: (if (prefs.rememberPerSeriesSpeed) seriesPrefs?.customSpeed else null)
+                    ?: (if (kotlin.math.abs(prefs.defaultPlaybackSpeed - 1.0f) > 0.01f) prefs.defaultPlaybackSpeed else contentTypeSpeed)
+
+                val mc = controller ?: controllerDeferred?.await() ?: return@launch
+                val canHaveVideo = isYouTube && (
+                    mediaResult.offlineVideoPath != null ||
+                        mediaResult.videoTracks.isNotEmpty() ||
+                        !prefs.offlineModeEnabled
+                )
+                val wantVideo = prefs.preferVideoMode && canHaveVideo
+                userWantsVideoMode = wantVideo
+                dualMpdLoadedSlugs.remove(resolved.slug)
+                val effectiveCap = effectiveVideoMaxHeight(_uiState.value.selectedVideoMaxHeight)
+                var directVideoPrepared = false
+                var initialMediaItem = mediaResult.mediaItem
+                if (wantVideo) {
+                    val offlineVidFile = mediaResult.offlineVideoPath?.let { File(it) }?.takeIf { it.exists() }
+                    if (offlineVidFile != null) {
+                            initialMediaItem = MediaItem.Builder()
+                                .setMediaId(resolved.slug)
+                                .setMediaMetadata(mediaResult.mediaItem.mediaMetadata)
+                                .setUri(Uri.fromFile(offlineVidFile))
+                                .build()
+                            sendVideoModeCommand(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
+                            directVideoPrepared = true
+                        } else if (mediaResult.activeTrack != null && mediaResult.videoTracks.isNotEmpty()) {
+                            val dualXml = DashManifestBuilder.buildDualAudioVideoMpdXml(
+                                mediaResult.activeTrack,
+                                mediaResult.videoTracks,
+                                authorDurMs
+                            )?.takeIf { it.contains("""contentType="video"""") }
+                            val dualUri = dualXml?.let { Uri.parse(DashManifestBuilder.encodeHierarchicalMpdUriString(it)) }
+                            if (dualUri != null) {
+                                dualMpdLoadedSlugs.add(resolved.slug)
+                                initialMediaItem = MediaItem.Builder()
+                                    .setMediaId(resolved.slug)
+                                    .setMediaMetadata(mediaResult.mediaItem.mediaMetadata)
+                                    .setUri(dualUri)
+                                    .setMimeType(MimeTypes.APPLICATION_MPD)
+                                    .build()
+                                sendVideoModeCommand(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
+                                directVideoPrepared = true
+                            }
+                        }
+                }
+                if (myGen != playGeneration) return@launch
+                if (!directVideoPrepared) {
+                    sendVideoModeCommand(enabled = false, maxHeight = effectiveVideoMaxHeight(0))
+                }
+                if (prefs.crossfadeSeconds > 0) {
+                    mc.volume = 0.15f
+                } else {
+                    mc.volume = 1.0f
+                }
+                mc.setMediaItem(initialMediaItem, resumePos)
+                mc.setPlaybackSpeed(speed)
+                mc.prepare()
+                mc.play()
+                // Run queue persistence, recommendation enrichment, waveform decode and prefetch AFTER play()
+                scope.launch(Dispatchers.IO) {
+                    if (myGen != playGeneration) return@launch
+                    val dlWaveform = dao.getDownload(resolved.slug)?.waveformPeaksCsv
+                    val decodedPeaks = MediaProcessingUtils.decodeWaveformCsv(dlWaveform)
+                    if (decodedPeaks.isNotEmpty() && myGen == playGeneration) {
+                        _uiState.update { st ->
+                            if (st.currentEpisode?.slug == resolved.slug) st.copy(waveformPeaks = decodedPeaks) else st
+                        }
+                    }
+                }
+                refreshRecommendedQueue(force = previousEp != null || _uiState.value.recommendedQueue.size < 10)
+                persistQueueSnapshot()
+                if (prefs.crossfadeSeconds > 0) {
+                    val fadeInMs = (prefs.crossfadeSeconds * 450L).coerceIn(150L, 2500L)
+                    rampVolume(mc, 0.15f, 1.0f, fadeInMs)
+                }
+
+                sessionStartPositionMs = resumePos
+                episodeSessionStartWallMs = System.currentTimeMillis()
+                sessionRewindCount = 0
+                sessionForwardJumpCount = 0
+                val activeQueue = QueueShaper.shapePlayQueue(
+                    episode = resolvedWithDur,
+                    suppliedQueue = if (queue.isNotEmpty()) queue else _uiState.value.queue,
+                    existingQueue = _uiState.value.queue,
+                    manualQueueSlugs = _uiState.value.manualQueueSlugs,
+                    sourceSlug = sourceSlug,
+                    explicitCollectionPlay = sourceSlug?.startsWith("shuffle:") == true ||
+                        sourceSlug?.startsWith("mix:") == true ||
+                        sourceSlug?.startsWith("playlist:") == true ||
+                        sourceSlug == "downloads:all"
+                )
+                val isOrderedCollection = QueueShaper.isOrderedCollectionContext(resolvedWithDur, sourceSlug)
+                val effectiveSourceSlug = when {
+                    !isOrderedCollection -> null
+                    sourceSlug != null -> sourceSlug
+                    queue.isNotEmpty() -> resolved.seriesSlug.takeIf { it.isNotBlank() }
+                    else -> _uiState.value.queueSourceSlug
+                }
+                val effectiveHasMore = when {
+                    !isOrderedCollection -> false
+                    hasMoreInSource != null -> hasMoreInSource
+                    queue.isNotEmpty() -> false
+                    else -> _uiState.value.queueHasMore
+                }
+                val cachedChapters = if (isYouTube) youtubeClient.getCachedChapters(resolvedWithDur.slug) else emptyList()
+                _uiState.update {
+                    it.copy(
+                        currentEpisode = resolvedWithDur,
+                        positionMs = resumePos,
+                        durationMs = authorDurMs,
+                        playbackSpeed = speed,
+                        playbackSourceLabel = mediaResult.sourceLabel,
+                        availableAudioTracks = mediaResult.audioTracks,
+                        activeAudioTrackKey = mediaResult.activeTrackKey,
+                        queue = activeQueue,
+                        queueSourceSlug = effectiveSourceSlug,
+                        queueHasMore = effectiveHasMore,
+                        chapters = cachedChapters,
+                        isVideoMode = directVideoPrepared,
+                        hasVideoStreams = canHaveVideo,
+                        availableVideoTracks = mediaResult.videoTracks,
+                        activeVideoResolutionHeight = 0,
+                        waveformPeaks = mediaResult.waveformPeaks,
+                        hasOfflineVideo = mediaResult.offlineVideoPath != null
+                    )
+                }
+                if (wantVideo && !directVideoPrepared) {
+                    setVideoModeEnabled(true)
+                }
+                _playbackTicks.update {
+                    it.copy(positionMs = resumePos, durationMs = authorDurMs)
+                }
+                saveProgressSnapshot(
+                    ep = resolvedWithDur,
+                    posMs = resumePos,
+                    durMs = authorDurMs,
+                    speed = speed,
+                    sourcePlaylistSlug = effectiveSourceSlug,
+                    lastPlayedAtMs = System.currentTimeMillis()
+                )
+                OshoWidgetProvider.requestUpdate(context)
+
+                if (mediaResult.sourceLabel == "STREAMING") {
+                    refreshAndMaybeAutoWarmChapters()
+                    mediaResult.videoTracks.firstOrNull()?.let { firstVid ->
+                        scope.launch(Dispatchers.IO) {
+                            ExoCacheProvider.prewarmVideoHead(client.httpClient, firstVid.streamUrl, firstVid.indexEnd)
+                        }
+                    }
+                    if (!isYouTube && prefs.autoNormalizeSources && prefs.loudnessMode == "off" &&
+                        _uiState.value.loudnessMode == LoudnessMode.OFF
+                    ) {
+                        setLoudnessMode(LoudnessMode.NORMAL)
+                    }
+                }
+
+                if (isYouTube && prefs.sponsorBlockEnabled) {
+                    val ytId = resolved.slug
+                        .removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                        .removePrefix("ytc_ep:").substringBefore(":")
+                    scope.launch(Dispatchers.IO) {
+                        val segs = SponsorBlockClient.fetchSegments(
+                            httpClient = client.httpClient,
+                            videoId = ytId,
+                            categories = prefs.sponsorBlockCategories
+                        )
+                        if (segs.isNotEmpty()) {
+                            _uiState.update { st ->
+                                if (st.currentEpisode?.slug == resolved.slug) st.copy(sponsorSegments = segs) else st
+                            }
+                        }
+                    }
+                }
+
+                if (myGen != playGeneration) return@launch
+                prefetchNextInQueue(resolved, activeQueue)
+                maybeExtendPaginatedQueue(resolved, activeQueue)
+                maybeTriggerWifiAutoDownload(resolved, activeQueue)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                clearBufferingImmediately()
+                if (myGen != playGeneration) return@launch
+                if (e.cause is kotlinx.coroutines.CancellationException ||
+                    e.message?.contains("cancel", ignoreCase = true) == true
+                ) {
+                    _uiState.update { it.copy(isBuffering = false) }
+                } else {
+                    _uiState.update {
+                        it.copy(isBuffering = false, errorMessage = e.message ?: "Playback failed")
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun togglePreviewClip(card: LecturePreviewCard) {
+        val ep = card.episode
+        if (_uiState.value.previewEpisodeSlug == ep.slug && _uiState.value.isPreviewPlaying) {
+            stopPreview()
+            return
+        }
+
+        // Pause main playback so clips never overlap
+        if (controller?.isPlaying == true) {
+            controller?.pause()
+        }
+        stopPreview()
+
+        scope.launch {
+            val isYt = YouTubeSpokenClient.isYouTubeSlug(ep.slug) || ep.audioUrl.startsWith("ytv:")
+            var previewTrackKey: String? = null
+            val streamUrl = if (isYt) {
+                runCatching {
+                    val tracks = youtubeClient.resolveAudioTracks(
+                        ep.audioUrl.ifBlank { ep.slug },
+                        dataSaver = shouldUseDataSaver()
+                    )
+                    previewTrackKey = tracks.firstOrNull()?.trackKey
+                    tracks.firstOrNull()?.streamUrl ?: ""
+                }.getOrDefault("")
+            } else {
+                val resolved = if (ep.audioUrl.isBlank()) {
+                    runCatching {
+                        client.fetchEpisodeDetail(ep.slug, ep.seriesSlug, ep.seriesTitle, ep.index)
+                    }.getOrDefault(ep)
+                } else ep
+                resolved.audioUrl
+            }
+            if (streamUrl.isBlank()) return@launch
+
+            val cacheFactory = ExoCacheProvider.buildDataSourceFactory(context, client.httpClient)
+            val player = ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
+                .build()
+            previewPlayer = player
+
+            val startMs = card.previewStartMs
+            val endMs = startMs + card.previewDurationMs
+            val previewKey = if (isYt) {
+                val ytId = ep.slug.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                    .removePrefix("ytc_ep:").substringBefore(":")
+                "ytv_t:$ytId:${previewTrackKey ?: "orig"}"
+            } else {
+                "osho:${ep.slug}"
+            }
+            val item = MediaItem.Builder()
+                .setUri(streamUrl)
+                .setCustomCacheKey(previewKey)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(startMs)
+                        .setEndPositionMs(endMs)
+                        .build()
+                )
+                .build()
+
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) {
+                        stopPreview()
+                    }
+                }
+            })
+            player.setMediaItem(item)
+            player.prepare()
+            player.play()
+
+            _uiState.update {
+                it.copy(
+                    previewEpisodeSlug = ep.slug,
+                    isPreviewPlaying = true
+                )
+            }
+            _playbackTicks.update {
+                it.copy(previewProgress = 0f, previewPositionMs = startMs)
+            }
+
+            previewTickerJob?.cancel()
+            previewTickerJob = scope.launch {
+                while (isActive && previewPlayer != null) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val pct = (pos.toFloat() / card.previewDurationMs).coerceIn(0f, 1f)
+                    _playbackTicks.update {
+                        it.copy(previewProgress = pct, previewPositionMs = startMs + pos)
+                    }
+                    delay(200L)
+                }
+            }
+        }
+    }
+
+    fun stopPreview() {
+        previewTickerJob?.cancel()
+        previewTickerJob = null
+        previewPlayer?.release()
+        previewPlayer = null
+        _uiState.update {
+            it.copy(previewEpisodeSlug = null, isPreviewPlaying = false)
+        }
+        _playbackTicks.update { it.copy(previewProgress = 0f) }
+    }
+
+    private fun isWifiConnected(): Boolean {
+        return (context.applicationContext as? OshoStreamApp)?.isUnmetered ?: false
+    }
+
+    private fun maybeTriggerWifiAutoDownload(current: DiscourseEpisode, queue: List<DiscourseEpisode>) {
+        if (!prefs.wifiAutoDownloadNext2) return
+        if (isWifiConnected()) {
+            onAutoDownloadTrigger?.invoke(current, queue)
+        }
+    }
+
+    /**
+     * Checks disk-cached 256 KB chapter start packets immediately, and on 25+ min (1–3 hr)
+     * chaptered talks automatically warms chapter entry packets over Wi-Fi.
+     */
+    private fun refreshAndMaybeAutoWarmChapters() {
+        val state = _uiState.value
+        val ep = state.currentEpisode ?: return
+        if (state.chapters.size < 2 || state.playbackSourceLabel != "STREAMING") return
+        val durMs = state.durationMs.takeIf { it > 0L }
+            ?: (activeTrackByEpisode[ep.slug]?.durationMs ?: 0L)
+        val shouldAutoWarm = durMs >= 25L * 60_000L && isWifiConnected()
+        launchChapterWarm(
+            episode = ep,
+            chapters = state.chapters,
+            cacheOnlyScanOnly = !shouldAutoWarm,
+            maxChapters = 48
+        )
+    }
+
+    /**
+     * One-Tap Chapter Pre-Warming: warms the first 256 KB packet at every chapter start timestamp
+     * into `exo_audio_cache` so tapping any chapter seeks in <100 ms.
+     */
+    fun warmAllChapters(forceOnCellular: Boolean = true) {
+        val state = _uiState.value
+        val ep = state.currentEpisode ?: return
+        if (state.chapters.size < 2 || state.playbackSourceLabel != "STREAMING") return
+        if (!forceOnCellular && !isWifiConnected()) return
+        launchChapterWarm(
+            episode = ep,
+            chapters = state.chapters,
+            cacheOnlyScanOnly = false,
+            maxChapters = state.chapters.size
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun launchChapterWarm(
+        episode: DiscourseEpisode,
+        chapters: List<DiscourseEpisode>,
+        cacheOnlyScanOnly: Boolean,
+        maxChapters: Int
+    ) {
+        val url = streamUrlByEpisode[episode.slug] ?: return
+        val cacheKey = cacheKeyByEpisode[episode.slug] ?: return
+        val track = activeTrackByEpisode[episode.slug]
+        val durMs = _uiState.value.durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+        val bitrate = track?.bitrateBps ?: 128_000
+        val indexStart = track?.indexStart ?: -1
+        val indexEnd = track?.indexEnd ?: -1
+        val starts = chapters.map { it.startPositionMs }
+
+        chapterWarmJob?.cancel()
+        chapterWarmJob = scope.launch(Dispatchers.IO) {
+            try {
+                val alreadyWarmed = ExoCacheProvider.measureCachedChapterIndices(
+                    context = context,
+                    cacheKey = cacheKey,
+                    chapterStartsMs = starts,
+                    durationMs = durMs,
+                    bitrateBps = bitrate,
+                    indexStart = indexStart,
+                    indexEnd = indexEnd
+                )
+                _uiState.update { st ->
+                    if (st.currentEpisode?.slug == episode.slug) {
+                        st.copy(
+                            warmedChapterIndices = alreadyWarmed,
+                            isChapterWarming = !cacheOnlyScanOnly && alreadyWarmed.size < chapters.size.coerceAtMost(maxChapters)
+                        )
+                    } else st
+                }
+                if (cacheOnlyScanOnly) return@launch
+
+                ExoCacheProvider.warmChapterPackets(
+                    context = context,
+                    okHttpClient = client.httpClient,
+                    url = url,
+                    cacheKey = cacheKey,
+                    chapterStartsMs = starts,
+                    durationMs = durMs,
+                    bitrateBps = bitrate,
+                    indexStart = indexStart,
+                    indexEnd = indexEnd,
+                    maxChapters = maxChapters,
+                    shouldContinue = { isActive && _uiState.value.currentEpisode?.slug == episode.slug }
+                ) { warmedIdx ->
+                    _uiState.update { st ->
+                        if (st.currentEpisode?.slug == episode.slug) {
+                            st.copy(warmedChapterIndices = st.warmedChapterIndices + warmedIdx)
+                        } else st
+                    }
+                }
+            } finally {
+                _uiState.update { st ->
+                    if (st.currentEpisode?.slug == episode.slug) st.copy(isChapterWarming = false) else st
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun prewarmEpisode(episode: DiscourseEpisode) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val dataSaver = shouldUseDataSaver()
+                ExoCacheProvider.setSaverPacketMode(dataSaver)
+                val savedPos = dao.getProgress(episode.slug)?.takeIf { !it.isCompleted }?.positionMs ?: 0L
+                val isYt = YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
+                    episode.audioUrl.startsWith("ytv:") ||
+                    episode.sourceType != ContentSource.OSHO_WORLD
+                if (isYt) {
+                    val ytRef = episode.audioUrl.ifBlank { episode.slug }
+                    val tracks = youtubeClient.resolveAudioTracks(ytRef, dataSaver = dataSaver)
+                    val first = tracks.firstOrNull() ?: return@runCatching
+                    val ytId = episode.slug.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                        .removePrefix("ytc_ep:").substringBefore(":")
+                    val key = "ytv_t:$ytId:${first.trackKey}"
+                    ExoCacheProvider.prewarmEpisodeAtPosition(
+                        context = context,
+                        okHttpClient = client.httpClient,
+                        url = first.streamUrl,
+                        cacheKey = key,
+                        positionMs = savedPos,
+                        durationMs = episode.durationMs.takeIf { it > 0L } ?: first.durationMs,
+                        bitrateBps = first.bitrateBps,
+                        indexEnd = first.indexEnd
+                    )
+                } else {
+                    val resolved = if (episode.audioUrl.isBlank()) {
+                        client.fetchEpisodeDetail(episode.slug, episode.seriesSlug, episode.seriesTitle, episode.index)
+                    } else episode
+                    if (resolved.audioUrl.isNotBlank()) {
+                        ExoCacheProvider.prewarmEpisodeAtPosition(
+                            context = context,
+                            okHttpClient = client.httpClient,
+                            url = resolved.audioUrl,
+                            cacheKey = "osho:${resolved.slug}",
+                            positionMs = savedPos,
+                            durationMs = resolved.durationMs,
+                            bitrateBps = 128_000
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var batchPrewarmJob: Job? = null
+
+    @OptIn(UnstableApi::class)
+    fun prewarmEpisodesBatch(episodes: List<DiscourseEpisode>, maxCount: Int = 3) {
+        if (episodes.isEmpty() || prefs.offlineModeEnabled) return
+        val targets = episodes
+            .distinctBy { it.slug }
+            .filter { it.slug != _uiState.value.currentEpisode?.slug }
+            .take(maxCount.coerceIn(1, 5))
+        if (targets.isEmpty()) return
+        batchPrewarmJob?.cancel()
+        batchPrewarmJob = scope.launch(Dispatchers.IO) {
+            val dataSaver = shouldUseDataSaver()
+            ExoCacheProvider.setSaverPacketMode(dataSaver)
+            targets.forEach { ep ->
+                if (!isActive) return@launch
+                runCatching {
+                    val savedPos = dao.getProgress(ep.slug)?.takeIf { !it.isCompleted }?.positionMs ?: 0L
+                    val isYt = YouTubeSpokenClient.isYouTubeSlug(ep.slug) ||
+                        ep.audioUrl.startsWith("ytv:") ||
+                        ep.sourceType != ContentSource.OSHO_WORLD
+                    if (isYt) {
+                        val ytRef = ep.audioUrl.ifBlank { ep.slug }
+                        val tracks = youtubeClient.resolveAudioTracks(ytRef, dataSaver = dataSaver)
+                        val first = tracks.firstOrNull() ?: return@runCatching
+                        val ytId = ep.slug.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                            .removePrefix("ytc_ep:").substringBefore(":")
+                        val key = "ytv_t:$ytId:${first.trackKey}"
+                        ExoCacheProvider.prewarmEpisodeAtPosition(
+                            context = context,
+                            okHttpClient = client.httpClient,
+                            url = first.streamUrl,
+                            cacheKey = key,
+                            positionMs = savedPos,
+                            durationMs = ep.durationMs.takeIf { it > 0L } ?: first.durationMs,
+                            bitrateBps = first.bitrateBps,
+                            indexEnd = first.indexEnd
+                        )
+                    } else {
+                        val resolved = if (ep.audioUrl.isBlank()) {
+                            client.fetchEpisodeDetail(ep.slug, ep.seriesSlug, ep.seriesTitle, ep.index)
+                        } else ep
+                        if (resolved.audioUrl.isNotBlank()) {
+                            ExoCacheProvider.prewarmEpisodeAtPosition(
+                                context = context,
+                                okHttpClient = client.httpClient,
+                                url = resolved.audioUrl.trim().replace(" ", "%20"),
+                                cacheKey = "osho:${resolved.slug}",
+                                positionMs = savedPos,
+                                durationMs = resolved.durationMs,
+                                bitrateBps = 128_000
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun prefetchNextInQueue(current: DiscourseEpisode, queue: List<DiscourseEpisode>) {
+        prefetchJob?.cancel()
+        if (_uiState.value.sleepAtEndOfEpisode) return
+        val idx = queue.indexOfFirst { it.slug == current.slug }
+        val nextEp = if (idx in 0 until queue.lastIndex) queue[idx + 1] else null
+        val recTargets = _uiState.value.recommendedQueue.take(2)
+        val gaplessTarget = nextEp ?: if (_uiState.value.autoPlayRecommended) recTargets.firstOrNull() else null
+        if (gaplessTarget == null && recTargets.isEmpty()) return
+
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            delay(300L)
+            if (gaplessTarget != null) {
+                runCatching {
+                    val nextMedia = resolveEpisodeMedia(gaplessTarget, fetchProgress = false)
+                    if (nextMedia != null) {
+                        if (nextMedia.sourceLabel == "STREAMING") {
+                            val estDur = nextMedia.episode.durationMs.takeIf { it > 0L }
+                                ?: (nextMedia.activeTrack?.durationMs ?: 0L)
+                            ExoCacheProvider.prewarmEpisodeAtPosition(
+                                context = context,
+                                okHttpClient = client.httpClient,
+                                url = nextMedia.rawStreamUrl,
+                                cacheKey = nextMedia.cacheKey,
+                                positionMs = 0L,
+                                durationMs = estDur,
+                                bitrateBps = nextMedia.activeTrack?.bitrateBps ?: 128_000,
+                                indexEnd = nextMedia.activeTrack?.indexEnd ?: -1
+                            )
+                        }
+                        if (nextEp != null && !isYouTubeEpisode(nextMedia.episode) && nextMedia.episode.audioUrl.isNotBlank()) {
+                            _uiState.update { state ->
+                                val updated = state.queue.map {
+                                    if (it.slug == nextMedia.episode.slug) nextMedia.episode else it
+                                }
+                                state.copy(queue = updated)
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (_uiState.value.sleepAtEndOfEpisode) return@withContext
+                            val mc = controller ?: return@withContext
+                            if (mc.currentMediaItem?.mediaId != current.slug) return@withContext
+                            val nextIdx = mc.currentMediaItemIndex + 1
+                            if (mc.mediaItemCount > nextIdx) {
+                                if (mc.getMediaItemAt(nextIdx).mediaId != nextMedia.episode.slug) {
+                                    mc.removeMediaItems(nextIdx, mc.mediaItemCount)
+                                    mc.addMediaItem(nextMedia.mediaItem)
+                                }
+                            } else {
+                                mc.addMediaItem(nextMedia.mediaItem)
+                            }
+                        }
+                    }
+                }
+            }
+            // Also warm remaining top recommended Up Next items so Radio transitions & Queue taps are instant
+            for (recEp in recTargets) {
+                if (!isActive) break
+                if (recEp.slug == gaplessTarget?.slug) continue
+                runCatching {
+                    val recMedia = resolveEpisodeMedia(recEp, fetchProgress = false) ?: return@runCatching
+                    if (recMedia.sourceLabel == "STREAMING") {
+                        val estDur = recMedia.episode.durationMs.takeIf { it > 0L }
+                            ?: (recMedia.activeTrack?.durationMs ?: 0L)
+                        ExoCacheProvider.prewarmEpisodeAtPosition(
+                            context = context,
+                            okHttpClient = client.httpClient,
+                            url = recMedia.rawStreamUrl,
+                            cacheKey = recMedia.cacheKey,
+                            positionMs = 0L,
+                            durationMs = estDur,
+                            bitrateBps = recMedia.activeTrack?.bitrateBps ?: 128_000,
+                            indexEnd = recMedia.activeTrack?.indexEnd ?: -1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun maybeExtendPaginatedQueue(current: DiscourseEpisode, queue: List<DiscourseEpisode>) {
+        val srcSlug = _uiState.value.queueSourceSlug ?: return
+        if (srcSlug.startsWith("ytch:") || queue.size >= QueueShaper.MAX_TOTAL_QUEUE_SIZE) return
+        val hasMore = _uiState.value.queueHasMore
+        val loader = onNeedMoreQueueTrigger ?: return
+        if (!hasMore || isFetchingMoreQueue) return
+        val idx = queue.indexOfFirst { it.slug == current.slug }
+        if (idx < (queue.lastIndex - 3).coerceAtLeast(0)) return
+
+        isFetchingMoreQueue = true
+        scope.launch {
+            try {
+                val (newEps, moreLeft) = loader(srcSlug)
+                appendEpisodesToQueue(newEps, moreLeft)
+            } catch (_: Exception) {
+            } finally {
+                isFetchingMoreQueue = false
+            }
+        }
+    }
+
+    fun appendEpisodesToQueue(newEpisodes: List<DiscourseEpisode>, hasMore: Boolean) {
+        val wasAtEndOfQueue = _uiState.value.let { state ->
+            val curSlug = state.currentEpisode?.slug
+            curSlug != null && state.queue.lastOrNull()?.slug == curSlug
+        }
+        _uiState.update { state ->
+            val roomLeft = (QueueShaper.MAX_TOTAL_QUEUE_SIZE - state.queue.size).coerceAtLeast(0)
+            val seen = state.queue.map { it.slug }.toHashSet()
+            val uniqueNew = newEpisodes.filter { seen.add(it.slug) }.take(roomLeft)
+            state.copy(
+                queue = state.queue + uniqueNew,
+                queueHasMore = hasMore && (state.queue.size + uniqueNew.size < QueueShaper.MAX_TOTAL_QUEUE_SIZE)
+            )
+        }
+        if (wasAtEndOfQueue && newEpisodes.isNotEmpty()) {
+            val latest = _uiState.value
+            latest.currentEpisode?.let { prefetchNextInQueue(it, latest.queue) }
+        }
+    }
+
+    fun retryPlayback() {
+        val ep = _uiState.value.currentEpisode ?: return
+        val resumeAt = currentPositionMs.coerceAtLeast(0L)
+        _uiState.update { it.copy(errorMessage = null, isBuffering = false) }
+        playEpisode(
+            episode = if (resumeAt > 2_000L) ep.copy(startPositionMs = resumeAt) else ep,
+            queue = _uiState.value.queue.ifEmpty { listOf(ep) },
+            sourceSlug = _uiState.value.queueSourceSlug,
+            sourceTitle = ep.seriesTitle,
+            forceStartPosition = resumeAt > 2_000L
+        )
+    }
+
+    fun togglePlayPause() {
+        val mc = controller
+        val ep = _uiState.value.currentEpisode ?: return
+        if (mc == null || mc.mediaItemCount == 0) {
+            playEpisode(ep, _uiState.value.queue)
+            return
+        }
+        if (mc.isPlaying && !isFadingToPause) {
+            saveCurrentProgress()
+            if (prefs.crossfadeSeconds > 0) {
+                isFadingToPause = true
+                val currentVol = mc.volume.coerceIn(0.05f, 1.0f)
+                rampVolume(mc, currentVol, 0.0f, 120L) {
+                    isFadingToPause = false
+                    mc.pause()
+                    mc.volume = 1.0f
+                }
+            } else {
+                volumeRampJob?.cancel()
+                mc.pause()
+                mc.volume = 1.0f
+            }
+        } else {
+            isFadingToPause = false
+            volumeRampJob?.cancel()
+            // Smart Rewind if paused > 10 minutes
+            if (prefs.smartRewindEnabled && lastPausedAtMs > 0L &&
+                System.currentTimeMillis() - lastPausedAtMs > 10 * 60_000L
+            ) {
+                val rewound = (mc.currentPosition - 7_000L).coerceAtLeast(0L)
+                mc.seekTo(rewound)
+            }
+            mc.volume = 1.0f
+            mc.play()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun prewarmSeekTarget(positionMs: Long) {
+        val ep = _uiState.value.currentEpisode ?: return
+        if (_uiState.value.playbackSourceLabel != "STREAMING") return
+        val url = streamUrlByEpisode[ep.slug] ?: return
+        val cacheKey = cacheKeyByEpisode[ep.slug] ?: return
+        val track = activeTrackByEpisode[ep.slug]
+        val dur = currentDurationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+        val clamped = positionMs.coerceAtLeast(0L)
+        scrubPrewarmJob?.cancel()
+        scrubPrewarmJob = scope.launch(Dispatchers.IO) {
+            delay(150L)
+            ExoCacheProvider.prewarmEpisodeAtPosition(
+                context = context,
+                okHttpClient = client.httpClient,
+                url = url,
+                cacheKey = cacheKey,
+                positionMs = clamped,
+                durationMs = dur,
+                bitrateBps = track?.bitrateBps ?: 128_000,
+                indexEnd = track?.indexEnd ?: -1
+            )
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun scheduleLookaheadPacketWarm(episode: DiscourseEpisode, posMs: Long, durMs: Long) {
+        if (posMs < 3_000L) return
+        if (_uiState.value.playbackSourceLabel != "STREAMING") return
+        val url = streamUrlByEpisode[episode.slug] ?: return
+        val cacheKey = cacheKeyByEpisode[episode.slug] ?: return
+        val track = activeTrackByEpisode[episode.slug]
+        val bitrate = track?.bitrateBps ?: 128_000
+        val indexFloor = (track?.indexEnd ?: -1).let { if (it > 0) it + 1L else 0L }
+        val packetSize = ExoCacheProvider.currentPacketSizeBytes()
+        val estByte = PacketRangePlanner.estimateByteOffsetForPosition(
+            positionMs = posMs,
+            durationMs = durMs,
+            bitrateBps = bitrate,
+            minStartByte = indexFloor
+        )
+        val nextPacketOffset = PacketRangePlanner.alignToPacketBoundary(estByte, packetSize) + packetSize
+        val marker = episode.slug to nextPacketOffset
+        if (lastLookaheadSlotBySlug == marker) return
+        lastLookaheadSlotBySlug = marker
+        lookaheadPacketJob?.cancel()
+        lookaheadPacketJob = scope.launch(Dispatchers.IO) {
+            ExoCacheProvider.prewarmPacketAtOffset(
+                context = context,
+                okHttpClient = client.httpClient,
+                url = url,
+                cacheKey = cacheKey,
+                byteOffset = nextPacketOffset,
+                lengthBytes = packetSize
+            )
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val prevPos = currentPositionMs
+        val clamped = positionMs.coerceAtLeast(0L)
+        if (clamped <= prevPos - 3_000L) {
+            sessionRewindCount += 1
+        } else if (clamped >= prevPos + 15_000L) {
+            sessionForwardJumpCount += 1
+        }
+        scrubPrewarmJob?.cancel()
+        controller?.seekTo(clamped)
+        _playbackTicks.update { it.copy(positionMs = clamped) }
+        saveCurrentProgress()
+        val ep = _uiState.value.currentEpisode
+        if (ep != null && _uiState.value.playbackSourceLabel == "STREAMING") {
+            val url = streamUrlByEpisode[ep.slug]
+            val cacheKey = cacheKeyByEpisode[ep.slug]
+            val track = activeTrackByEpisode[ep.slug]
+            if (!url.isNullOrBlank() && !cacheKey.isNullOrBlank()) {
+                val dur = currentDurationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+                scope.launch(Dispatchers.IO) {
+                    ExoCacheProvider.prewarmEpisodeAtPosition(
+                        context = context,
+                        okHttpClient = client.httpClient,
+                        url = url,
+                        cacheKey = cacheKey,
+                        positionMs = clamped,
+                        durationMs = dur,
+                        bitrateBps = track?.bitrateBps ?: 128_000,
+                        indexEnd = track?.indexEnd ?: -1
+                    )
+                }
+            }
+        }
+    }
+
+    fun skipForward(ms: Long = prefs.skipForwardSec * 1000L) {
+        val dur = currentDurationMs
+        val next = (currentPositionMs + ms).let { if (dur > 0) it.coerceAtMost(dur) else it }
+        seekTo(next)
+    }
+
+    fun skipBackward(ms: Long = prefs.skipBackSec * 1000L) {
+        seekTo((currentPositionMs - ms).coerceAtLeast(0L))
+    }
+
+    fun syncSkipIntervals(backSec: Int, forwardSec: Int) {
+        _uiState.update {
+            it.copy(
+                skipBackSec = backSec.coerceIn(5, 120),
+                skipForwardSec = forwardSec.coerceIn(5, 120)
+            )
+        }
+    }
+
+    fun triggerAutoOpenPlayer(isVideo: Boolean = false) {
+        _autoOpenPlayerEvents.tryEmit(isVideo)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        controller?.setPlaybackSpeed(clamped)
+        _uiState.update { it.copy(playbackSpeed = clamped) }
+        saveCurrentProgress()
+        val seriesSlug = _uiState.value.currentEpisode?.seriesSlug
+        if (prefs.rememberPerSeriesSpeed && !seriesSlug.isNullOrBlank()) {
+            scope.launch(Dispatchers.IO) {
+                val existing = dao.getSeriesPlaybackPrefs(seriesSlug)
+                dao.upsertSeriesPlaybackPrefs(
+                    (existing ?: SeriesPlaybackPrefsEntity(seriesSlug = seriesSlug))
+                        .copy(customSpeed = clamped)
+                )
+            }
+        }
+    }
+
+    fun setCustomEq(presetName: String, bandsDb: List<Float>) {
+        applyEqBandsInternal(presetName, bandsDb, autoEqDevice = null)
+    }
+
+    fun applyAutoEqProfile(deviceName: String, bandsDb10: List<Float>) {
+        applyEqBandsInternal(deviceName, bandsDb10, autoEqDevice = deviceName)
+    }
+
+    private fun applyEqBandsInternal(presetName: String, bandsDb: List<Float>, autoEqDevice: String?) {
+        val normalized = when {
+            bandsDb.size >= 10 -> bandsDb.take(10).map { it.coerceIn(-12f, 12f) }
+            bandsDb.size == 5 -> OshoPreferences.interpolate5To10Bands(bandsDb)
+            else -> (bandsDb + List(10) { 0f }).take(10).map { it.coerceIn(-12f, 12f) }
+        }
+        prefs.eqPresetName = presetName
+        prefs.eqBandsDb10 = normalized
+        prefs.autoEqDeviceName = autoEqDevice
+        _uiState.update {
+            it.copy(
+                eqPresetName = presetName,
+                eqBandsDb = normalized,
+                autoEqDeviceName = autoEqDevice
+            )
+        }
+        val mc = controller ?: return
+        val args = Bundle().apply {
+            putString(OshoPlaybackService.ARG_EQ_PRESET, presetName)
+            putFloatArray(OshoPlaybackService.ARG_EQ_BANDS, normalized.toFloatArray())
+        }
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_SET_EQ_BANDS, Bundle.EMPTY),
+                    args
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    fun setLoudnessMode(mode: LoudnessMode) {
+        prefs.loudnessMode = mode.name.lowercase()
+        _uiState.update { it.copy(loudnessMode = mode) }
+        val mc = controller ?: return
+        val args = Bundle().apply {
+            putString(OshoPlaybackService.ARG_LOUDNESS_MODE, mode.name)
+        }
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_SET_LOUDNESS_MODE, Bundle.EMPTY),
+                    args
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 8)
+        prefs.crossfadeSeconds = clamped
+        _uiState.update { it.copy(crossfadeSeconds = clamped) }
+    }
+
+    fun setSleepFadeOutSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 30)
+        prefs.sleepFadeOutSeconds = clamped
+        _uiState.update { it.copy(sleepFadeOutSeconds = clamped) }
+    }
+
+    fun setLoopPointA() {
+        val pos = currentPositionMs
+        _uiState.update {
+            val clearB = it.loopPointBMs != null && it.loopPointBMs <= pos + 500L
+            it.copy(loopPointAMs = pos, loopPointBMs = if (clearB) null else it.loopPointBMs)
+        }
+    }
+
+    fun setLoopPointB() {
+        val pos = currentPositionMs
+        _uiState.update {
+            val a = it.loopPointAMs ?: 0L
+            if (pos > a + 500L) it.copy(loopPointAMs = a, loopPointBMs = pos)
+            else it.copy(loopPointAMs = pos, loopPointBMs = null)
+        }
+    }
+
+    fun clearABLoop() {
+        _uiState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
+    }
+
+    fun openSystemOutputSwitcher() {
+        runCatching {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_VOLUME)
+            } else {
+                Intent(Settings.ACTION_SOUND_SETTINGS)
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun setClarityPreset(preset: ClarityPreset) {
+        prefs.lastClarityPreset = preset
+        _uiState.update { it.copy(clarityPreset = preset) }
+        _dspTelemetry.update { it.copy(preset = preset) }
+        val mc = controller ?: return
+        val args = Bundle().apply { putString(OshoPlaybackService.ARG_PRESET, preset.name) }
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_SET_CLARITY_PRESET, Bundle.EMPTY),
+                    args
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    fun undoSponsorSkip() {
+        val banner = _uiState.value.skippedSponsorBanner ?: return
+        val ep = _uiState.value.currentEpisode ?: return
+        ignoredSponsorUuidsByEpisode.getOrPut(ep.slug) { mutableSetOf() }.add(banner.uuid)
+        sponsorBannerClearJob?.cancel()
+        _uiState.update { it.copy(skippedSponsorBanner = null) }
+        seekTo(banner.startMs)
+    }
+
+    fun dismissSponsorSkipBanner() {
+        sponsorBannerClearJob?.cancel()
+        _uiState.update { it.copy(skippedSponsorBanner = null) }
+    }
+
+    fun setTrimSilenceMode(mode: TrimSilenceMode) {
+        prefs.trimSilenceMode = mode.name.lowercase()
+        _uiState.update { it.copy(trimSilenceMode = mode, skipSilenceEnabled = mode != TrimSilenceMode.OFF) }
+        val mc = controller ?: return
+        val args = Bundle().apply { putString(OshoPlaybackService.ARG_TRIM_MODE, mode.name) }
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_SET_TRIM_SILENCE_MODE, Bundle.EMPTY),
+                    args
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    fun toggleSkipSilence() {
+        val next = if (_uiState.value.trimSilenceMode == TrimSilenceMode.OFF) TrimSilenceMode.GENTLE else TrimSilenceMode.OFF
+        setTrimSilenceMode(next)
+    }
+
+    fun toggleCenteredMono() {
+        val next = !_uiState.value.centeredMonoEnabled
+        prefs.centeredMonoEnabled = next
+        _uiState.update { it.copy(centeredMonoEnabled = next) }
+        val mc = controller ?: return
+        val args = Bundle().apply { putBoolean(OshoPlaybackService.ARG_ENABLED, next) }
+        scope.launch {
+            runCatching {
+                val result = mc.sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_SET_CENTERED_MONO, Bundle.EMPTY),
+                    args
+                ).await()
+                applyServiceTelemetry(result.extras)
+            }
+        }
+    }
+
+    fun selectAudioTrack(trackKey: String) {
+        val ep = _uiState.value.currentEpisode ?: return
+        if (!isYouTubeEpisode(ep)) return
+        val currentTrack = _uiState.value.activeAudioTrackKey
+        if (currentTrack == trackKey) return
+
+        selectedTrackByEpisode[ep.slug] = trackKey
+        val resumePos = currentPositionMs.coerceAtLeast(0L)
+        val wasPlaying = _uiState.value.isPlaying
+        _uiState.update { it.copy(isBuffering = false, activeAudioTrackKey = trackKey) }
+        scheduleDelayedBuffering(250L)
+
+        scope.launch {
+            try {
+                val ytRef = ep.audioUrl.ifBlank { ep.slug }
+                val tracks = withContext(Dispatchers.IO) {
+                    youtubeClient.resolveAudioTracks(ytRef, dataSaver = shouldUseDataSaver())
+                }
+                val targetTrack = tracks.firstOrNull { it.trackKey == trackKey } ?: tracks.firstOrNull()
+                    ?: return@launch
+                val ytId = ep.slug.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                    .removePrefix("ytc_ep:").substringBefore(":")
+                val newCacheKey = "ytv_t:$ytId:${targetTrack.trackKey}"
+                ExoCacheProvider.registerStreamCacheKey(targetTrack.streamUrl, newCacheKey)
+                streamUrlByEpisode[ep.slug] = targetTrack.streamUrl
+                cacheKeyByEpisode[ep.slug] = newCacheKey
+                activeTrackByEpisode[ep.slug] = targetTrack
+
+                val mc = controller ?: return@launch
+                val existingMeta = mc.currentMediaItem?.mediaMetadata
+                    ?: MediaMetadata.Builder()
+                        .setTitle(ep.title)
+                        .setArtist(ep.seriesTitle)
+                        .setAlbumTitle(ep.seriesTitle)
+                        .build()
+                val effectiveDur = ep.durationMs.takeIf { it > 0L } ?: targetTrack.durationMs
+                val cachedVidTracks = if (_uiState.value.isVideoMode) videoTracksByEpisode[ep.slug].orEmpty() else emptyList()
+                val dashUri = if (cachedVidTracks.isNotEmpty()) {
+                    cachedVidTracks.forEach { ExoCacheProvider.registerUncachedVideoUrl(it.streamUrl) }
+                    DashManifestBuilder.buildDualDataUri(targetTrack, cachedVidTracks, effectiveDur)
+                        ?.also { dualMpdLoadedSlugs.add(ep.slug) }
+                } else {
+                    dualMpdLoadedSlugs.remove(ep.slug)
+                    DashManifestBuilder.buildDataUri(targetTrack, effectiveDur)
+                }
+                val newItem = MediaItem.Builder()
+                    .setMediaId(ep.slug)
+                    .setMediaMetadata(existingMeta)
+                    .apply {
+                        if (dashUri != null) {
+                            setUri(dashUri)
+                            setMimeType(MimeTypes.APPLICATION_MPD)
+                        } else {
+                            setUri(targetTrack.streamUrl)
+                            setCustomCacheKey(newCacheKey)
+                        }
+                    }
+                    .build()
+
+                mc.setMediaItem(newItem, resumePos)
+                mc.prepare()
+                if (wasPlaying) {
+                    mc.play()
+                }
+                _uiState.update {
+                    it.copy(
+                        isBuffering = false,
+                        availableAudioTracks = tracks,
+                        activeAudioTrackKey = targetTrack.trackKey,
+                        warmedChapterIndices = emptySet(),
+                        isChapterWarming = false
+                    )
+                }
+                refreshAndMaybeAutoWarmChapters()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBuffering = false,
+                        errorMessage = e.message ?: "Could not switch audio track"
+                    )
+                }
+            }
+        }
+    }
+
+    // Live Up Next Queue Operations
+    fun addToQueueNext(episode: DiscourseEpisode) {
+        _uiState.update { state ->
+            val filtered = state.queue.filterNot { it.slug == episode.slug }
+            val curIdx = filtered.indexOfFirst { it.slug == state.currentEpisode?.slug }
+            val insertIdx = if (curIdx >= 0) curIdx + 1 else filtered.size
+            val mutable = filtered.toMutableList()
+            mutable.add(insertIdx.coerceIn(0, mutable.size), episode)
+            state.copy(
+                queue = mutable.take(QueueShaper.MAX_TOTAL_QUEUE_SIZE),
+                manualQueueSlugs = state.manualQueueSlugs + episode.slug,
+                recommendedQueue = state.recommendedQueue.filterNot { it.slug == episode.slug }
+            )
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun promoteRecommendedToQueue(episode: DiscourseEpisode) {
+        addToQueueNext(episode)
+        if (_uiState.value.recommendedQueue.size < 10) {
+            refreshRecommendedQueue(force = true)
+        }
+    }
+
+    fun dismissRecommendedFromQueue(episode: DiscourseEpisode) {
+        onDismissRecommendedTrigger?.invoke(episode)
+        consecutiveQueueSkips++
+        _uiState.update { state ->
+            state.copy(recommendedQueue = state.recommendedQueue.filterNot { it.slug == episode.slug })
+        }
+        val activeVibe = _uiState.value.queueVibeFilter
+        val shouldRetryWithinVibe = consecutiveQueueSkips >= 2
+        if (shouldRetryWithinVibe) consecutiveQueueSkips = 0
+        if (shouldRetryWithinVibe || _uiState.value.recommendedQueue.size < 4) {
+            refreshRecommendedQueue(vibeFilter = activeVibe, force = true)
+        }
+    }
+
+    fun seedRadioFromEpisode(episode: DiscourseEpisode) {
+        val loader = onLoadRecommendedQueueTrigger ?: return
+        recommendedQueueJob?.cancel()
+        val nonce = ++queueRefreshNonce
+        _uiState.update { it.copy(isLoadingRecommendedQueue = true, queueVibeFilter = "best", recommendedQueue = emptyList()) }
+        recommendedQueueJob = scope.launch {
+            try {
+                val snap = _uiState.value
+                val exclude = buildSet {
+                    snap.currentEpisode?.slug?.let(::add)
+                    snap.queue.forEach { add(it.slug) }
+                    snap.playedHistory.forEach { add(it.slug) }
+                }
+                val (items, _) = runCatching {
+                    loader.invoke(episode, exclude, "best", nonce)
+                }.getOrDefault(emptyList<DiscourseEpisode>() to "")
+                val curQueueSlugs = _uiState.value.queue.map { it.slug }.toHashSet()
+                val curSlug = _uiState.value.currentEpisode?.slug
+                val filtered = items.filter { it.slug != curSlug && it.slug !in curQueueSlugs }
+                _uiState.update { st ->
+                    st.copy(
+                        recommendedQueue = filtered,
+                        queueRecommendationReason = "Radio seeded from ${episode.title.take(36)}",
+                        isLoadingRecommendedQueue = false
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoadingRecommendedQueue = false) }
+            }
+        }
+    }
+
+    fun sortUpcomingQueue(mode: String) {
+        preShuffleQueue = null
+        _uiState.update { state ->
+            val cur = state.currentEpisode ?: return@update state
+            val curIdx = state.queue.indexOfFirst { it.slug == cur.slug }
+            if (curIdx < 0 || curIdx >= state.queue.lastIndex) return@update state
+            val head = state.queue.take(curIdx + 1)
+            val tail = state.queue.drop(curIdx + 1)
+            val sortedTail = when (mode) {
+                "short" -> tail.sortedBy { if (it.durationMs > 0L) it.durationMs else Long.MAX_VALUE }
+                "series" -> tail.sortedWith(compareBy({ it.seriesSlug }, { it.index }, { it.title }))
+                "diverse" -> {
+                    val grouped = tail.groupBy { it.seriesTitle.ifBlank { it.seriesSlug } }
+                        .values
+                        .map { it.toMutableList() }
+                        .toMutableList()
+                    val interleaved = mutableListOf<DiscourseEpisode>()
+                    while (grouped.isNotEmpty()) {
+                        val it = grouped.iterator()
+                        while (it.hasNext()) {
+                            val bucket = it.next()
+                            if (bucket.isNotEmpty()) interleaved.add(bucket.removeAt(0))
+                            if (bucket.isEmpty()) it.remove()
+                        }
+                    }
+                    interleaved
+                }
+                else -> tail
+            }
+            state.copy(queue = head + sortedTail, isQueueShuffled = false)
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun refreshRecommendedQueue(vibeFilter: String = _uiState.value.queueVibeFilter, force: Boolean = false) {
+        val state = _uiState.value
+        val cur = state.currentEpisode ?: return
+        val loader = onLoadRecommendedQueueTrigger ?: return
+        val tabSwitched = vibeFilter != state.queueVibeFilter
+        if (!force && !tabSwitched && state.recommendedQueue.size >= 10) return
+        recommendedQueueJob?.cancel()
+        val nonce = if (force) ++queueRefreshNonce else queueRefreshNonce
+        _uiState.update { st ->
+            st.copy(
+                queueVibeFilter = vibeFilter,
+                isLoadingRecommendedQueue = true,
+                recommendedQueue = if (tabSwitched) emptyList() else st.recommendedQueue,
+                queueRecommendationReason = if (tabSwitched) "" else st.queueRecommendationReason
+            )
+        }
+        recommendedQueueJob = scope.launch {
+            try {
+                val snap = _uiState.value
+                val exclude = buildSet {
+                    add(cur.slug)
+                    snap.queue.forEach { add(it.slug) }
+                    snap.playedHistory.forEach { add(it.slug) }
+                }
+                val (items, reason) = runCatching {
+                    loader.invoke(cur, exclude, vibeFilter, nonce)
+                }.getOrDefault(emptyList<DiscourseEpisode>() to "")
+                var gaplessNeedsRecSync = false
+                _uiState.update { st ->
+                    if (st.currentEpisode?.slug != cur.slug) {
+                        st
+                    } else {
+                        val curQueueSlugs = st.queue.map { it.slug }.toHashSet()
+                        val filtered = items.filter { it.slug != cur.slug && it.slug !in curQueueSlugs }
+                            .take(QueueShaper.MAX_UPCOMING_QUEUE_SIZE)
+                        val curIdx = st.queue.indexOfFirst { it.slug == cur.slug }
+                        gaplessNeedsRecSync = st.autoPlayRecommended &&
+                            (curIdx < 0 || curIdx >= st.queue.lastIndex) &&
+                            filtered.isNotEmpty()
+                        st.copy(
+                            recommendedQueue = filtered,
+                            queueRecommendationReason = reason,
+                            isLoadingRecommendedQueue = false
+                        )
+                    }
+                }
+                if (gaplessNeedsRecSync) {
+                    syncGaplessNextTrack()
+                }
+                val toWarm = _uiState.value.recommendedQueue.take(2)
+                if (toWarm.isNotEmpty()) {
+                    prewarmEpisodesBatch(toWarm, maxCount = 2)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoadingRecommendedQueue = false) }
+            }
+        }
+    }
+
+    fun toggleRepeatMode() {
+        _uiState.update { state ->
+            val next = when (state.repeatMode) {
+                QueueRepeatMode.OFF -> QueueRepeatMode.ALL
+                QueueRepeatMode.ALL -> QueueRepeatMode.ONE
+                QueueRepeatMode.ONE -> QueueRepeatMode.OFF
+            }
+            state.copy(repeatMode = next)
+        }
+        persistQueueSnapshot()
+    }
+
+    fun toggleAutoPlayRecommended() {
+        val next = !_uiState.value.autoPlayRecommended
+        prefs.continuousPlayEnabled = next
+        _uiState.update { it.copy(autoPlayRecommended = next) }
+        if (next && _uiState.value.recommendedQueue.isEmpty()) {
+            refreshRecommendedQueue(force = true)
+        }
+    }
+
+    fun moveQueueItem(fromIdx: Int, toIdx: Int) {
+        _uiState.update { state ->
+            val q = state.queue.toMutableList()
+            if (fromIdx !in q.indices || toIdx !in q.indices) return@update state
+            val item = q.removeAt(fromIdx)
+            q.add(toIdx, item)
+            state.copy(queue = q)
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun removeFromQueue(slug: String) {
+        _uiState.update { state ->
+            state.copy(
+                queue = state.queue.filterNot { it.slug == slug },
+                manualQueueSlugs = state.manualQueueSlugs - slug
+            )
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun shuffleQueueRemaining() {
+        _uiState.update { state ->
+            val cur = state.currentEpisode ?: return@update state
+            val curIdx = state.queue.indexOfFirst { it.slug == cur.slug }
+            if (curIdx < 0 || curIdx >= state.queue.lastIndex) return@update state
+            val savedOriginal = preShuffleQueue
+            if (savedOriginal != null) {
+                val origCurIdx = savedOriginal.indexOfFirst { it.slug == cur.slug }
+                val restored = if (origCurIdx >= 0) {
+                    val existingSlugs = state.queue.map { it.slug }.toHashSet()
+                    val head = state.queue.take(curIdx + 1)
+                    val tail = savedOriginal.drop(origCurIdx + 1).filter { it.slug in existingSlugs }
+                    val extras = state.queue.drop(curIdx + 1).filter { e -> tail.none { it.slug == e.slug } }
+                    head + tail + extras
+                } else {
+                    state.queue
+                }
+                preShuffleQueue = null
+                state.copy(queue = restored, isQueueShuffled = false)
+            } else {
+                preShuffleQueue = state.queue
+                val head = state.queue.take(curIdx + 1)
+                val tail = state.queue.drop(curIdx + 1).shuffled()
+                state.copy(queue = head + tail, isQueueShuffled = true)
+            }
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun reverseQueueRemaining() {
+        preShuffleQueue = null
+        _uiState.update { state ->
+            val cur = state.currentEpisode ?: return@update state
+            val curIdx = state.queue.indexOfFirst { it.slug == cur.slug }
+            if (curIdx < 0 || curIdx >= state.queue.lastIndex) return@update state
+            val head = state.queue.take(curIdx + 1)
+            val tail = state.queue.drop(curIdx + 1).reversed()
+            state.copy(queue = head + tail, isQueueShuffled = false)
+        }
+        syncGaplessNextTrack()
+        persistQueueSnapshot()
+    }
+
+    fun clearQueueRemaining() {
+        preShuffleQueue = null
+        _uiState.update { state ->
+            val cur = state.currentEpisode ?: return@update state.copy(
+                queue = emptyList(),
+                manualQueueSlugs = emptySet(),
+                queueHasMore = false,
+                isQueueShuffled = false
+            )
+            state.copy(
+                queue = listOf(cur),
+                manualQueueSlugs = emptySet(),
+                queueHasMore = false,
+                isQueueShuffled = false
+            )
+        }
+        trimUpcomingMediaItems()
+        persistQueueSnapshot()
+    }
+
+    private fun persistQueueSnapshot() {
+        val state = _uiState.value
+        val cur = state.currentEpisode
+        val trimmedQueue = if (cur != null) {
+            val curIdx = state.queue.indexOfFirst { it.slug == cur.slug }.coerceAtLeast(0)
+            state.queue.drop(curIdx).take(15)
+        } else {
+            state.queue.take(15)
+        }
+        val slugsCsv = state.manualQueueSlugs.joinToString(",")
+        val repeatName = state.repeatMode.name
+        scope.launch(Dispatchers.Default) {
+            runCatching {
+                prefs.savedQueueJson = queueJson.encodeToString(trimmedQueue)
+                prefs.savedManualQueueSlugsCsv = slugsCsv
+                prefs.savedRepeatMode = repeatName
+            }
+            onCloudMutationTrigger?.invoke(com.oshostream.app.data.local.CloudSyncEngine.TYPE_PLAYER_SNAPSHOT, "global", false)
+        }
+    }
+
+    fun playNextInQueue() {
+        val state = _uiState.value
+        val cur = state.currentEpisode ?: return
+        val q = state.queue
+        val idx = q.indexOfFirst { it.slug == cur.slug }
+        if (idx in 0 until q.lastIndex) {
+            playEpisode(q[idx + 1], q, isExplicitPlay = false)
+        } else if (state.queueHasMore && state.queueSourceSlug != null && onNeedMoreQueueTrigger != null) {
+            scope.launch {
+                val (newEps, moreLeft) = runCatching { onNeedMoreQueueTrigger!!.invoke(state.queueSourceSlug) }
+                    .getOrDefault(emptyList<DiscourseEpisode>() to false)
+                appendEpisodesToQueue(newEps, moreLeft)
+                val updated = _uiState.value.queue
+                val newIdx = updated.indexOfFirst { it.slug == cur.slug }
+                if (newIdx in 0 until updated.lastIndex) {
+                    playEpisode(updated[newIdx + 1], updated, isExplicitPlay = false)
+                } else {
+                    playNextRecommendedOrLoop(cur)
+                }
+            }
+        } else {
+            playNextRecommendedOrLoop(cur)
+        }
+    }
+
+    fun playRecommendedEpisodeNow(episode: DiscourseEpisode, isExplicitPlay: Boolean = false) {
+        val state = _uiState.value
+        val cur = state.currentEpisode
+        val manualKeep = if (cur != null) {
+            state.queue.filter { it.slug != episode.slug && it.slug != cur.slug && it.slug in state.manualQueueSlugs }
+        } else emptyList()
+        val remainingRecs = state.recommendedQueue.filterNot { it.slug == episode.slug }
+        _uiState.update {
+            it.copy(
+                recommendedQueue = remainingRecs,
+                manualQueueSlugs = it.manualQueueSlugs - episode.slug
+            )
+        }
+        playEpisode(
+            episode = episode,
+            queue = (listOf(episode) + manualKeep).distinctBy { it.slug }.take(QueueShaper.MAX_TOTAL_QUEUE_SIZE),
+            sourceSlug = null,
+            hasMoreInSource = false,
+            isExplicitPlay = isExplicitPlay
+        )
+    }
+
+    private fun playNextRecommendedOrLoop(cur: DiscourseEpisode) {
+        val state = _uiState.value
+        if (state.repeatMode == QueueRepeatMode.ALL && state.queue.size > 1) {
+            playEpisode(state.queue.first(), state.queue, isExplicitPlay = false)
+            return
+        }
+        val nextRec = state.recommendedQueue.firstOrNull { it.slug != cur.slug }
+        if (nextRec != null) {
+            playRecommendedEpisodeNow(nextRec, isExplicitPlay = false)
+        } else if (state.autoPlayRecommended) {
+            onContinuousRadioTrigger?.invoke(cur)
+        }
+    }
+
+    fun playPreviousInQueue() {
+        val cur = _uiState.value.currentEpisode ?: return
+        if (currentPositionMs > 5000L) {
+            seekTo(0L)
+            return
+        }
+        val state = _uiState.value
+        val q = state.queue
+        val idx = q.indexOfFirst { it.slug == cur.slug }
+        if (idx > 0) {
+            playEpisode(q[idx - 1], q, isExplicitPlay = false)
+        } else {
+            val prevHistoryEp = state.playedHistory.firstOrNull { it.slug != cur.slug }
+            if (prevHistoryEp != null) {
+                playEpisode(prevHistoryEp, listOf(prevHistoryEp) + q.take(QueueShaper.MAX_UPCOMING_QUEUE_SIZE), isExplicitPlay = false)
+            }
+        }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        shakeWindowJob?.cancel()
+        volumeRampJob?.cancel()
+        isFadingToPause = false
+        unregisterShakeSensor()
+        controller?.volume = 1.0f
+        if (minutes == null || minutes <= 0) {
+            _uiState.update {
+                it.copy(
+                    sleepTimerRemainingMs = null,
+                    sleepAtEndOfEpisode = false,
+                    sleepAtEndOfChapter = false,
+                    shakeExtendArmed = false
+                )
+            }
+            _playbackTicks.update { it.copy(sleepTimerRemainingMs = null) }
+            return
+        }
+        val totalMs = minutes * 60_000L
+        _uiState.update {
+            it.copy(
+                sleepTimerRemainingMs = totalMs,
+                sleepAtEndOfEpisode = false,
+                sleepAtEndOfChapter = false,
+                shakeExtendArmed = false
+            )
+        }
+        _playbackTicks.update { it.copy(sleepTimerRemainingMs = totalMs) }
+        sleepTimerJob = scope.launch {
+            var remaining = totalMs
+            while (remaining > 0 && isActive) {
+                delay(500L)
+                remaining -= 500L
+                _playbackTicks.update { it.copy(sleepTimerRemainingMs = remaining.coerceAtLeast(0L)) }
+                if (remaining <= 30_000L && prefs.shakeToExtendSleepEnabled) {
+                    armShakeToExtend()
+                }
+                val fadeMs = (prefs.sleepFadeOutSeconds * 1000L).coerceAtLeast(1000L)
+                if (remaining in 1L..fadeMs) {
+                    val vol = (remaining / fadeMs.toFloat()).coerceIn(0.04f, 1.0f)
+                    controller?.volume = vol
+                }
+            }
+            if (isActive) {
+                completeSleepTimer()
+            }
+        }
+    }
+
+    fun setSleepAtEndOfChapter() {
+        val pos = currentPositionMs
+        val nextChap = _uiState.value.chapters.firstOrNull { it.startPositionMs > pos + 1500L }
+        if (nextChap == null) {
+            setSleepAtEndOfEpisode(true)
+            return
+        }
+        sleepTimerJob?.cancel()
+        shakeWindowJob?.cancel()
+        volumeRampJob?.cancel()
+        isFadingToPause = false
+        unregisterShakeSensor()
+        controller?.volume = 1.0f
+
+        val targetPosMs = nextChap.startPositionMs
+        val initRemaining = (targetPosMs - pos).coerceAtLeast(1000L)
+        _uiState.update {
+            it.copy(
+                sleepTimerRemainingMs = initRemaining,
+                sleepAtEndOfEpisode = false,
+                sleepAtEndOfChapter = true,
+                shakeExtendArmed = false
+            )
+        }
+        _playbackTicks.update { it.copy(sleepTimerRemainingMs = initRemaining) }
+        sleepTimerJob = scope.launch {
+            while (isActive) {
+                delay(350L)
+                val cur = controller?.currentPosition ?: currentPositionMs
+                val remMediaMs = (targetPosMs - cur).coerceAtLeast(0L)
+                val spd = (_uiState.value.playbackSpeed).coerceAtLeast(0.5f)
+                val remWallMs = (remMediaMs / spd).toLong()
+                _playbackTicks.update { it.copy(sleepTimerRemainingMs = remWallMs) }
+                if (remWallMs <= 30_000L && prefs.shakeToExtendSleepEnabled) {
+                    armShakeToExtend()
+                }
+                val fadeMs = (prefs.sleepFadeOutSeconds * 1000L).coerceAtLeast(1000L)
+                if (remWallMs in 1L..fadeMs) {
+                    controller?.volume = (remWallMs / fadeMs.toFloat()).coerceIn(0.04f, 1.0f)
+                }
+                if (remMediaMs <= 300L) break
+            }
+            if (isActive) {
+                _uiState.update { it.copy(sleepAtEndOfChapter = false) }
+                completeSleepTimer()
+            }
+        }
+    }
+
+    private fun completeSleepTimer() {
+        controller?.pause()
+        controller?.volume = 1.0f
+        saveCurrentProgress()
+        if (prefs.sleepChimeEnabled) {
+            playSoftMeditationChime()
+        }
+        _uiState.update {
+            it.copy(sleepTimerRemainingMs = null, sleepAtEndOfChapter = false)
+        }
+        _playbackTicks.update { it.copy(sleepTimerRemainingMs = null) }
+        if (prefs.shakeToExtendSleepEnabled) {
+            shakeWindowJob = scope.launch {
+                delay(45_000L)
+                unregisterShakeSensor()
+                _uiState.update { it.copy(shakeExtendArmed = false) }
+            }
+        }
+    }
+
+    private fun armShakeToExtend() {
+        if (_uiState.value.shakeExtendArmed) return
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        sensorManager = sm
+        _uiState.update { it.copy(shakeExtendArmed = true) }
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                val mag = sqrt(x * x + y * y + z * z)
+                val now = System.currentTimeMillis()
+                if (mag > 14.5f && now - lastShakeTimeMs > 2500L) {
+                    lastShakeTimeMs = now
+                    extendSleepAfterShake()
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        shakeListener = listener
+        sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun extendSleepAfterShake() {
+        scope.launch {
+            setSleepTimerMinutes(15)
+            val mc = controller
+            if (mc != null && !mc.isPlaying) {
+                mc.volume = 1.0f
+                mc.play()
+            }
+        }
+    }
+
+    private fun unregisterShakeSensor() {
+        shakeListener?.let { sensorManager?.unregisterListener(it) }
+        shakeListener = null
+    }
+
+    private fun playSoftMeditationChime() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (am?.mode == AudioManager.MODE_IN_CALL || am?.mode == AudioManager.MODE_IN_COMMUNICATION || am?.isMusicActive == true) {
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val sampleRate = 22050
+                val durationSec = 1.6
+                val numSamples = (sampleRate * durationSec).toInt()
+                val pcm = ShortArray(numSamples)
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val env = exp(-2.8 * t) * (1.0 - exp(-40.0 * t))
+                    val wave = 0.65 * sin(2.0 * PI * 432.0 * t) + 0.35 * sin(2.0 * PI * 864.0 * t)
+                    pcm[i] = (wave * env * 0.22 * Short.MAX_VALUE).toInt().toShort()
+                }
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(pcm.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                delay(1700L)
+                track.release()
+            }
+        }
+    }
+
+    fun setSleepAtEndOfEpisode(enabled: Boolean) {
+        sleepTimerJob?.cancel()
+        volumeRampJob?.cancel()
+        isFadingToPause = false
+        unregisterShakeSensor()
+        controller?.volume = 1.0f
+        _uiState.update {
+            it.copy(
+                sleepTimerRemainingMs = null,
+                sleepAtEndOfEpisode = enabled,
+                sleepAtEndOfChapter = false,
+                shakeExtendArmed = false
+            )
+        }
+        _playbackTicks.update { it.copy(sleepTimerRemainingMs = null) }
+        if (enabled) {
+            trimUpcomingMediaItems()
+        } else {
+            val state = _uiState.value
+            state.currentEpisode?.let { prefetchNextInQueue(it, state.queue) }
+        }
+    }
+
+    fun addBookmark(
+        note: String,
+        overridePositionMs: Long? = null,
+        overrideEpisode: DiscourseEpisode? = null
+    ) {
+        val ep = overrideEpisode ?: _uiState.value.currentEpisode ?: return
+        val pos = overridePositionMs ?: currentPositionMs
+        scope.launch(Dispatchers.IO) {
+            dao.insertBookmark(
+                BookmarkEntity(
+                    episodeSlug = ep.slug,
+                    episodeTitle = ep.title,
+                    seriesTitle = ep.seriesTitle,
+                    timestampMs = pos,
+                    note = note.ifBlank { "Bookmark" }
+                )
+            )
+            onCloudMutationTrigger?.invoke(
+                com.oshostream.app.data.local.CloudSyncEngine.TYPE_BOOKMARK,
+                com.oshostream.app.data.local.CloudSyncEngine.bookmarkKey(ep.slug, pos),
+                false
+            )
+        }
+    }
+
+    fun deleteBookmark(id: Long) {
+        scope.launch(Dispatchers.IO) {
+            val target = dao.getAllBookmarksList().firstOrNull { it.id == id }
+            dao.deleteBookmark(id)
+            if (target != null) {
+                onCloudMutationTrigger?.invoke(
+                    com.oshostream.app.data.local.CloudSyncEngine.TYPE_BOOKMARK,
+                    com.oshostream.app.data.local.CloudSyncEngine.bookmarkKey(target.episodeSlug, target.timestampMs),
+                    true
+                )
+            }
+        }
+    }
+
+    private fun markEpisodeCompleted(ep: DiscourseEpisode) {
+        recordListeningDelta(completed = true)
+        scope.launch(Dispatchers.IO) {
+            val curHourBucket = RecommendationScoringBrain.bucketForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+            dao.upsertProgress(
+                PlaybackProgressEntity(
+                    episodeSlug = ep.slug,
+                    seriesSlug = ep.seriesSlug,
+                    seriesTitle = ep.seriesTitle,
+                    episodeTitle = ep.title,
+                    imageUrl = ep.imageUrl,
+                    audioUrl = ep.audioUrl,
+                    positionMs = currentDurationMs,
+                    durationMs = currentDurationMs,
+                    playbackSpeed = _uiState.value.playbackSpeed,
+                    isCompleted = true,
+                    sourcePlaylistSlug = _uiState.value.queueSourceSlug?.takeIf { it.isNotBlank() }
+                        ?: prefs.lastActiveSourcePlaylistSlug.ifBlank { ep.seriesSlug },
+                    sourcePlaylistTitle = prefs.lastActiveSourcePlaylistTitle.ifBlank { ep.seriesTitle },
+                    lastHourBucket = curHourBucket
+                )
+            )
+            onCloudMutationTrigger?.invoke(com.oshostream.app.data.local.CloudSyncEngine.TYPE_PROGRESS, ep.slug, false)
+            if (prefs.autoCleanupCompletedDownloads) {
+                onAutoCleanupTrigger?.invoke(ep.slug)
+            }
+        }
+    }
+
+    private fun onEpisodeEnded() {
+        val ep = _uiState.value.currentEpisode ?: return
+        markEpisodeCompleted(ep)
+        val state = _uiState.value
+        if (state.sleepAtEndOfEpisode) {
+            _uiState.update { it.copy(sleepAtEndOfEpisode = false, isPlaying = false) }
+        } else if (state.repeatMode == QueueRepeatMode.ONE) {
+            seekTo(0L)
+            controller?.play()
+        } else {
+            val q = state.queue
+            val idx = q.indexOfFirst { it.slug == ep.slug }
+            if (idx in 0 until q.lastIndex) {
+                playEpisode(q[idx + 1], q, isExplicitPlay = false)
+            } else if (state.queueHasMore && state.queueSourceSlug != null && onNeedMoreQueueTrigger != null) {
+                scope.launch {
+                    val (newEps, moreLeft) = runCatching { onNeedMoreQueueTrigger!!.invoke(state.queueSourceSlug) }
+                        .getOrDefault(emptyList<DiscourseEpisode>() to false)
+                    appendEpisodesToQueue(newEps, moreLeft)
+                    val updated = _uiState.value.queue
+                    val newIdx = updated.indexOfFirst { it.slug == ep.slug }
+                    if (newIdx in 0 until updated.lastIndex) {
+                        playEpisode(updated[newIdx + 1], updated, isExplicitPlay = false)
+                    } else if (state.repeatMode == QueueRepeatMode.ALL && updated.isNotEmpty()) {
+                        playEpisode(updated.first(), updated, isExplicitPlay = false)
+                    } else if (state.autoPlayRecommended) {
+                        playNextRecommendedOrLoop(ep)
+                    }
+                }
+            } else if (state.repeatMode == QueueRepeatMode.ALL && q.isNotEmpty()) {
+                playEpisode(q.first(), q, isExplicitPlay = false)
+            } else if (state.autoPlayRecommended) {
+                playNextRecommendedOrLoop(ep)
+            }
+        }
+    }
+
+    private fun resolveCreatorKeyForTelemetry(ep: DiscourseEpisode): String {
+        val raw = when {
+            ep.seriesSlug.startsWith("ytch:") -> ep.seriesSlug.removePrefix("ytch:")
+            ep.language.startsWith("@") || ep.language.startsWith("UC") -> ep.language
+            ep.seriesSlug.isNotBlank() && !ep.seriesSlug.startsWith("ytv:") -> ep.seriesSlug
+            ep.seriesTitle.isNotBlank() -> ep.seriesTitle
+            else -> ep.slug
+        }
+        return raw.lowercase().trim()
+    }
+
+    private fun recordListeningDelta(
+        completed: Boolean,
+        overrideEpisode: DiscourseEpisode? = null
+    ) {
+        val state = _uiState.value
+        val ep = overrideEpisode ?: state.currentEpisode ?: return
+        val curPos = currentPositionMs
+        val curDur = currentDurationMs
+        val posDelta = (curPos - sessionStartPositionMs).coerceAtLeast(0L)
+        val wallDelta = if (episodeSessionStartWallMs > 0L) {
+            (System.currentTimeMillis() - episodeSessionStartWallMs).coerceAtLeast(0L)
+        } else posDelta
+        val effectiveListenedMs = if (posDelta > 0L) posDelta else wallDelta.coerceAtMost(20_000L)
+        val isSwitchSkip = overrideEpisode != null && !completed
+        if (!completed && !isSwitchSkip && effectiveListenedMs < 1_500L) return
+
+        val signalType = when {
+            completed -> "COMPLETE"
+            isSwitchSkip && effectiveListenedMs < 10_000L -> "SKIP_INSTANT"
+            isSwitchSkip && effectiveListenedMs < 45_000L -> "SKIP_EARLY"
+            sessionForwardJumpCount >= 3 && effectiveListenedMs < 180_000L -> "IMPATIENT_SEEK"
+            sessionRewindCount > 0 && effectiveListenedMs >= 30_000L -> "REPLAY_MOMENT"
+            else -> "PLAY"
+        }
+        val rewinds = sessionRewindCount
+        val forwardJumps = sessionForwardJumpCount
+        val speed = state.playbackSpeed
+        val isVideo = state.isVideoMode
+        val route = state.activeRouteKey
+        val bitrateKbps = (activeTrackByEpisode[ep.slug]?.bitrateBps ?: 0) / 1000
+        val creatorKey = resolveCreatorKeyForTelemetry(ep)
+
+        sessionStartPositionMs = curPos
+        episodeSessionStartWallMs = System.currentTimeMillis()
+        sessionRewindCount = 0
+        sessionForwardJumpCount = 0
+
+        if (signalType == "SKIP_INSTANT" || signalType == "SKIP_EARLY") {
+            consecutiveQueueSkips++
+            if (consecutiveQueueSkips >= 2) {
+                consecutiveQueueSkips = 0
+                refreshRecommendedQueue(vibeFilter = state.queueVibeFilter, force = true)
+            }
+        } else if (completed || signalType == "REPLAY_MOMENT" || effectiveListenedMs >= 90_000L) {
+            consecutiveQueueSkips = 0
+        }
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val recordedAtMs = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) {
+            dao.insertListeningEvent(
+                ListeningEventEntity(
+                    episodeSlug = ep.slug,
+                    seriesSlug = ep.seriesSlug,
+                    language = ep.language,
+                    hourOfDay = hour,
+                    durationMs = curDur,
+                    listenedMs = effectiveListenedMs,
+                    completed = completed,
+                    recordedAt = recordedAtMs,
+                    signalType = signalType,
+                    playbackSpeed = speed,
+                    isVideoMode = isVideo,
+                    outputRoute = route,
+                    rewindCount = rewinds,
+                    forwardJumpCount = forwardJumps,
+                    creatorKey = creatorKey
+                )
+            )
+            onCloudMutationTrigger?.invoke(
+                com.oshostream.app.data.local.CloudSyncEngine.TYPE_EVENT,
+                com.oshostream.app.data.local.CloudSyncEngine.eventUid(recordedAtMs, ep.slug),
+                false
+            )
+            if (bitrateKbps > 0) {
+                val qualityScore = (bitrateKbps / 160f).coerceIn(0.25f, 1.0f)
+                runCatching { dao.updateEpisodeAudioQuality(ep.slug, bitrateKbps, qualityScore) }
+            }
+            if (completed || effectiveListenedMs >= 120_000L || curPos >= 120_000L) {
+                dao.markImpressionEngaged(ep.slug)
+                dao.markImpressionEngaged(ep.seriesSlug)
+                prefs.markRecommendationsDirty()
+            } else if (effectiveListenedMs < 45_000L || signalType == "SKIP_INSTANT") {
+                prefs.markRecommendationsDirty()
+            }
+        }
+    }
+
+    private fun effectiveVideoMaxHeight(requestedCap: Int): Int {
+        if (requestedCap > 0) return requestedCap
+        return if (shouldUseDataSaver()) 480 else 1080
+    }
+
+    private fun sendVideoModeCommand(
+        enabled: Boolean,
+        maxHeight: Int,
+        qualityOnly: Boolean = false,
+        reopenOffload: Boolean = true
+    ) {
+        val mc = controller ?: return
+        val cmdName = if (qualityOnly) OshoPlaybackService.CMD_SET_VIDEO_QUALITY else OshoPlaybackService.CMD_SET_VIDEO_MODE
+        val args = Bundle().apply {
+            putBoolean(OshoPlaybackService.ARG_ENABLED, enabled)
+            putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, maxHeight)
+            putBoolean(OshoPlaybackService.ARG_REOPEN_OFFLOAD, reopenOffload)
+        }
+        scope.launch {
+            runCatching {
+                val res = mc.sendCustomCommand(SessionCommand(cmdName, Bundle.EMPTY), args).await()
+                applyServiceTelemetry(res.extras)
+            }
+        }
+    }
+
+    private suspend fun applyVideoModeCommandSync(enabled: Boolean, maxHeight: Int, reopenOffload: Boolean = false) {
+        val mc = controller ?: return
+        val args = Bundle().apply {
+            putBoolean(OshoPlaybackService.ARG_ENABLED, enabled)
+            putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, maxHeight)
+            putBoolean(OshoPlaybackService.ARG_REOPEN_OFFLOAD, reopenOffload)
+        }
+        runCatching {
+            val res = mc.sendCustomCommand(
+                SessionCommand(OshoPlaybackService.CMD_SET_VIDEO_MODE, Bundle.EMPTY),
+                args
+            ).await()
+            applyServiceTelemetry(res.extras)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun setVideoModeEnabled(enabled: Boolean) {
+        val ep = _uiState.value.currentEpisode ?: return
+        if (!isYouTubeEpisode(ep) && enabled) return
+        videoSwitchJob?.cancel()
+        userWantsVideoMode = enabled
+        prefs.preferVideoMode = enabled
+        val effectiveCap = effectiveVideoMaxHeight(_uiState.value.selectedVideoMaxHeight)
+
+        if (!enabled) {
+            _uiState.update { it.copy(isVideoMode = false, activeVideoResolutionHeight = 0) }
+            sendVideoModeCommand(enabled = false, maxHeight = effectiveCap)
+            return
+        }
+
+        if (dualMpdLoadedSlugs.contains(ep.slug)) {
+            _uiState.update { it.copy(isVideoMode = true) }
+            sendVideoModeCommand(enabled = true, maxHeight = effectiveCap)
+            return
+        }
+
+        _uiState.update { it.copy(isVideoMode = true, isBuffering = false) }
+        scheduleDelayedBuffering(250L)
+        videoSwitchJob = scope.launch {
+            try {
+                // Offline muxed MP4 takes priority (zero network bytes on airplane/offline playback)
+                val dlEntity = withContext(Dispatchers.IO) { dao.getDownload(ep.slug) }
+                if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+                val offlineVidFile = dlEntity?.localVideoPath?.let { File(it) }?.takeIf { it.exists() }
+                if (offlineVidFile != null) {
+                    val mc = controller ?: return@launch
+                    val mcMatchesEp = mc.currentMediaItem?.mediaId == ep.slug
+                    val mcPos = if (mcMatchesEp) mc.currentPosition.coerceAtLeast(0L) else 0L
+                    val resumePos = maxOf(mcPos, currentPositionMs)
+                    val wasPlaying = mc.isPlaying || _uiState.value.isPlaying
+                    val meta = (if (mcMatchesEp) mc.currentMediaItem?.mediaMetadata else null)
+                        ?: MediaMetadata.Builder().setTitle(ep.title).setArtist(ep.seriesTitle).build()
+                    val localVidItem = MediaItem.Builder()
+                        .setMediaId(ep.slug)
+                        .setMediaMetadata(meta)
+                        .setUri(Uri.fromFile(offlineVidFile))
+                        .build()
+                    applyVideoModeCommandSync(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
+                    mc.setMediaItem(localVidItem, resumePos)
+                    mc.prepare()
+                    if (wasPlaying) mc.play()
+                    _uiState.update { it.copy(isVideoMode = true, isBuffering = false, hasOfflineVideo = true) }
+                    return@launch
+                }
+
+                val ytRef = ep.audioUrl.ifBlank { ep.slug }
+                val vidTracks = withContext(Dispatchers.IO) {
+                    videoTracksByEpisode[ep.slug]?.takeIf { it.isNotEmpty() }
+                        ?: youtubeClient.resolveVideoTracks(ytRef)
+                }
+                if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+                if (vidTracks.isNotEmpty()) {
+                    videoTracksByEpisode[ep.slug] = vidTracks
+                    vidTracks.forEach { ExoCacheProvider.registerUncachedVideoUrl(it.streamUrl) }
+                }
+
+                val audioTrack = activeTrackByEpisode[ep.slug] ?: withContext(Dispatchers.IO) {
+                    youtubeClient.resolveAudioTracks(ytRef, dataSaver = shouldUseDataSaver()).firstOrNull()
+                }
+                if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+                val effDur = (audioTrack?.durationMs ?: 0L).takeIf { it > 0L }
+                    ?: ep.durationMs.takeIf { it > 0L }
+                    ?: currentDurationMs
+                val dualXml = if (audioTrack != null && vidTracks.isNotEmpty()) {
+                    DashManifestBuilder.buildDualAudioVideoMpdXml(audioTrack, vidTracks, effDur)
+                        ?.takeIf { it.contains("""contentType="video"""") }
+                } else null
+                val dualUri = dualXml?.let { Uri.parse(DashManifestBuilder.encodeHierarchicalMpdUriString(it)) }
+                val muxedFallbackUrl = if (dualUri == null) {
+                    youtubeClient.resolveMuxedVideoStreamUrl(ytRef)?.also {
+                        ExoCacheProvider.registerUncachedVideoUrl(it)
+                    }
+                } else null
+                if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+
+                if (dualUri == null && muxedFallbackUrl.isNullOrBlank()) {
+                    _uiState.update { it.copy(isVideoMode = false, isBuffering = false, hasVideoStreams = false) }
+                    return@launch
+                }
+
+                val mc = controller ?: return@launch
+                val mcMatchesEp = mc.currentMediaItem?.mediaId == ep.slug
+                val mcPos = if (mcMatchesEp) mc.currentPosition.coerceAtLeast(0L) else 0L
+                val resumePos = maxOf(mcPos, currentPositionMs).let { raw ->
+                    if (effDur > 0L && raw >= effDur) 0L else raw
+                }
+                val wasPlaying = mc.isPlaying || _uiState.value.isPlaying
+                val meta = (if (mcMatchesEp) mc.currentMediaItem?.mediaMetadata else null)
+                    ?: MediaMetadata.Builder().setTitle(ep.title).setArtist(ep.seriesTitle).build()
+                val videoItem = if (dualUri != null) {
+                    dualMpdLoadedSlugs.add(ep.slug)
+                    MediaItem.Builder()
+                        .setMediaId(ep.slug)
+                        .setMediaMetadata(meta)
+                        .setUri(dualUri)
+                        .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .build()
+                } else {
+                    MediaItem.Builder()
+                        .setMediaId(ep.slug)
+                        .setMediaMetadata(meta)
+                        .setUri(Uri.parse(muxedFallbackUrl!!))
+                        .build()
+                }
+                applyVideoModeCommandSync(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
+                mc.setMediaItem(videoItem, resumePos)
+                mc.prepare()
+                if (wasPlaying) mc.play()
+                if (effDur > 0L) {
+                    _playbackTicks.update { it.copy(positionMs = resumePos, durationMs = effDur) }
+                }
+                _uiState.update {
+                    it.copy(
+                        currentEpisode = if (effDur > 0L && ep.durationMs != effDur) ep.copy(durationMs = effDur) else ep,
+                        durationMs = if (effDur > 0L) effDur else it.durationMs,
+                        isVideoMode = true,
+                        isBuffering = false,
+                        hasVideoStreams = true,
+                        availableVideoTracks = vidTracks
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (_uiState.value.currentEpisode?.slug == ep.slug) {
+                    _uiState.update { it.copy(isVideoMode = false, isBuffering = false) }
+                }
+            }
+        }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun setVideoQualityCap(maxHeight: Int) {
+        val clean = maxHeight.coerceAtLeast(0)
+        _uiState.update { it.copy(selectedVideoMaxHeight = clean) }
+        sendVideoModeCommand(
+            enabled = _uiState.value.isVideoMode,
+            maxHeight = effectiveVideoMaxHeight(clean),
+            qualityOnly = true
+        )
+    }
+
+    fun onAppBackgroundStateChanged(isBackground: Boolean, inPip: Boolean) {
+        if (!userWantsVideoMode) return
+        val effectiveCap = effectiveVideoMaxHeight(_uiState.value.selectedVideoMaxHeight)
+        if (isBackground && !inPip) {
+            if (_uiState.value.isVideoMode) {
+                _uiState.update { it.copy(isVideoMode = false) }
+                sendVideoModeCommand(enabled = false, maxHeight = effectiveCap)
+            }
+        } else if (!isBackground) {
+            if (!_uiState.value.isVideoMode && userWantsVideoMode && _uiState.value.hasVideoStreams) {
+                _uiState.update { it.copy(isVideoMode = true) }
+                sendVideoModeCommand(enabled = true, maxHeight = effectiveCap)
+            }
+        }
+    }
+
+    private fun saveCurrentProgress() {
+        val state = _uiState.value
+        val ep = state.currentEpisode ?: return
+        if (ep.audioUrl.isBlank()) return
+        val mc = controller
+        if (mc != null && mc.currentMediaItem != null && mc.currentMediaItem?.mediaId != ep.slug) return
+        val curPos = currentPositionMs
+        val curDur = currentDurationMs.takeIf { it > 0L } ?: ep.durationMs
+        saveProgressSnapshot(
+            ep = ep,
+            posMs = curPos,
+            durMs = curDur,
+            speed = state.playbackSpeed,
+            sourcePlaylistSlug = state.queueSourceSlug,
+            lastPlayedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun saveProgressSnapshot(
+        ep: DiscourseEpisode,
+        posMs: Long,
+        durMs: Long,
+        speed: Float,
+        sourcePlaylistSlug: String?,
+        lastPlayedAtMs: Long = System.currentTimeMillis()
+    ) {
+        if (ep.audioUrl.isBlank()) return
+        scope.launch(Dispatchers.IO) {
+            val completed = durMs > 0 && posMs >= durMs - 5000L
+            if (completed || posMs >= 120_000L) {
+                dao.markImpressionEngaged(ep.slug)
+                dao.markImpressionEngaged(ep.seriesSlug)
+            }
+            val curHourBucket = RecommendationScoringBrain.bucketForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+            dao.upsertProgress(
+                PlaybackProgressEntity(
+                    episodeSlug = ep.slug,
+                    seriesSlug = ep.seriesSlug,
+                    seriesTitle = ep.seriesTitle,
+                    episodeTitle = ep.title,
+                    imageUrl = ep.imageUrl,
+                    audioUrl = ep.audioUrl,
+                    positionMs = posMs,
+                    durationMs = durMs,
+                    playbackSpeed = speed,
+                    lastPlayedAt = lastPlayedAtMs,
+                    isCompleted = completed,
+                    sourcePlaylistSlug = sourcePlaylistSlug?.takeIf { it.isNotBlank() }
+                        ?: prefs.lastActiveSourcePlaylistSlug.ifBlank { ep.seriesSlug },
+                    sourcePlaylistTitle = prefs.lastActiveSourcePlaylistTitle.ifBlank { ep.seriesTitle },
+                    lastHourBucket = curHourBucket
+                )
+            )
+            onCloudMutationTrigger?.invoke(com.oshostream.app.data.local.CloudSyncEngine.TYPE_PROGRESS, ep.slug, false)
+        }
+    }
+
+    fun releaseForProfileSwitch() {
+        runCatching { stopPreview() }
+        runCatching {
+            tickerJob?.cancel()
+            playJob?.cancel()
+            videoSwitchJob?.cancel()
+            recommendedQueueJob?.cancel()
+            sleepTimerJob?.cancel()
+            controller?.pause()
+            controller?.stop()
+            controller?.clearMediaItems()
+            controller?.release()
+            controller = null
+        }
+        runCatching { scope.coroutineContext[Job]?.cancel() }
+    }
+}

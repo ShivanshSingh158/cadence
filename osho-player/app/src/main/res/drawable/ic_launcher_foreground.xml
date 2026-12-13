@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Concentric Cadence C-Arc (Teal Luxury Primary) -->
+    <path
+        android:pathData="M72.03,35.97 A25.5,25.5 0 1,0 72.03,72.03"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="28"
+                android:startY="28"
+                android:endX="74"
+                android:endY="78"
+                android:startColor="#14B8A6"
+                android:endColor="#115E59" />
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Concentric Cadence C-Arc (Mint Glow Accent) -->
+    <path
+        android:pathData="M64.61,38.84 A18.5,18.5 0 1,0 64.61,69.16"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="35"
+                android:startY="35"
+                android:endX="68"
+                android:endY="72"
+                android:startColor="#5EEAD4"
+                android:endColor="#14B8A6" />
+        </aapt:attr>
+    </path>
+
+    <!-- Minimalist Rounded Play / Voice Core (Mint Frost to Mint Glow) -->
+    <path android:pathData="M48.5,46.8 C48.5,44.4 51.0,43.0 53.0,44.2 L62.4,50.8 C64.6,52.2 64.6,55.8 62.4,57.2 L53.0,63.8 C51.0,65.0 48.5,63.6 48.5,61.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="49"
+                android:startY="43"
+                android:endX="63"
+                android:endY="64"
+                android:startColor="#F0FDFA"
+                android:endColor="#5EEAD4" />
+        </aapt:attr>
+    </path>
+
+</vector>

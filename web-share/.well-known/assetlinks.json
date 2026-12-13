@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.oshostream.app",
+      "sha256_cert_fingerprints": [
+        "01:24:06:0B:B9:D8:38:0F:AF:FF:E0:BE:53:9F:87:7E:F2:87:6C:7F:1A:18:2D:D1:82:D2:5D:74:02:8C:BF:21",
+        "CD:E4:91:8E:92:DC:F1:F9:1D:E6:5B:A5:7A:69:5D:F6:E0:67:7C:C9:C9:5C:D1:F3:2C:B4:04:87:E8:2D:59:75"
+      ]
+    }
+  }
+]

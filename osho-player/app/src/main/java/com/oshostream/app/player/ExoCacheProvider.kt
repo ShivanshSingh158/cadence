@@ -1,0 +1,761 @@
+package com.oshostream.app.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheKeyFactory
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+@OptIn(UnstableApi::class)
+object ExoCacheProvider {
+    private const val MAX_CACHE_BYTES = 512L * 1024L * 1024L // 512 MB LRU sparse packet cache
+    private const val STREAM_KEY_REGISTRY_MAX = 256
+    private const val META_STREAM_SIG = "osho_sig"
+    private const val CACHE_FORMAT_MARKER = "cache_format_v3.ok"
+    private const val STREAM_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    @Volatile
+    private var cacheInstance: SimpleCache? = null
+
+    @Volatile
+    private var saverPacketMode: Boolean = false
+
+    private const val VIDEO_HEAD_REGISTRY_MAX = 24
+    // True access-ordered LRU caches replace destructive wholesale .clear() resets
+    private val streamKeyRegistry: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > STREAM_KEY_REGISTRY_MAX
+        }
+    )
+    private val uncachedVideoUrls: MutableMap<String, Boolean> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+                size > STREAM_KEY_REGISTRY_MAX
+        }
+    )
+    private val recentPrewarmKeys = ConcurrentHashMap<String, Long>()
+    private val videoHeadCache: MutableMap<String, ByteArray> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+                size > VIDEO_HEAD_REGISTRY_MAX
+        }
+    )
+    const val FAST_HEAD_WARM_BYTES: Long = 112L * 1024L
+    private const val VIDEO_HEAD_WARM_BYTES: Int = 80 * 1024
+
+    private fun isSyntheticOrLocalUri(url: String): Boolean {
+        return url.startsWith("data:") ||
+            url.startsWith("file:") ||
+            url.startsWith("content:") ||
+            url.startsWith("${DashManifestBuilder.MPD_SCHEME}:")
+    }
+
+    fun registerUncachedVideoUrl(streamUrl: String) {
+        if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
+        uncachedVideoUrls[streamUrl] = true
+    }
+
+    fun isUncachedVideoUrl(streamUrl: String): Boolean = uncachedVideoUrls.containsKey(streamUrl)
+
+    fun hasHeadPacketCached(context: Context, cacheKey: String, minBytes: Long = 16L * 1024L): Boolean {
+        if (cacheKey.isBlank()) return false
+        return runCatching {
+            getCache(context).getCachedBytes(cacheKey, 0L, 64L * 1024L) >= minBytes
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Fetches ONLY the tiny video container header (`init + sidx`) + first GOP keyframe (`<=80 KB`)
+     * into a tiny bounded RAM map so switching Audio -> Video displays the first frame in ~0ms
+     * without evicting the audio `SimpleCache`.
+     */
+    fun prewarmVideoHead(
+        okHttpClient: OkHttpClient,
+        streamUrl: String,
+        indexEnd: Int = -1
+    ) {
+        if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
+        if (videoHeadCache.containsKey(streamUrl)) return
+        val targetBytes = if (indexEnd > 0) {
+            (indexEnd + 1 + 48 * 1024).coerceIn(32 * 1024, VIDEO_HEAD_WARM_BYTES)
+        } else {
+            VIDEO_HEAD_WARM_BYTES
+        }
+        runCatching {
+            val req = okhttp3.Request.Builder()
+                .url(streamUrl)
+                .header("User-Agent", STREAM_USER_AGENT)
+                .header("Range", "bytes=0-${targetBytes - 1}")
+                .build()
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val bytes = resp.body?.bytes()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        videoHeadCache[streamUrl] = bytes
+                    }
+                }
+            }
+        }
+    }
+
+    fun setSaverPacketMode(enabled: Boolean) {
+        saverPacketMode = enabled
+    }
+
+    fun currentPacketSizeBytes(): Long = if (saverPacketMode) {
+        PacketRangePlanner.PACKET_BYTES_DATA_SAVER
+    } else {
+        PacketRangePlanner.PACKET_BYTES_WIFI
+    }
+
+    fun registerStreamCacheKey(streamUrl: String, cacheKey: String) {
+        if (streamUrl.isBlank() || cacheKey.isBlank()) return
+        if (isSyntheticOrLocalUri(streamUrl)) {
+            return
+        }
+        streamKeyRegistry[streamUrl] = cacheKey
+    }
+
+    fun lookupStreamCacheKey(streamUrl: String): String? = streamKeyRegistry[streamUrl]
+
+    /**
+     * Stable cache key factory: preserves sparse cached 512 KB packets across YouTube signed URL
+     * rotations, and keeps synthetic `data:` MPD manifests completely out of audio keys.
+     */
+    private val stableCacheKeyFactory = CacheKeyFactory { dataSpec ->
+        val scheme = dataSpec.uri.scheme?.lowercase()
+        if (scheme == "data" || scheme == "file" || scheme == "content" || scheme == DashManifestBuilder.MPD_SCHEME) {
+            return@CacheKeyFactory "${scheme}_${dataSpec.uri.toString().hashCode()}"
+        }
+        val explicitKey = dataSpec.key
+        if (!explicitKey.isNullOrBlank()) {
+            return@CacheKeyFactory explicitKey
+        }
+        val mapped = streamKeyRegistry[dataSpec.uri.toString()]
+        if (!mapped.isNullOrBlank()) {
+            return@CacheKeyFactory mapped
+        }
+        CacheKeyFactory.DEFAULT.buildCacheKey(dataSpec)
+    }
+
+    fun getCache(context: Context): SimpleCache {
+        return cacheInstance ?: synchronized(this) {
+            cacheInstance ?: run {
+                val cacheDir = File(context.cacheDir, "exo_audio_cache")
+                val marker = File(cacheDir, CACHE_FORMAT_MARKER)
+                if (cacheDir.exists() && !marker.exists()) {
+                    cacheDir.deleteRecursively()
+                }
+                cacheDir.mkdirs()
+                if (!marker.exists()) {
+                    runCatching { marker.createNewFile() }
+                }
+                SimpleCache(
+                    cacheDir,
+                    LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
+                    StandaloneDatabaseProvider(context.applicationContext)
+                )
+            }.also { cacheInstance = it }
+        }
+    }
+
+    fun evictCacheKey(context: Context, cacheKey: String) {
+        if (cacheKey.isBlank()) return
+        runCatching {
+            getCache(context).removeResource(cacheKey)
+        }
+    }
+
+    private fun createCacheDataSourceFactory(
+        context: Context,
+        okHttpClient: OkHttpClient
+    ): CacheDataSource.Factory {
+        val rawHttpFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent(STREAM_USER_AGENT)
+        val packetHttpFactory = BoundedRangeDataSource.Factory(
+            upstreamFactory = rawHttpFactory,
+            packetSizeBytesProvider = { currentPacketSizeBytes() }
+        )
+        val upstreamFactory = DefaultDataSource.Factory(context, packetHttpFactory)
+
+        val cache = getCache(context)
+        val cacheSinkFactory = CacheDataSink.Factory()
+            .setCache(cache)
+            .setFragmentSize(2L * 1024L * 1024L) // >= 2 MB recommended minimum avoids CacheDataSink fragmentation warnings
+
+        return CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(upstreamFactory)
+            .setCacheWriteDataSinkFactory(cacheSinkFactory)
+            .setCacheKeyFactory(stableCacheKeyFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    /**
+     * Routes `data:`, `file:`, and `content:` URIs directly through [DefaultDataSource] so
+     * in-memory DASH MPDs and offline files never collide with or churn `SimpleCache` packet slots,
+     * while all `http`/`https` streams go through 512 KB packetized [CacheDataSource].
+     */
+    private class SchemeBypassDataSourceFactory(
+        private val directFactory: DataSource.Factory,
+        private val uncachedVideoFactory: DataSource.Factory,
+        private val cachedFactory: DataSource.Factory
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource {
+            return SchemeBypassDataSource(
+                direct = directFactory.createDataSource(),
+                uncachedVideo = uncachedVideoFactory.createDataSource(),
+                cached = cachedFactory.createDataSource()
+            )
+        }
+    }
+
+    private class SchemeBypassDataSource(
+        private val direct: DataSource,
+        private val uncachedVideo: DataSource,
+        private val cached: DataSource
+    ) : BaseDataSource(/* isNetwork = */ false) {
+        private var active: DataSource? = null
+
+        @Throws(IOException::class)
+        override fun open(dataSpec: DataSpec): Long {
+            val uriStr = dataSpec.uri.toString()
+            val scheme = dataSpec.uri.scheme?.lowercase()
+            val chosen = when {
+                scheme == DashManifestBuilder.MPD_SCHEME -> {
+                    val mpdBytes = DashManifestBuilder.decodeHierarchicalMpdBytes(uriStr)
+                        ?: throw IOException("Malformed in-memory DASH manifest URI")
+                    ByteArrayDataSource(mpdBytes)
+                }
+                scheme == "data" || scheme == "file" || scheme == "content" || scheme == "asset" -> direct
+                isUncachedVideoUrl(uriStr) -> {
+                    val cachedHead = videoHeadCache[uriStr]
+                    val start = dataSpec.position.toInt()
+                    val len = dataSpec.length.toInt()
+                    if (cachedHead != null &&
+                        dataSpec.position >= 0L &&
+                        dataSpec.length > 0L &&
+                        dataSpec.length != C.LENGTH_UNSET.toLong() &&
+                        start + len <= cachedHead.size
+                    ) {
+                        ByteArrayDataSource(cachedHead.copyOfRange(start, start + len))
+                    } else {
+                        uncachedVideo
+                    }
+                }
+                else -> cached
+            }
+            active = chosen
+            transferInitializing(dataSpec)
+            val len = chosen.open(dataSpec)
+            transferStarted(dataSpec)
+            return len
+        }
+
+        @Throws(IOException::class)
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val a = active ?: return C.RESULT_END_OF_INPUT
+            val read = a.read(buffer, offset, length)
+            if (read > 0) bytesTransferred(read)
+            return read
+        }
+
+        override fun getUri(): Uri? = active?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            active?.responseHeaders ?: emptyMap()
+
+        @Throws(IOException::class)
+        override fun close() {
+            val target = active
+            active = null
+            if (target != null) {
+                try {
+                    target.close()
+                } finally {
+                    transferEnded()
+                }
+            }
+        }
+    }
+
+    fun buildDataSourceFactory(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        uriResolver: ((DataSpec) -> DataSpec)? = null
+    ): DataSource.Factory {
+        val cacheFactory = createCacheDataSourceFactory(context, okHttpClient)
+        val resolvingCacheFactory = if (uriResolver != null) {
+            ResolvingDataSource.Factory(cacheFactory) { dataSpec -> uriResolver(dataSpec) }
+        } else {
+            cacheFactory
+        }
+        val rawHttpFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent(STREAM_USER_AGENT)
+        val resolvingVideoFactory = if (uriResolver != null) {
+            ResolvingDataSource.Factory(rawHttpFactory) { dataSpec -> uriResolver(dataSpec) }
+        } else {
+            rawHttpFactory
+        }
+        val directFactory = DefaultDataSource.Factory(context)
+        return SchemeBypassDataSourceFactory(directFactory, resolvingVideoFactory, resolvingCacheFactory)
+    }
+
+    /**
+     * Pre-warms only the small container header + `sidx`/`Cues` seek index (~2-16 KB) into [SimpleCache].
+     */
+    fun prewarmInitAndIndex(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        url: String,
+        cacheKey: String,
+        indexEnd: Int
+    ) {
+        if (url.isBlank() || isSyntheticOrLocalUri(url)) return
+        registerStreamCacheKey(url, cacheKey)
+        val headerBytes = if (indexEnd > 0) (indexEnd + 1L).coerceIn(2048L, 32L * 1024L) else 16L * 1024L
+        prewarmPacketAtOffset(
+            context = context,
+            okHttpClient = okHttpClient,
+            url = url,
+            cacheKey = cacheKey,
+            byteOffset = 0L,
+            lengthBytes = headerBytes
+        )
+    }
+
+    /**
+     * Pre-warms a bounded packet (up to 512 KB / 256 KB on saver) starting at [byteOffset] into
+     * [SimpleCache] under [cacheKey] without blocking normal playback.
+     */
+    fun prewarmPacketAtOffset(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        url: String,
+        cacheKey: String,
+        byteOffset: Long,
+        lengthBytes: Long = currentPacketSizeBytes()
+    ) {
+        if (url.isBlank() || isSyntheticOrLocalUri(url)) return
+        val safeOffset = byteOffset.coerceAtLeast(0L)
+        val safeLength = lengthBytes.coerceIn(2048L, PacketRangePlanner.PACKET_BYTES_WIFI)
+        registerStreamCacheKey(url, cacheKey)
+        val dedupeKey = "$cacheKey@$safeOffset:$safeLength"
+        val now = System.currentTimeMillis()
+        recentPrewarmKeys[dedupeKey]?.let { lastAt ->
+            if (now - lastAt < 45_000L) return
+        }
+        recentPrewarmKeys[dedupeKey] = now
+        if (recentPrewarmKeys.size > STREAM_KEY_REGISTRY_MAX) {
+            recentPrewarmKeys.clear()
+        }
+        runCatching {
+            val cache = getCache(context)
+            recordStreamSignature(cache, cacheKey, url)
+            val alreadyCached = cache.getCachedBytes(cacheKey, safeOffset, safeLength)
+            if (alreadyCached >= safeLength / 2) return
+            val factory = createCacheDataSourceFactory(context, okHttpClient)
+            val dataSource = factory.createDataSource()
+            val spec = DataSpec.Builder()
+                .setUri(Uri.parse(url))
+                .setKey(cacheKey)
+                .setPosition(safeOffset)
+                .setLength(safeLength)
+                .build()
+            CacheWriter(dataSource, spec, null, null).cache()
+        }
+    }
+
+    /**
+     * Reads already-cached header/`sidx` bytes cleanly from [SimpleCache] (zero network I/O) and
+     * parses exact ISO BMFF segment offsets for precision <100 ms chapter jumps.
+     */
+    fun readCachedSidxSegments(
+        context: Context,
+        cacheKey: String,
+        indexStart: Int,
+        indexEnd: Int
+    ): List<PacketRangePlanner.SidxSegment> {
+        if (cacheKey.isBlank() || indexEnd <= indexStart || indexStart < 0) return emptyList()
+        return runCatching {
+            val cache = getCache(context)
+            val reqStart = indexStart.toLong()
+            val reqLen = (indexEnd - indexStart + 1).toLong().coerceAtMost(64L * 1024L)
+            if (cache.getCachedBytes(cacheKey, reqStart, reqLen) < reqLen) {
+                return emptyList()
+            }
+            val cacheOnlyDs = CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(null)
+                .setCacheWriteDataSinkFactory(null)
+                .setCacheKeyFactory(stableCacheKeyFactory)
+                .createDataSource()
+            val out = ByteArrayOutputStream(reqLen.toInt())
+            val buf = ByteArray(8192)
+            cacheOnlyDs.open(
+                DataSpec.Builder()
+                    .setUri(Uri.parse("cache://sidx"))
+                    .setKey(cacheKey)
+                    .setPosition(reqStart)
+                    .setLength(reqLen)
+                    .build()
+            )
+            try {
+                while (true) {
+                    val read = cacheOnlyDs.read(buf, 0, buf.size)
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                }
+            } finally {
+                runCatching { cacheOnlyDs.close() }
+            }
+            PacketRangePlanner.parseMp4SidxBox(
+                headerBytes = out.toByteArray(),
+                bufferFileOffset = reqStart,
+                expectedSidxFileOffset = reqStart
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    fun isPacketCached(
+        context: Context,
+        cacheKey: String,
+        byteOffset: Long,
+        lengthBytes: Long = PacketRangePlanner.CHAPTER_PACKET_BYTES
+    ): Boolean {
+        if (cacheKey.isBlank()) return false
+        return runCatching {
+            val cache = getCache(context)
+            val safeOffset = byteOffset.coerceAtLeast(0L)
+            val safeLen = lengthBytes.coerceIn(2048L, PacketRangePlanner.PACKET_BYTES_WIFI)
+            cache.getCachedBytes(cacheKey, safeOffset, safeLen) >= safeLen / 2
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Checks purely on disk which chapters of [chapterStartsMs] already have their 256 KB start
+     * packet sitting in `exo_audio_cache`.
+     */
+    fun measureCachedChapterIndices(
+        context: Context,
+        cacheKey: String,
+        chapterStartsMs: List<Long>,
+        durationMs: Long,
+        bitrateBps: Int,
+        indexStart: Int,
+        indexEnd: Int
+    ): Set<Int> {
+        if (cacheKey.isBlank() || chapterStartsMs.isEmpty()) return emptySet()
+        val sidxSegments = readCachedSidxSegments(context, cacheKey, indexStart, indexEnd)
+        val headerFloor = if (indexEnd > 0) (indexEnd + 1L) else 0L
+        val warmed = HashSet<Int>()
+        chapterStartsMs.forEachIndexed { idx, startMs ->
+            val offset = PacketRangePlanner.resolveByteOffsetForChapter(
+                chapterStartMs = startMs,
+                durationMs = durationMs,
+                bitrateBps = bitrateBps,
+                minStartByte = headerFloor,
+                sidxSegments = sidxSegments
+            )
+            if (isPacketCached(context, cacheKey, offset, PacketRangePlanner.CHAPTER_PACKET_BYTES)) {
+                warmed.add(idx)
+            }
+        }
+        return warmed
+    }
+
+    /**
+     * Warms a bounded 256 KB packet at each chapter start timestamp so tapping any chapter on a
+     * 1–3 hour talk starts in <100 ms directly from `exo_audio_cache`.
+     */
+    fun warmChapterPackets(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        url: String,
+        cacheKey: String,
+        chapterStartsMs: List<Long>,
+        durationMs: Long,
+        bitrateBps: Int,
+        indexStart: Int = -1,
+        indexEnd: Int = -1,
+        maxChapters: Int = chapterStartsMs.size,
+        shouldContinue: () -> Boolean = { true },
+        onChapterWarmed: (Int) -> Unit = {}
+    ) {
+        if (url.isBlank() || cacheKey.isBlank() || chapterStartsMs.isEmpty()) return
+        if (isSyntheticOrLocalUri(url)) return
+        if (!shouldContinue()) return
+
+        prewarmInitAndIndex(context, okHttpClient, url, cacheKey, indexEnd)
+        val sidxSegments = readCachedSidxSegments(context, cacheKey, indexStart, indexEnd)
+        val headerFloor = if (indexEnd > 0) (indexEnd + 1L) else 0L
+        val limit = chapterStartsMs.size.coerceAtMost(maxChapters.coerceAtLeast(1))
+
+        for (idx in 0 until limit) {
+            if (!shouldContinue()) return
+            val targetOffset = PacketRangePlanner.resolveByteOffsetForChapter(
+                chapterStartMs = chapterStartsMs[idx],
+                durationMs = durationMs,
+                bitrateBps = bitrateBps,
+                minStartByte = headerFloor,
+                sidxSegments = sidxSegments
+            )
+            prewarmPacketAtOffset(
+                context = context,
+                okHttpClient = okHttpClient,
+                url = url,
+                cacheKey = cacheKey,
+                byteOffset = targetOffset,
+                lengthBytes = PacketRangePlanner.CHAPTER_PACKET_BYTES
+            )
+            if (isPacketCached(context, cacheKey, targetOffset, PacketRangePlanner.CHAPTER_PACKET_BYTES)) {
+                onChapterWarmed(idx)
+            }
+        }
+    }
+
+    data class CachedPromotionMatch(
+        val cacheKey: String,
+        val cachedBytes: Long,
+        val cachedTotalLength: Long,
+        val signature: String
+    )
+
+    /**
+     * Finds compatible cached byte spans in `exo_audio_cache` for [candidateKeys] before
+     * `DownloadHelper` downloads from network, rejecting stale/different-bitrate cache keys.
+     */
+    fun inspectCacheForDownload(
+        context: Context,
+        candidateKeys: List<String>,
+        targetUrl: String,
+        remoteTotalLength: Long = -1L
+    ): CachedPromotionMatch? {
+        if (candidateKeys.isEmpty() || targetUrl.isBlank()) return null
+        val targetSig = PacketRangePlanner.extractStreamSignature(targetUrl)
+        return runCatching {
+            val cache = getCache(context)
+            candidateKeys.distinct().mapNotNull { key ->
+                val spans = cache.getCachedSpans(key)
+                if (spans.isEmpty()) return@mapNotNull null
+                val cachedSum = spans.sumOf { it.length }
+                if (cachedSum <= 0L) return@mapNotNull null
+                val meta = cache.getContentMetadata(key)
+                val cachedLen = ContentMetadata.getContentLength(meta)
+                val cachedSig = meta.get(META_STREAM_SIG, "").orEmpty()
+                if (!PacketRangePlanner.isStreamSignatureCompatible(cachedSig, targetSig, cachedLen, remoteTotalLength)) {
+                    return@mapNotNull null
+                }
+                CachedPromotionMatch(
+                    cacheKey = key,
+                    cachedBytes = cachedSum,
+                    cachedTotalLength = cachedLen,
+                    signature = cachedSig
+                )
+            }.maxByOrNull { it.cachedBytes }
+        }.getOrNull()
+    }
+
+    /**
+     * Builds a read-through [DataSource] backed by `exo_audio_cache` (without writing new download
+     * spans back into the 512 MB streaming cache) so `DownloadHelper` copies every already-cached
+     * packet directly from disk and fetches only missing byte holes over HTTP Range bursts.
+     */
+    fun buildDownloadPromotionDataSource(
+        context: Context,
+        okHttpCallFactory: Call.Factory,
+        networkBytesCounter: AtomicLong
+    ): DataSource {
+        val rawHttpFactory = OkHttpDataSource.Factory(okHttpCallFactory)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+        val packetHttpFactory = BoundedRangeDataSource.Factory(
+            upstreamFactory = rawHttpFactory,
+            packetSizeBytesProvider = { PacketRangePlanner.DOWNLOAD_CHUNK_BYTES }
+        )
+        val countingUpstreamFactory = DataSource.Factory {
+            CountingUpstreamDataSource(packetHttpFactory.createDataSource(), networkBytesCounter)
+        }
+        return CacheDataSource.Factory()
+            .setCache(getCache(context))
+            .setUpstreamDataSourceFactory(countingUpstreamFactory)
+            .setCacheWriteDataSinkFactory(null) // Promote cached packets without evicting streaming cache
+            .setCacheKeyFactory(stableCacheKeyFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .createDataSource()
+    }
+
+    private fun recordStreamSignature(cache: SimpleCache, cacheKey: String, url: String) {
+        val newSig = PacketRangePlanner.extractStreamSignature(url, cacheKey)
+        val existingSig = cache.getContentMetadata(cacheKey).get(META_STREAM_SIG, "").orEmpty()
+        if (existingSig.isNotBlank() && existingSig != newSig) {
+            cache.removeResource(cacheKey)
+        }
+        if (existingSig != newSig) {
+            cache.applyContentMetadataMutations(
+                cacheKey,
+                ContentMetadataMutations().set(META_STREAM_SIG, newSig)
+            )
+        }
+    }
+
+    private class CountingUpstreamDataSource(
+        private val delegate: DataSource,
+        private val networkBytesCounter: AtomicLong
+    ) : BaseDataSource(/* isNetwork = */ true) {
+        override fun open(dataSpec: DataSpec): Long {
+            transferInitializing(dataSpec)
+            val len = delegate.open(dataSpec)
+            transferStarted(dataSpec)
+            return len
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val read = delegate.read(buffer, offset, length)
+            if (read > 0) {
+                networkBytesCounter.addAndGet(read.toLong())
+                bytesTransferred(read)
+            }
+            return read
+        }
+
+        override fun getUri(): Uri? = delegate.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> = delegate.responseHeaders
+
+        override fun close() {
+            try {
+                delegate.close()
+            } finally {
+                transferEnded()
+            }
+        }
+    }
+
+    /**
+     * Pre-warms header/seek index + the target packet at [positionMs] (aligned to 512 KB packet
+     * slots) so resumes at 28:00 or jumps to 30:00 hit disk or finish before playback starts.
+     */
+    fun prewarmEpisodeAtPosition(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        url: String,
+        cacheKey: String,
+        positionMs: Long,
+        durationMs: Long,
+        bitrateBps: Int,
+        indexEnd: Int = -1
+    ) {
+        if (url.isBlank() || isSyntheticOrLocalUri(url)) return
+        val packetSize = currentPacketSizeBytes()
+        if (positionMs <= 1000L) {
+            // Single HTTP range request covering header + sidx index + first ~7-12s audio frames
+            val headLen = if (indexEnd > 0) {
+                (indexEnd + 1L + FAST_HEAD_WARM_BYTES).coerceIn(FAST_HEAD_WARM_BYTES, packetSize)
+            } else {
+                FAST_HEAD_WARM_BYTES
+            }
+            prewarmPacketAtOffset(
+                context = context,
+                okHttpClient = okHttpClient,
+                url = url,
+                cacheKey = cacheKey,
+                byteOffset = 0L,
+                lengthBytes = headLen
+            )
+            return
+        }
+        prewarmInitAndIndex(context, okHttpClient, url, cacheKey, indexEnd)
+        val headerFloor = if (indexEnd > 0) (indexEnd + 1L) else 0L
+        val est = PacketRangePlanner.estimateByteOffsetForPosition(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            bitrateBps = bitrateBps,
+            minStartByte = headerFloor
+        )
+        val targetOffset = PacketRangePlanner.alignToPacketBoundary(est, packetSize)
+        prewarmPacketAtOffset(
+            context = context,
+            okHttpClient = okHttpClient,
+            url = url,
+            cacheKey = cacheKey,
+            byteOffset = targetOffset,
+            lengthBytes = packetSize
+        )
+    }
+
+    /**
+     * Backwards-compatible convenience entry point for head-packet warming.
+     */
+    fun prewarmAudioChunk(
+        context: Context,
+        okHttpClient: OkHttpClient,
+        url: String,
+        cacheKey: String,
+        lengthBytes: Long = currentPacketSizeBytes()
+    ) {
+        prewarmPacketAtOffset(
+            context = context,
+            okHttpClient = okHttpClient,
+            url = url,
+            cacheKey = cacheKey,
+            byteOffset = 0L,
+            lengthBytes = lengthBytes
+        )
+    }
+
+    /**
+     * Checks available device storage via StatFs before writing offline downloads/cache packets.
+     */
+    fun hasEnoughStorageBytes(context: Context, requiredBytes: Long = 64L * 1024L * 1024L): Boolean {
+        return runCatching {
+            val stat = android.os.StatFs(context.filesDir.absolutePath)
+            stat.availableBytes >= requiredBytes
+        }.getOrDefault(true)
+    }
+
+    fun getAudioPacketCacheBytes(context: Context): Long {
+        return runCatching { getCache(context).cacheSpace }.getOrDefault(0L)
+    }
+
+    fun getCoilDiskCacheBytes(context: Context): Long {
+        return runCatching {
+            File(context.cacheDir, "coil_image_cache").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    fun clearTransientMediaCaches(context: Context) {
+        runCatching {
+            val cache = getCache(context)
+            cache.keys.toList().forEach { k -> runCatching { cache.removeResource(k) } }
+        }
+        runCatching {
+            File(context.cacheDir, "coil_image_cache").deleteRecursively()
+        }
+        videoHeadCache.clear()
+    }
+}

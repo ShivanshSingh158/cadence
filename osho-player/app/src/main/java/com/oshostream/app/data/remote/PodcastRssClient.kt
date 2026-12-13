@@ -1,0 +1,529 @@
+package com.oshostream.app.data.remote
+
+import com.oshostream.app.data.local.OshoGenreClassifier
+import com.oshostream.app.data.model.ContentSource
+import com.oshostream.app.data.model.DiscourseEpisode
+import com.oshostream.app.data.model.DiscourseSeries
+import com.oshostream.app.data.model.SeriesDetailResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
+import java.io.StringReader
+import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
+
+object PodcastRssParser {
+    private val knownFeedUrlBySlug = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val cachedEpisodeBySlug = java.util.concurrent.ConcurrentHashMap<String, DiscourseEpisode>()
+
+    fun registerKnownFeedUrl(feedUrl: String): String {
+        val clean = feedUrl.trim()
+        val slug = seriesSlugForFeedUrl(clean)
+        if (clean.startsWith("http", true)) {
+            knownFeedUrlBySlug[slug] = clean
+        }
+        return slug
+    }
+
+    fun resolveFeedUrl(seriesSlug: String): String? = knownFeedUrlBySlug[seriesSlug]
+
+    fun resolveCachedEpisode(episodeSlug: String): DiscourseEpisode? = cachedEpisodeBySlug[episodeSlug]
+
+    fun seriesSlugForFeedUrl(feedUrl: String): String {
+        val hex = Integer.toHexString(feedUrl.trim().lowercase().hashCode())
+        return "rss:$hex"
+    }
+
+    fun parseDurationMs(raw: String): Long {
+        val clean = raw.trim()
+        if (clean.isBlank()) return 0L
+        if (clean.all { it.isDigit() }) {
+            return (clean.toLongOrNull() ?: 0L) * 1000L
+        }
+        val parts = clean.split(":").mapNotNull { it.toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            else -> 0L
+        }
+    }
+
+    fun formatRssDurationText(ms: Long): String {
+        if (ms <= 0L) return ""
+        val totalMin = TimeUnit.MILLISECONDS.toMinutes(ms)
+        val hours = totalMin / 60L
+        val mins = totalMin % 60L
+        val secs = TimeUnit.MILLISECONDS.toSeconds(ms) % 60L
+        return if (hours > 0) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
+    }
+
+    private fun newXmlBuilder() = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = false
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    }.newDocumentBuilder()
+
+    private fun childElements(parent: Element, vararg tagNames: String): List<Element> {
+        val out = mutableListOf<Element>()
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            if (node.nodeType == Node.ELEMENT_NODE) {
+                val el = node as Element
+                val name = el.tagName.lowercase()
+                if (tagNames.isEmpty() || tagNames.any { it.equals(name, ignoreCase = true) }) {
+                    out.add(el)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun firstChildText(parent: Element, vararg tagNames: String): String {
+        for (tag in tagNames) {
+            val match = childElements(parent, tag).firstOrNull()?.textContent?.trim()
+            if (!match.isNullOrBlank()) return match
+        }
+        return ""
+    }
+
+    fun parseRssXml(feedUrl: String, xmlText: String): SeriesDetailResult {
+        val doc = newXmlBuilder().parse(InputSource(StringReader(xmlText.trim())))
+        val root = doc.documentElement
+        val channelEl = childElements(root, "channel").firstOrNull() ?: root
+        val seriesSlug = registerKnownFeedUrl(feedUrl)
+        val feedHash = seriesSlug.removePrefix("rss:")
+
+        val channelTitle = firstChildText(channelEl, "title")
+        val channelDesc = firstChildText(channelEl, "description", "itunes:summary", "subtitle")
+        var channelImage = childElements(channelEl, "itunes:image")
+            .firstOrNull()?.getAttribute("href")?.trim().orEmpty()
+        if (channelImage.isBlank()) {
+            val imgEl = childElements(channelEl, "image").firstOrNull()
+            if (imgEl != null) {
+                channelImage = firstChildText(imgEl, "url")
+            }
+        }
+
+        val itemElements = childElements(channelEl, "item", "entry")
+        val rssCategories = buildList {
+            childElements(channelEl, "itunes:category", "category").forEach { catEl ->
+                val attrText = catEl.getAttribute("text").trim()
+                if (attrText.isNotBlank()) add(attrText)
+                val bodyText = catEl.textContent?.trim().orEmpty()
+                if (bodyText.isNotBlank() && bodyText.length < 40) add(bodyText)
+                childElements(catEl, "itunes:category").forEach { nested ->
+                    val sub = nested.getAttribute("text").trim()
+                    if (sub.isNotBlank()) add(sub)
+                }
+            }
+        }.distinct()
+        val cleanChannelDesc = channelDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+        val seriesClass = OshoGenreClassifier.classify(
+            title = channelTitle,
+            rssCategories = rssCategories,
+            description = cleanChannelDesc,
+            creatorName = channelTitle,
+            episodeCount = itemElements.size,
+            isOshoSource = false
+        )
+        val episodes = mutableListOf<DiscourseEpisode>()
+        for (itemEl in itemElements) {
+            if (episodes.size >= 50) break
+            val itemTitle = firstChildText(itemEl, "title")
+            val enclosureEl = childElements(itemEl, "enclosure").firstOrNull { el ->
+                val url = el.getAttribute("url").trim()
+                val mime = el.getAttribute("type").lowercase()
+                url.isNotBlank() && (mime.isBlank() || mime.startsWith("audio") || url.contains(".mp3", true) || url.contains(".m4a", true))
+            }
+            val itemAudioUrl = enclosureEl?.getAttribute("url")?.trim().orEmpty()
+            if (itemTitle.isBlank() || itemAudioUrl.isBlank()) continue
+
+            val itemDuration = firstChildText(itemEl, "itunes:duration", "duration")
+            val itemPubDate = firstChildText(itemEl, "pubdate", "published")
+            val itemDesc = firstChildText(itemEl, "description", "itunes:summary", "summary")
+            val itemImage = childElements(itemEl, "itunes:image")
+                .firstOrNull()?.getAttribute("href")?.trim().orEmpty()
+
+            val idx = episodes.size + 1
+            val durMs = parseDurationMs(itemDuration)
+            val epClass = OshoGenreClassifier.classify(
+                title = itemTitle,
+                rssCategories = rssCategories,
+                description = itemDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
+                creatorName = channelTitle,
+                seriesTitle = channelTitle,
+                durationMs = durMs
+            )
+            val builtEp = DiscourseEpisode(
+                    slug = "rss_ep:${feedHash}_$idx",
+                    seriesSlug = seriesSlug,
+                    seriesTitle = channelTitle.ifBlank { "Podcast Feed" },
+                    title = itemTitle,
+                    index = idx,
+                    durationText = formatRssDurationText(durMs),
+                    durationMs = durMs,
+                    audioUrl = itemAudioUrl,
+                    description = itemDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
+                    imageUrl = itemImage.ifBlank { channelImage }.ifBlank { null },
+                    publishedDate = itemPubDate.take(16),
+                    sourceType = ContentSource.YOUTUBE_CHANNEL,
+                    channelAvatarUrl = channelImage.ifBlank { null },
+                    primaryGenreId = epClass.primaryL2Id,
+                    subGenres = epClass.orderedSubGenres,
+                    tags = rssCategories,
+                    spokenFormat = epClass.spokenFormat.label
+                )
+            cachedEpisodeBySlug[builtEp.slug] = builtEp
+            episodes.add(builtEp)
+        }
+
+        val cleanTitle = channelTitle.ifBlank { feedUrl.substringAfter("://").substringBefore("/") }
+        val series = DiscourseSeries(
+            slug = seriesSlug,
+            title = cleanTitle,
+            language = rssCategories.firstOrNull() ?: "Podcast RSS",
+            episodeCount = episodes.size,
+            imageUrl = channelImage.ifBlank { null },
+            sourceType = ContentSource.YOUTUBE_CHANNEL,
+            channelId = seriesSlug,
+            channelName = cleanTitle,
+            primaryGenreId = seriesClass.primaryL2Id,
+            subGenres = seriesClass.orderedSubGenres,
+            tags = rssCategories,
+            spokenFormat = seriesClass.spokenFormat.label
+        )
+        return SeriesDetailResult(
+            series = series,
+            episodes = episodes,
+            description = cleanChannelDesc,
+            hasMoreEpisodes = false
+        )
+    }
+
+    fun parseOpmlFeeds(opmlXml: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val doc = newXmlBuilder().parse(InputSource(StringReader(opmlXml.trim())))
+        val nodes = doc.getElementsByTagName("outline")
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            val xmlUrl = el.getAttribute("xmlUrl").trim()
+            if (xmlUrl.startsWith("http://", true) || xmlUrl.startsWith("https://", true)) {
+                val title = el.getAttribute("title").takeIf { it.isNotBlank() }
+                    ?: el.getAttribute("text").takeIf { it.isNotBlank() }
+                    ?: xmlUrl
+                out.add(title.trim() to xmlUrl)
+            }
+        }
+        return out.distinctBy { it.second }
+    }
+}
+
+class PodcastRssClient(private val httpClient: OkHttpClient) {
+    private val etagByUrl = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastModifiedByUrl = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val cachedResultByUrl = java.util.concurrent.ConcurrentHashMap<String, SeriesDetailResult>()
+    private val cleanJson = Json { ignoreUnknownKeys = true }
+
+    @Volatile
+    private var cachedRssDiscoveries: Pair<List<DiscourseEpisode>, Long>? = null
+    @Volatile
+    private var cachedLibriVoxBooks: Pair<List<DiscourseSeries>, Long>? = null
+
+    data class CuratedRssFeed(
+        val title: String,
+        val feedUrl: String,
+        val language: String,
+        val genreHint: String
+    )
+
+    companion object {
+        val CURATED_RSS_FEEDS = listOf(
+            CuratedRssFeed(
+                title = "Philosophize This!",
+                feedUrl = "https://philosophizethis.libsyn.com/rss",
+                language = "english",
+                genreHint = "western_philosophy"
+            ),
+            CuratedRssFeed(
+                title = "Lex Fridman Podcast",
+                feedUrl = "https://lexfridman.com/feed/podcast/",
+                language = "english",
+                genreHint = "science_consciousness"
+            ),
+            CuratedRssFeed(
+                title = "Huberman Lab",
+                feedUrl = "https://feeds.megaphone.fm/hubermanlab",
+                language = "english",
+                genreHint = "psychology_mind"
+            )
+        )
+    }
+
+    suspend fun fetchPodcastFeed(feedUrl: String): SeriesDetailResult = withContext(Dispatchers.IO) {
+        val cleanUrl = feedUrl.trim()
+        val reqBuilder = Request.Builder()
+            .url(cleanUrl)
+            .header("User-Agent", "CadencePodcastPlayer/1.0")
+        etagByUrl[cleanUrl]?.takeIf { it.isNotBlank() }?.let { etag ->
+            reqBuilder.header("If-None-Match", etag)
+        }
+        lastModifiedByUrl[cleanUrl]?.takeIf { it.isNotBlank() }?.let { lm ->
+            reqBuilder.header("If-Modified-Since", lm)
+        }
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            if (resp.code == 304) {
+                cachedResultByUrl[cleanUrl]?.let { cached ->
+                    return@withContext cached.copy(isFromCache = true)
+                }
+            }
+            if (!resp.isSuccessful) throw IllegalStateException("RSS HTTP ${resp.code}")
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) throw IllegalStateException("Empty RSS feed")
+            val parsed = PodcastRssParser.parseRssXml(cleanUrl, body)
+            resp.header("ETag")?.takeIf { it.isNotBlank() }?.let { etagByUrl[cleanUrl] = it }
+            resp.header("Last-Modified")?.takeIf { it.isNotBlank() }?.let { lastModifiedByUrl[cleanUrl] = it }
+            cachedResultByUrl[cleanUrl] = parsed
+            parsed
+        }
+    }
+
+    /**
+     * Fetches clean native RSS episodes (zero YouTube clickbait, zero expired stream URLs, native 1:1 covers)
+     * across curated intellectual podcasts and followed RSS subscriptions.
+     */
+    suspend fun fetchCuratedPodcastDrops(
+        extraFeedUrls: List<String> = emptyList(),
+        perFeedLimit: Int = 3
+    ): List<DiscourseEpisode> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (extraFeedUrls.isEmpty()) {
+            cachedRssDiscoveries?.let { (cached, ts) ->
+                if (cached.isNotEmpty() && now - ts < TimeUnit.MINUTES.toMillis(30)) {
+                    return@withContext cached
+                }
+            }
+        }
+        val targetUrls = (CURATED_RSS_FEEDS.map { it.feedUrl } + extraFeedUrls)
+            .map { it.trim() }
+            .filter { it.startsWith("http", true) }
+            .distinct()
+            .take(8)
+        val fastClient = httpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+        val episodes = coroutineScope {
+            targetUrls.map { url ->
+                async {
+                    runCatching {
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "CadencePodcastPlayer/1.0")
+                            .build()
+                        fastClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use emptyList()
+                            val xml = resp.body?.string().orEmpty()
+                            if (xml.isBlank()) return@use emptyList()
+                            PodcastRssParser.parseRssXml(url, xml).episodes
+                                .filter { it.durationMs == 0L || it.durationMs >= 600_000L }
+                                .take(perFeedLimit)
+                        }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }
+        if (episodes.isNotEmpty() && extraFeedUrls.isEmpty()) {
+            cachedRssDiscoveries = episodes to now
+        }
+        episodes
+    }
+
+    /**
+     * Queries LibriVox's open keyless audiobook catalog to return authentic unabridged public-domain
+     * literature & philosophy books backed directly by LibriVox RSS feeds (`rss:` series).
+     */
+    suspend fun fetchLibriVoxClassics(limit: Int = 10): List<DiscourseSeries> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        cachedLibriVoxBooks?.let { (cached, ts) ->
+            if (cached.isNotEmpty() && now - ts < TimeUnit.HOURS.toMillis(6)) {
+                return@withContext cached.take(limit)
+            }
+        }
+        val url = "https://librivox.org/api/feed/audiobooks/?format=json&extended=1&limit=${limit.coerceIn(6, 20)}"
+        val fastClient = httpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+        val books = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "CadencePodcastPlayer/1.0")
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val raw = resp.body?.string().orEmpty()
+                if (raw.isBlank()) return@use emptyList()
+                val root = cleanJson.parseToJsonElement(raw).jsonObject
+                val arr = root["books"]?.jsonArray ?: return@use emptyList()
+                arr.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val rssUrl = obj["url_rss"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (title.isBlank() || !rssUrl.startsWith("http", true)) return@mapNotNull null
+                    val numSections = obj["num_sections"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
+                    val lang = obj["language"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "English" }
+                    val iarchiveUrl = obj["url_iarchive"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val archiveId = iarchiveUrl.substringAfterLast("/details/", "").substringBefore("?").trim()
+                    val cover = if (archiveId.isNotBlank()) "https://archive.org/services/img/$archiveId" else null
+                    val authors = obj["authors"]?.jsonArray?.mapNotNull { a ->
+                        val ao = a.jsonObject
+                        val first = ao["first_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        val last = ao["last_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        "$first $last".trim().takeIf { it.isNotBlank() }
+                    }?.joinToString(", ").orEmpty()
+                    val seriesSlug = PodcastRssParser.registerKnownFeedUrl(rssUrl)
+                    DiscourseSeries(
+                        slug = seriesSlug,
+                        title = title,
+                        language = "$lang • LibriVox Unabridged",
+                        episodeCount = numSections.coerceAtLeast(1),
+                        imageUrl = cover,
+                        sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                        channelId = rssUrl,
+                        channelName = authors.ifBlank { "LibriVox Unabridged" },
+                        spokenFormat = "Audiobook",
+                        recommendationReason = "Verified LibriVox unabridged edition"
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (books.isNotEmpty()) {
+            cachedLibriVoxBooks = books to now
+        }
+        books.take(limit)
+    }
+
+    /**
+     * Instant offline search across already-cached RSS feeds + curated RSS registry.
+     */
+    fun searchCachedRssContent(query: String): List<DiscourseSeries> {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return emptyList()
+        val out = mutableListOf<DiscourseSeries>()
+        CURATED_RSS_FEEDS.forEach { feed ->
+            if (feed.title.lowercase().contains(q) || feed.genreHint.contains(q)) {
+                val slug = PodcastRssParser.registerKnownFeedUrl(feed.feedUrl)
+                out.add(
+                    DiscourseSeries(
+                        slug = slug,
+                        title = feed.title,
+                        language = "Podcast RSS • ${feed.language.replaceFirstChar { it.uppercase() }}",
+                        episodeCount = cachedResultByUrl[feed.feedUrl]?.episodes?.size ?: 0,
+                        imageUrl = cachedResultByUrl[feed.feedUrl]?.series?.imageUrl,
+                        sourceType = ContentSource.YOUTUBE_CHANNEL,
+                        channelId = feed.feedUrl,
+                        channelName = feed.title
+                    )
+                )
+            }
+        }
+        cachedLibriVoxBooks?.first.orEmpty().forEach { book ->
+            if (book.title.lowercase().contains(q) || book.channelName?.lowercase()?.contains(q) == true) {
+                out.add(book)
+            }
+        }
+        cachedResultByUrl.values.forEach { detail ->
+            if (detail.series.title.lowercase().contains(q)) {
+                out.add(detail.series)
+            }
+            detail.episodes
+                .filter { it.title.lowercase().contains(q) }
+                .take(3)
+                .forEach { ep ->
+                    out.add(
+                        DiscourseSeries(
+                            slug = ep.slug,
+                            title = ep.title,
+                            language = ep.durationText.ifBlank { "RSS Episode" },
+                            episodeCount = 1,
+                            imageUrl = ep.imageUrl,
+                            sourceType = ContentSource.YOUTUBE_VIDEO,
+                            channelId = detail.series.slug,
+                            channelName = detail.series.title
+                        )
+                    )
+                }
+        }
+        return out.distinctBy { it.slug }.take(10)
+    }
+
+    /**
+     * Live LibriVox catalog search (title prefix / keyword) returning clean public-domain unabridged audiobooks.
+     */
+    suspend fun searchLibriVoxBooks(query: String, limit: Int = 6): List<DiscourseSeries> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 3) return@withContext emptyList()
+        val encoded = java.net.URLEncoder.encode("^$clean", "UTF-8")
+        val url = "https://librivox.org/api/feed/audiobooks/?title=$encoded&format=json&extended=1&limit=${limit.coerceIn(3, 12)}"
+        val fastClient = httpClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "CadencePodcastPlayer/1.0")
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val raw = resp.body?.string().orEmpty()
+                if (raw.isBlank()) return@use emptyList()
+                val root = cleanJson.parseToJsonElement(raw).jsonObject
+                val arr = root["books"]?.jsonArray ?: return@use emptyList()
+                arr.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val rssUrl = obj["url_rss"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    if (title.isBlank() || !rssUrl.startsWith("http", true)) return@mapNotNull null
+                    val numSections = obj["num_sections"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
+                    val lang = obj["language"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "English" }
+                    val iarchiveUrl = obj["url_iarchive"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val archiveId = iarchiveUrl.substringAfterLast("/details/", "").substringBefore("?").trim()
+                    val cover = if (archiveId.isNotBlank()) "https://archive.org/services/img/$archiveId" else null
+                    val authors = obj["authors"]?.jsonArray?.mapNotNull { a ->
+                        val ao = a.jsonObject
+                        val first = ao["first_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        val last = ao["last_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                        "$first $last".trim().takeIf { it.isNotBlank() }
+                    }?.joinToString(", ").orEmpty()
+                    val seriesSlug = PodcastRssParser.registerKnownFeedUrl(rssUrl)
+                    DiscourseSeries(
+                        slug = seriesSlug,
+                        title = title,
+                        language = "$lang • LibriVox Unabridged",
+                        episodeCount = numSections.coerceAtLeast(1),
+                        imageUrl = cover,
+                        sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                        channelId = rssUrl,
+                        channelName = authors.ifBlank { "LibriVox Unabridged" },
+                        spokenFormat = "Audiobook",
+                        recommendationReason = "Verified LibriVox unabridged edition"
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+}

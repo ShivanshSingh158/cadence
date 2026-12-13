@@ -1,0 +1,9 @@
+{
+  "name": "cadence-share",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cadence App Links (.well-known/assetlinks.json) and rich preview bridge",
+  "engines": {
+    "node": "26.x"
+  }
+}

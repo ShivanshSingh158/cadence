@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Cadence</string>
+    <string name="shortcut_resume_short">Resume</string>
+    <string name="shortcut_resume_long">Resume Last Talk</string>
+    <string name="shortcut_downloads_short">Downloads</string>
+    <string name="shortcut_downloads_long">Offline Downloads</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search Talks &amp; Books</string>
+</resources>

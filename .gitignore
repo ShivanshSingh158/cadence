@@ -1,0 +1,33 @@
+# Build & Gradle artifacts
+**/.gradle/
+**/.kotlin/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local IDE & environment files
+**/local.properties
+**/.idea/
+*.iml
+**/.DS_Store
+Thumbs.db
+
+# Keystores & secrets
+*.jks
+*.keystore
+*.p12
+**/.env
+**/.env.*
+
+# Python & audio processing binaries/assets
+**/__pycache__/
+*.pyc
+**/*.exe
+osho-player/audio_master/mastered/
+osho-player/audio_master/raw_downloads/
+
+# Web & Node artifacts
+**/node_modules/
+**/.vercel/
