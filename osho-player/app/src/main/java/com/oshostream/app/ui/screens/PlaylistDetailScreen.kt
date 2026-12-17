@@ -580,16 +580,14 @@ fun PlaylistDetailScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
+                    val latestTracks by
+                      androidx.compose.runtime.rememberUpdatedState(displayedTracks)
                     Icon(
                       imageVector = Icons.Default.DragHandle,
                       contentDescription = "Reorder ${cleanEditorialTitle(track.episodeTitle)}",
                       tint = if (isDragging) OshoColors.AccentGlow else OshoColors.TextSecondary,
                       modifier =
-                        Modifier.size(34.dp).padding(4.dp).pointerInput(
-                          track.id,
-                          idx,
-                          displayedTracks.size,
-                        ) {
+                        Modifier.size(34.dp).padding(4.dp).pointerInput(track.id) {
                           detectDragGesturesAfterLongPress(
                             onDragStart = { isDragging = true },
                             onDragEnd = {
@@ -604,12 +602,16 @@ fun PlaylistDetailScreen(
                               change.consume()
                               dragAcc += dragAmount.y
                               val stepPx = measuredRowHeightPx.coerceIn(72f, 220f) * 0.72f
-                              if (dragAcc > stepPx && idx < displayedTracks.lastIndex) {
-                                dragAcc = 0f
-                                onMoveTrackById(track.id, displayedTracks[idx + 1].id)
-                              } else if (dragAcc < -stepPx && idx > 0) {
-                                dragAcc = 0f
-                                onMoveTrackById(track.id, displayedTracks[idx - 1].id)
+                              val currentList = latestTracks
+                              val curIdx = currentList.indexOfFirst { it.id == track.id }
+                              if (curIdx >= 0) {
+                                if (dragAcc > stepPx && curIdx < currentList.lastIndex) {
+                                  dragAcc = 0f
+                                  onMoveTrackById(track.id, currentList[curIdx + 1].id)
+                                } else if (dragAcc < -stepPx && curIdx > 0) {
+                                  dragAcc = 0f
+                                  onMoveTrackById(track.id, currentList[curIdx - 1].id)
+                                }
                               }
                             },
                           )

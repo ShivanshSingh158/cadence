@@ -1,5 +1,7 @@
 package com.oshostream.app.data.remote
 
+import android.media.MediaCodecList
+import android.os.Build
 import com.oshostream.app.data.model.ChannelCommunityPost
 import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
@@ -186,15 +188,62 @@ enum class InnerTubeSearchFilter(val params: String?) {
 class InnerTubeClient(
   private val httpClient: OkHttpClient,
   private val sessionManager: InnerTubeSessionManager,
+  internal val cipherEngine: YouTubeCipherEngine = YouTubeCipherEngine(httpClient),
+  private val supportsHardwareVp9: () -> Boolean = ::detectHardwareVp9Support,
 ) {
+  private data class WatchTimeSessionState(
+    val cpn: String,
+    val lastSec: Long,
+    val updatedAtMs: Long,
+  )
+
   private val jsonCodec = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true
   }
   private val lastPlayerFailureReasonByVideoId = ConcurrentHashMap<String, String>()
+  private val clientFailureCounts = ConcurrentHashMap<String, Int>()
+  private val clientCooldownUntilMs = ConcurrentHashMap<String, Long>()
+  private val watchTimeSessionByVideoId = ConcurrentHashMap<String, WatchTimeSessionState>()
 
   fun getLastPlayerFailureReason(videoId: String): String? =
     lastPlayerFailureReasonByVideoId[videoId]?.takeIf { it.isNotBlank() }
+
+  internal fun isClientInCooldown(
+    profile: InnerTubeClientProfile,
+    useAuth: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Boolean {
+    val until = clientCooldownUntilMs[clientHealthKey(profile, useAuth)] ?: return false
+    return nowMs < until
+  }
+
+  internal fun resetClientHealthForTesting() {
+    clientFailureCounts.clear()
+    clientCooldownUntilMs.clear()
+  }
+
+  private fun clientHealthKey(profile: InnerTubeClientProfile, useAuth: Boolean): String =
+    "${profile.clientName}|$useAuth"
+
+  private fun recordClientSuccess(profile: InnerTubeClientProfile, useAuth: Boolean) {
+    val key = clientHealthKey(profile, useAuth)
+    clientFailureCounts.remove(key)
+    clientCooldownUntilMs.remove(key)
+  }
+
+  internal fun recordClientFailure(
+    profile: InnerTubeClientProfile,
+    useAuth: Boolean,
+    severe: Boolean,
+  ) {
+    val key = clientHealthKey(profile, useAuth)
+    val count = (clientFailureCounts[key] ?: 0) + 1
+    clientFailureCounts[key] = count
+    if (severe && count >= 2) {
+      clientCooldownUntilMs[key] = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
+    }
+  }
 
   // -------------------------------------------------------------------------
   // 1. YouTube Music Podcasts (`FEmusic_podcasts`)
@@ -278,6 +327,9 @@ class InnerTubeClient(
     withContext(Dispatchers.IO) {
       val baseVisitorData = sessionManager.getOrFetchVisitorData()
       val cachedPoToken = sessionManager.getCachedPoToken(videoId)
+      if (cachedPoToken.isNullOrBlank()) {
+        sessionManager.warmPoTokenInBackground(videoId)
+      }
 
       // Expanded multi-client ladder covering native un-ciphered clients, TVHTML5,
       // embedded player, and web clients (with anonymous fallback if linked cookies are stale).
@@ -306,6 +358,7 @@ class InnerTubeClient(
       var partialVideoOnly: InnerTubePlayerResult? = null
       var lastFailureReason: String? = null
       var sawSessionOrBotBlock = false
+      var cachedStsForHtml5: Int? = null
 
       suspend fun tryAttempt(
         profile: InnerTubeClientProfile,
@@ -325,6 +378,13 @@ class InnerTubeClient(
             cachedPoToken
           } else {
             null
+          }
+        val activeSts =
+          if (isHtml5Client) {
+            cachedStsForHtml5
+              ?: cipherEngine.getSignatureTimestamp().also { cachedStsForHtml5 = it }
+          } else {
+            YouTubeCipherEngine.DEFAULT_SIGNATURE_TIMESTAMP
           }
         var httpStatusFailure: Int? = null
         val root =
@@ -349,14 +409,16 @@ class InnerTubeClient(
               putJsonObject("playbackContext") {
                 putJsonObject("contentPlaybackContext") {
                   put("html5Preference", "HTML5_PREF_WANTS")
-                  put("signatureTimestamp", 20210)
+                  put("signatureTimestamp", activeSts)
                 }
               }
             }
           }
         if (root == null) {
           if (httpStatusFailure != null) {
-            if (httpStatusFailure == 403 || httpStatusFailure == 429) sawSessionOrBotBlock = true
+            val severe = httpStatusFailure == 403 || httpStatusFailure == 429
+            if (severe) sawSessionOrBotBlock = true
+            recordClientFailure(profile, allowAuthForClient, severe = severe)
             lastFailureReason = "${profile.clientName} HTTP $httpStatusFailure"
           }
           return null
@@ -366,18 +428,23 @@ class InnerTubeClient(
         if (playStatus.isNotBlank() && playStatus != "OK") {
           val msg = playReason.ifBlank { playStatus }
           lastFailureReason = "$playStatus: $msg"
-          if (
+          val isBotCheck =
             playStatus == "LOGIN_REQUIRED" ||
               msg.contains("bot", ignoreCase = true) ||
               msg.contains("Sign in", ignoreCase = true)
-          ) {
+          if (isBotCheck) {
             sawSessionOrBotBlock = true
+            recordClientFailure(profile, allowAuthForClient, severe = true)
           }
         }
         val parsed =
           parsePlayerJson(root, fallbackVideoId = videoId, clientName = profile.clientName)
-            ?: return null
+        if (parsed == null) {
+          recordClientFailure(profile, allowAuthForClient, severe = false)
+          return null
+        }
         if (parsed.audioTracks.isNotEmpty()) {
+          recordClientSuccess(profile, allowAuthForClient)
           return parsed
         }
         if (parsed.videoTracks.isNotEmpty() && partialVideoOnly == null) {
@@ -386,7 +453,10 @@ class InnerTubeClient(
         return null
       }
 
-      for ((profile, allowAuth) in ladder) {
+      val nowMs = System.currentTimeMillis()
+      val (healthyLadder, cooledDownLadder) =
+        ladder.partition { (profile, allowAuth) -> !isClientInCooldown(profile, allowAuth, nowMs) }
+      for ((profile, allowAuth) in healthyLadder + cooledDownLadder) {
         val res =
           tryAttempt(
             profile = profile,
@@ -692,14 +762,29 @@ class InnerTubeClient(
     positionSec: Long,
     durationSec: Long,
     isInitialPlayback: Boolean,
+    isPlaying: Boolean = true,
   ): Boolean =
     withContext(Dispatchers.IO) {
       if (!sessionManager.isAccountLinked() || !sessionManager.isWriteSyncEnabled())
         return@withContext false
       val cookie = sessionManager.getCookieHeaderSync() ?: return@withContext false
-      val cpn = UUID.randomUUID().toString().replace("-", "").take(16)
       val clampedPos = positionSec.coerceAtLeast(0L)
       val clampedDur = durationSec.coerceAtLeast(1L)
+      val now = System.currentTimeMillis()
+      val prevSession = watchTimeSessionByVideoId[videoId]
+      val cpn: String
+      val stSec: Long
+      if (isInitialPlayback || prevSession == null || now - prevSession.updatedAtMs > 600_000L) {
+        cpn = UUID.randomUUID().toString().replace("-", "").take(16)
+        stSec = clampedPos
+      } else {
+        cpn = prevSession.cpn
+        stSec = prevSession.lastSec.coerceIn(0L, clampedPos)
+      }
+      if (watchTimeSessionByVideoId.size >= 64 && !watchTimeSessionByVideoId.containsKey(videoId)) {
+        watchTimeSessionByVideoId.clear()
+      }
+      watchTimeSessionByVideoId[videoId] = WatchTimeSessionState(cpn, clampedPos, now)
       val path = if (isInitialPlayback) "playback" else "watchtime"
       val q = buildString {
         append("https://www.youtube.com/api/stats/$path")
@@ -708,10 +793,10 @@ class InnerTubeClient(
         append("&len=").append(clampedDur)
         append("&cmt=").append(clampedPos)
         if (!isInitialPlayback) {
-          append("&st=").append((clampedPos - 25L).coerceAtLeast(0L))
+          append("&st=").append(stSec)
           append("&et=").append(clampedPos)
         }
-        append("&state=").append(if (isInitialPlayback) "playing" else "paused")
+        append("&state=").append(if (isPlaying) "playing" else "paused")
       }
       runCatching {
           val reqBuilder =
@@ -810,6 +895,39 @@ class InnerTubeClient(
   // -------------------------------------------------------------------------
 
   companion object {
+    private const val CLIENT_COOLDOWN_MS = 5L * 60_000L
+    private val CODECS_REGEX = Regex("""codecs="([^"]+)"""")
+
+    @Volatile private var cachedHwVp9Support: Boolean? = null
+
+    private fun detectHardwareVp9Support(): Boolean {
+      cachedHwVp9Support?.let {
+        return it
+      }
+      val supported =
+        runCatching {
+            val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            val vp9Decoders =
+              codecs.filter { info ->
+                !info.isEncoder &&
+                  info.supportedTypes.any { it.equals("video/x-vnd.on2.vp9", ignoreCase = true) }
+              }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+              vp9Decoders.any {
+                !it.isSoftwareOnly || it.name.contains("goldfish", ignoreCase = true)
+              }
+            } else {
+              vp9Decoders.any {
+                !it.name.startsWith("OMX.google.", ignoreCase = true) &&
+                  !it.name.startsWith("c2.android.", ignoreCase = true)
+              }
+            }
+          }
+          .getOrDefault(true)
+      cachedHwVp9Support = supported
+      return supported
+    }
+
     private val EXCLUDED_YTM_SHELVES =
       setOf(
         "cricket",
@@ -1259,11 +1377,10 @@ class InnerTubeClient(
 
     for (fmtEl in adaptive) {
       val fmt = fmtEl as? JsonObject ?: continue
-      val url =
-        fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") } ?: continue
+      val url = resolveFormatUrl(fmt) ?: continue
       val rawMime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
       val cleanMime = rawMime.substringBefore(';').trim().lowercase()
-      val codecs = Regex("""codecs="([^"]+)"""").find(rawMime)?.groupValues?.getOrNull(1).orEmpty()
+      val codecs = CODECS_REGEX.find(rawMime)?.groupValues?.getOrNull(1).orEmpty()
       val bitrate = fmt["bitrate"]?.jsonPrimitive?.intOrNull ?: 0
       val initRange = fmt["initRange"]?.jsonObject
       val indexRange = fmt["indexRange"]?.jsonObject
@@ -1368,12 +1485,10 @@ class InnerTubeClient(
     if (rawAudioCandidates.isEmpty() && muxedFormats.isNotEmpty()) {
       for (fmtEl in muxedFormats) {
         val fmt = fmtEl as? JsonObject ?: continue
-        val url =
-          fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") } ?: continue
+        val url = resolveFormatUrl(fmt) ?: continue
         val rawMime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val cleanMime = rawMime.substringBefore(';').trim().lowercase().ifBlank { "video/mp4" }
-        val codecs =
-          Regex("""codecs="([^"]+)"""").find(rawMime)?.groupValues?.getOrNull(1).orEmpty()
+        val codecs = CODECS_REGEX.find(rawMime)?.groupValues?.getOrNull(1).orEmpty()
         val bitrate = fmt["bitrate"]?.jsonPrimitive?.intOrNull ?: 192_000
         rawAudioCandidates.add(
           AudioTrackOption(
@@ -1438,7 +1553,7 @@ class InnerTubeClient(
         YouTubeStreamResolver.selectBestVideoTracks(
           videoTracks,
           maxHeight = 2160,
-          preferVp9 = YouTubeSpokenClient.supportsHardwareVp9(),
+          preferVp9 = supportsHardwareVp9(),
         ),
       captionBaseUrl = captionBaseUrl,
       storyboardSpec = storyboardSpec,
@@ -1448,6 +1563,16 @@ class InnerTubeClient(
       playabilityReason = playabilityReason,
       hlsManifestUrl = hlsManifestUrl,
     )
+  }
+
+  internal fun resolveFormatUrl(fmt: JsonObject): String? {
+    val direct = fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+    if (direct != null) return cipherEngine.transformNParameterInUrl(direct)
+    val cipherRaw =
+      fmt["signatureCipher"]?.jsonPrimitive?.contentOrNull
+        ?: fmt["cipher"]?.jsonPrimitive?.contentOrNull
+        ?: return null
+    return cipherEngine.decodeSignatureCipher(cipherRaw)
   }
 
   internal fun parseSearchOrBrowseRoot(root: JsonObject): InnerTubeBrowseFeedResult {

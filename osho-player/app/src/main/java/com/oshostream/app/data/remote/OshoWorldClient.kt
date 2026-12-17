@@ -58,23 +58,18 @@ private data class BundledEpisode(
   val imageUrl: String? = null,
 )
 
-class OshoWorldClient(private val context: Context, private val dao: OshoDao? = null) {
+class OshoWorldClient(
+  private val context: Context,
+  private val dao: OshoDao? = null,
+  sharedBaseHttpClient: OkHttpClient = defaultHttpClient(context),
+) {
 
   val httpClient: OkHttpClient =
-    OkHttpClient.Builder()
-      .dispatcher(
-        Dispatcher().apply {
-          maxRequests = 64
-          maxRequestsPerHost = 16
-        }
-      )
+    sharedBaseHttpClient
+      .newBuilder()
       .cache(okhttp3.Cache(File(context.cacheDir, "oshoworld_http_cache"), 20L * 1024L * 1024L))
-      .dns(ResilientDns)
-      .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
-      .retryOnConnectionFailure(true)
       .connectTimeout(12, TimeUnit.SECONDS)
       .readTimeout(25, TimeUnit.SECONDS)
-      .followRedirects(true)
       .build()
 
   private val json = Json {
@@ -90,6 +85,22 @@ class OshoWorldClient(private val context: Context, private val dao: OshoDao? = 
 
   companion object {
     private val dohJson = Json { ignoreUnknownKeys = true }
+
+    private fun defaultHttpClient(context: Context): OkHttpClient =
+      OkHttpClient.Builder()
+        .dispatcher(
+          Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+          }
+        )
+        .dns(ResilientDns)
+        .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 

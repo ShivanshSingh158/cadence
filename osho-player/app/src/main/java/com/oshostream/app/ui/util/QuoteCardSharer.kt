@@ -3,10 +3,12 @@ package com.oshostream.app.ui.util
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** Legacy helper preserved for compatibility; delegates to [ShareCardExporter]. */
 object QuoteCardSharer {
+  private val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   fun shareQuoteImage(
     context: Context,
@@ -28,7 +30,7 @@ object QuoteCardSharer {
         sourceType = com.oshostream.app.data.model.ContentSource.OSHO_WORLD,
         initialQuoteSnippet = quote,
       )
-    CoroutineScope(Dispatchers.Main).launch {
+    shareScope.launch {
       ShareCardExporter.shareVisualCard(
         context = context,
         target = target,

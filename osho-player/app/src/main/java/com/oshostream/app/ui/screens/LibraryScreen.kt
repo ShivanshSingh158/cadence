@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -589,6 +590,14 @@ fun LibraryScreen(
   val expandedSeriesGroups = remember { mutableStateMapOf<String, Boolean>() }
 
   val libraryWindowMetrics = rememberCadenceWindowMetrics()
+  val screenWidthDp = LocalConfiguration.current.screenWidthDp
+  val libraryGridColumns =
+    when {
+      screenWidthDp < 360 -> 1
+      screenWidthDp < 600 -> 2
+      screenWidthDp < 840 -> 3
+      else -> 4
+    }
   Box(
     modifier = Modifier.fillMaxSize().background(OshoColors.CanvasObsidian).statusBarsPadding(),
     contentAlignment = Alignment.TopCenter,
@@ -1127,22 +1136,22 @@ fun LibraryScreen(
                     )
                   }
                   if (gridMode) {
-                    item(key = "all_collection_grid") {
-                      UnifiedCollectionGrid(
-                        entries = allTabSeries,
-                        pinnedItemKeys = pinnedItemKeys,
-                        activeEpisodeSlug = activeEpisodeSlug,
-                        activeSeriesSlug = activeSeriesSlug,
-                        isPlayerPlaying = isPlayerPlaying,
-                        onOpen = { onOpenSeries(it.series) },
-                        onPlayToggle = { entry ->
-                          if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
-                            onTogglePlayPause()
-                          else onPlaySeriesDirect(entry.series)
-                        },
-                        onLongPress = { contextCollectionEntry = it },
-                      )
-                    }
+                    unifiedCollectionGridItems(
+                      keyPrefix = "all_col",
+                      entries = allTabSeries,
+                      columns = libraryGridColumns,
+                      pinnedItemKeys = pinnedItemKeys,
+                      activeEpisodeSlug = activeEpisodeSlug,
+                      activeSeriesSlug = activeSeriesSlug,
+                      isPlayerPlaying = isPlayerPlaying,
+                      onOpen = { onOpenSeries(it.series) },
+                      onPlayToggle = { entry ->
+                        if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
+                          onTogglePlayPause()
+                        else onPlaySeriesDirect(entry.series)
+                      },
+                      onLongPress = { contextCollectionEntry = it },
+                    )
                   } else {
                     items(allTabSeries, key = { "col_${it.slug}" }) { entry ->
                       val isItemActive =
@@ -1349,22 +1358,22 @@ fun LibraryScreen(
                 if (savedChannelMode == "all") {
                   if (unifiedCollection.isNotEmpty()) {
                     if (gridMode) {
-                      item(key = "saved_all_grid") {
-                        UnifiedCollectionGrid(
-                          entries = unifiedCollection,
-                          pinnedItemKeys = pinnedItemKeys,
-                          activeEpisodeSlug = activeEpisodeSlug,
-                          activeSeriesSlug = activeSeriesSlug,
-                          isPlayerPlaying = isPlayerPlaying,
-                          onOpen = { onOpenSeries(it.series) },
-                          onPlayToggle = { entry ->
-                            if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
-                              onTogglePlayPause()
-                            else onPlaySeriesDirect(entry.series)
-                          },
-                          onLongPress = { contextCollectionEntry = it },
-                        )
-                      }
+                      unifiedCollectionGridItems(
+                        keyPrefix = "saved_all_col",
+                        entries = unifiedCollection,
+                        columns = libraryGridColumns,
+                        pinnedItemKeys = pinnedItemKeys,
+                        activeEpisodeSlug = activeEpisodeSlug,
+                        activeSeriesSlug = activeSeriesSlug,
+                        isPlayerPlaying = isPlayerPlaying,
+                        onOpen = { onOpenSeries(it.series) },
+                        onPlayToggle = { entry ->
+                          if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
+                            onTogglePlayPause()
+                          else onPlaySeriesDirect(entry.series)
+                        },
+                        onLongPress = { contextCollectionEntry = it },
+                      )
                     } else {
                       items(unifiedCollection, key = { "saved_all_${it.slug}" }) { entry ->
                         val isItemActive =
@@ -1424,22 +1433,22 @@ fun LibraryScreen(
                         )
                       }
                     if (gridMode) {
-                      item(key = "saved_grid") {
-                        UnifiedCollectionGrid(
-                          entries = entries,
-                          pinnedItemKeys = pinnedItemKeys,
-                          activeEpisodeSlug = activeEpisodeSlug,
-                          activeSeriesSlug = activeSeriesSlug,
-                          isPlayerPlaying = isPlayerPlaying,
-                          onOpen = { onOpenSeries(it.series) },
-                          onPlayToggle = { entry ->
-                            if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
-                              onTogglePlayPause()
-                            else onPlaySeriesDirect(entry.series)
-                          },
-                          onLongPress = { contextCollectionEntry = it },
-                        )
-                      }
+                      unifiedCollectionGridItems(
+                        keyPrefix = "saved_col",
+                        entries = entries,
+                        columns = libraryGridColumns,
+                        pinnedItemKeys = pinnedItemKeys,
+                        activeEpisodeSlug = activeEpisodeSlug,
+                        activeSeriesSlug = activeSeriesSlug,
+                        isPlayerPlaying = isPlayerPlaying,
+                        onOpen = { onOpenSeries(it.series) },
+                        onPlayToggle = { entry ->
+                          if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
+                            onTogglePlayPause()
+                          else onPlaySeriesDirect(entry.series)
+                        },
+                        onLongPress = { contextCollectionEntry = it },
+                      )
                     } else {
                       items(entries, key = { "saved_${it.slug}" }) { entry ->
                         val isSavedActive =
@@ -1529,22 +1538,22 @@ fun LibraryScreen(
                         )
                       }
                     if (gridMode) {
-                      item(key = "channels_grid") {
-                        UnifiedCollectionGrid(
-                          entries = chEntries,
-                          pinnedItemKeys = pinnedItemKeys,
-                          activeEpisodeSlug = activeEpisodeSlug,
-                          activeSeriesSlug = activeSeriesSlug,
-                          isPlayerPlaying = isPlayerPlaying,
-                          onOpen = { onOpenSeries(it.series) },
-                          onPlayToggle = { entry ->
-                            if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
-                              onTogglePlayPause()
-                            else onPlaySeriesDirect(entry.series)
-                          },
-                          onLongPress = { contextCollectionEntry = it },
-                        )
-                      }
+                      unifiedCollectionGridItems(
+                        keyPrefix = "ch_col",
+                        entries = chEntries,
+                        columns = libraryGridColumns,
+                        pinnedItemKeys = pinnedItemKeys,
+                        activeEpisodeSlug = activeEpisodeSlug,
+                        activeSeriesSlug = activeSeriesSlug,
+                        isPlayerPlaying = isPlayerPlaying,
+                        onOpen = { onOpenSeries(it.series) },
+                        onPlayToggle = { entry ->
+                          if (isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug))
+                            onTogglePlayPause()
+                          else onPlaySeriesDirect(entry.series)
+                        },
+                        onLongPress = { contextCollectionEntry = it },
+                      )
                     } else {
                       items(chEntries, key = { "ch_row_${it.slug}" }) { entry ->
                         val ch = entry.followedChannel!!
@@ -4174,9 +4183,10 @@ private fun UnifiedCollectionRow(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun UnifiedCollectionGrid(
+private fun LazyListScope.unifiedCollectionGridItems(
+  keyPrefix: String,
   entries: List<LibraryCollectionEntry>,
+  columns: Int,
   pinnedItemKeys: Set<String> = emptySet(),
   activeEpisodeSlug: String?,
   activeSeriesSlug: String?,
@@ -4185,118 +4195,104 @@ private fun UnifiedCollectionGrid(
   onPlayToggle: (LibraryCollectionEntry) -> Unit = {},
   onLongPress: (LibraryCollectionEntry) -> Unit,
 ) {
-  val colors = CadenceTheme.colors
-  val spacing = CadenceTheme.spacing
-  val gutter = rememberCadenceScreenGutter()
-  BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = gutter)) {
-    val columns =
-      when {
-        maxWidth < 360.dp -> 1
-        maxWidth < 600.dp -> 2
-        maxWidth < 840.dp -> 3
-        else -> 4
-      }
-    Column(
-      verticalArrangement = Arrangement.spacedBy(spacing.space16),
-      modifier = Modifier.fillMaxWidth(),
+  val safeCols = columns.coerceAtLeast(1)
+  val chunkedRows = entries.chunked(safeCols)
+  items(
+    items = chunkedRows,
+    key = { row -> "${keyPrefix}_${row.joinToString("_") { it.slug }}" },
+    contentType = { "collection_grid_row" },
+  ) { rowEntries ->
+    val colors = CadenceTheme.colors
+    val spacing = CadenceTheme.spacing
+    val gutter = rememberCadenceScreenGutter()
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(spacing.space12),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
     ) {
-      entries.chunked(columns).forEach { rowEntries ->
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-          modifier = Modifier.fillMaxWidth(),
+      rowEntries.forEach { entry ->
+        val isCh = entry.sourceType == ContentSource.YOUTUBE_CHANNEL
+        val isPinned = pinnedItemKeys.contains(entry.slug)
+        val isItemActive = isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
+        val isItemPlaying = isItemActive && isPlayerPlaying
+        val artShape = if (isCh) CircleShape else CadenceTheme.shapes.artwork
+        Column(
+          modifier =
+            Modifier.weight(1f)
+              .combinedClickable(onClick = { onOpen(entry) }, onLongClick = { onLongPress(entry) })
         ) {
-          rowEntries.forEach { entry ->
-            val isCh = entry.sourceType == ContentSource.YOUTUBE_CHANNEL
-            val isPinned = pinnedItemKeys.contains(entry.slug)
-            val isItemActive = isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
-            val isItemPlaying = isItemActive && isPlayerPlaying
-            val artShape = if (isCh) CircleShape else CadenceTheme.shapes.artwork
-            Column(
-              modifier =
-                Modifier.weight(1f)
-                  .combinedClickable(
-                    onClick = { onOpen(entry) },
-                    onLongClick = { onLongPress(entry) },
-                  )
-            ) {
-              Box(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(artShape)
-                    .background(colors.surface1)
-                    .then(
-                      if (isItemActive) {
-                        Modifier.border(1.25.dp, colors.accent, artShape)
-                      } else Modifier
-                    )
-              ) {
-                DiscourseArtwork(
-                  imageUrl = entry.imageUrl,
-                  sourceType = entry.sourceType,
-                  fallbackTitle = entry.title,
-                  modifier = Modifier.fillMaxSize(),
-                  cornerRadius = if (isCh) 180 else 8,
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(artShape)
+                .background(colors.surface1)
+                .then(
+                  if (isItemActive) {
+                    Modifier.border(1.25.dp, colors.accent, artShape)
+                  } else Modifier
                 )
-                if (isPinned) {
-                  Surface(
-                    color = colors.canvas.copy(alpha = 0.85f),
-                    shape = CircleShape,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.PushPin,
-                      contentDescription = "Pinned",
-                      tint = colors.accent,
-                      modifier = Modifier.padding(6.dp).size(13.dp),
-                    )
-                  }
-                }
-                if (isItemActive) {
-                  Surface(
-                    color = colors.canvas.copy(alpha = 0.85f),
-                    shape = CircleShape,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                  ) {
-                    AnimatedEqualizerBars(
-                      isPlaying = isItemPlaying,
-                      color = colors.accent,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                  }
-                }
-              }
-              Spacer(modifier = Modifier.height(spacing.cardPadding))
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+          ) {
+            DiscourseArtwork(
+              imageUrl = entry.imageUrl,
+              sourceType = entry.sourceType,
+              fallbackTitle = entry.title,
+              modifier = Modifier.fillMaxSize(),
+              cornerRadius = if (isCh) 180 else 8,
+            )
+            if (isPinned) {
+              Surface(
+                color = colors.canvas.copy(alpha = 0.85f),
+                shape = CircleShape,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
               ) {
-                Column(
-                  modifier = Modifier.weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle),
-                ) {
-                  Text(
-                    text = entry.title,
-                    style = CadenceTheme.typography.mediaTitle,
-                    color = if (isItemActive) colors.accent else colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  Text(
-                    text = entry.subtitle,
-                    style = CadenceTheme.typography.metadata,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-                CadenceOverflowButton(itemTitle = entry.title, onClick = { onLongPress(entry) })
+                Icon(
+                  imageVector = Icons.Default.PushPin,
+                  contentDescription = "Pinned",
+                  tint = colors.accent,
+                  modifier = Modifier.padding(6.dp).size(13.dp),
+                )
+              }
+            }
+            if (isItemActive) {
+              Surface(
+                color = colors.canvas.copy(alpha = 0.85f),
+                shape = CircleShape,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+              ) {
+                AnimatedEqualizerBars(
+                  isPlaying = isItemPlaying,
+                  color = colors.accent,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
               }
             }
           }
-          repeat(columns - rowEntries.size) { Spacer(modifier = Modifier.weight(1f)) }
+          Spacer(modifier = Modifier.height(spacing.cardPadding))
+          Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle),
+            ) {
+              Text(
+                text = entry.title,
+                style = CadenceTheme.typography.mediaTitle,
+                color = if (isItemActive) colors.accent else colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = entry.subtitle,
+                style = CadenceTheme.typography.metadata,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            CadenceOverflowButton(itemTitle = entry.title, onClick = { onLongPress(entry) })
+          }
         }
       }
+      repeat(safeCols - rowEntries.size) { Spacer(modifier = Modifier.weight(1f)) }
     }
   }
 }

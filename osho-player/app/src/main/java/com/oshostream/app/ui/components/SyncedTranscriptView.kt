@@ -198,8 +198,6 @@ fun SyncedTranscriptView(
       Triple("Dawn", 0xFF2B1C18.toInt(), 0xFFF5B041.toInt()),
     )
   }
-  val tickPos: Long? = null
-  val effectivePosMs = positionMs
 
   // Detect manual user scroll so we don't fight their finger while reading ahead
   LaunchedEffect(listState.isScrollInProgress) {
@@ -216,6 +214,7 @@ fun SyncedTranscriptView(
         },
       key1 = transcript,
       key2 = playbackTicks,
+      key3 = if (playbackTicks == null) positionMs else 0L,
     ) {
       val lines = transcript?.lines ?: emptyList()
       if (lines.isEmpty()) {
@@ -231,11 +230,6 @@ fun SyncedTranscriptView(
         value = findActiveLineIndex(lines, positionMs)
       }
     }
-  LaunchedEffect(positionMs, transcript, playbackTicks) {
-    if (playbackTicks == null) {
-      // Active index refreshes automatically via snapshot state when ticks are null
-    }
-  }
 
   val displayedLines =
     remember(transcript?.lines, transcriptFilterQuery) {

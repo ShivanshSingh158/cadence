@@ -165,6 +165,7 @@ dependencies {
 
   // YouTube Spoken & Audiobooks Extractor (on-device InnerTube + cipher + chapters)
   implementation(libs.newpipe.extractor)
+  implementation(libs.rhino)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

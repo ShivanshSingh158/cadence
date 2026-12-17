@@ -220,12 +220,25 @@ class TranscriptRepository(
                 words = l.words.map { w -> SyncWord(w.text, w.startMs, w.endMs) },
               )
             },
+          provenance =
+            if (parsed.isWordAligned) {
+              TranscriptProvenance.WORD_ALIGNED
+            } else {
+              TranscriptProvenance.OFFICIAL_CAPTIONS
+            },
         )
       }
       .getOrNull()
   }
 
   companion object {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val INLINE_VTT_TAG_REGEX = Regex("""<((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})>""")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val VTT_TIME_RANGE_REGEX =
+      Regex("""(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}""")
+    private val SENTENCE_SPLIT_REGEX = Regex("(?<=[।.!?])\\s+|\\n+")
+
     internal fun parseWebVtt(rawVtt: String): List<SyncLine> {
       data class RawVttCue(
         val startMs: Long,
@@ -243,7 +256,7 @@ class TranscriptRepository(
           .replace("&apos;", "'")
           .replace("&lt;", "<")
           .replace("&gt;", ">")
-          .replace(Regex("\\s+"), " ")
+          .replace(WHITESPACE_REGEX, " ")
           .trim()
 
       fun extractWordsFromRawLine(
@@ -251,13 +264,13 @@ class TranscriptRepository(
         fallbackStartMs: Long,
         fallbackEndMs: Long,
       ): List<SyncWord> {
-        val inlineTagRegex = Regex("""<((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})>""")
+        val inlineTagRegex = INLINE_VTT_TAG_REGEX
         if (!inlineTagRegex.containsMatchIn(rawLine)) return emptyList()
         val matches = inlineTagRegex.findAll(rawLine).toList()
         val out = mutableListOf<SyncWord>()
         val prefixText =
           decodeVttEntities(
-            rawLine.substring(0, matches.first().range.first).replace(Regex("<[^>]+>"), "")
+            rawLine.substring(0, matches.first().range.first).replace(HTML_TAG_REGEX, "")
           )
         val firstTs = parseVttTimestamp(matches.first().groupValues[1]) ?: fallbackEndMs
         if (prefixText.isNotBlank()) {
@@ -281,7 +294,7 @@ class TranscriptRepository(
               fallbackEndMs.coerceAtLeast(segStart + 120L)
             }
           val segClean =
-            decodeVttEntities(rawLine.substring(textStart, textEnd).replace(Regex("<[^>]+>"), ""))
+            decodeVttEntities(rawLine.substring(textStart, textEnd).replace(HTML_TAG_REGEX, ""))
           if (segClean.isNotBlank()) {
             val tokens = segClean.split(' ').filter { it.isNotBlank() }
             val step =
@@ -297,8 +310,7 @@ class TranscriptRepository(
       }
 
       val rawCues = mutableListOf<RawVttCue>()
-      val timeRegex =
-        Regex("""(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}""")
+      val timeRegex = VTT_TIME_RANGE_REGEX
       val lines = rawVtt.replace("\r\n", "\n").split("\n")
       var i = 0
       while (i < lines.size) {
@@ -312,7 +324,7 @@ class TranscriptRepository(
           val cueWords = mutableListOf<SyncWord>()
           while (i < lines.size && lines[i].isNotBlank()) {
             val rawLine = lines[i]
-            val clean = decodeVttEntities(rawLine.replace(Regex("<[^>]+>"), ""))
+            val clean = decodeVttEntities(rawLine.replace(HTML_TAG_REGEX, ""))
             if (clean.isNotBlank()) {
               cueLines.add(clean)
               if (startMs != null && endMs != null) {
@@ -521,7 +533,7 @@ class TranscriptRepository(
       val rawSegments =
         rawText
           .replace("\r\n", "\n")
-          .split(Regex("(?<=[।.!?])\\s+|\\n+"))
+          .split(SENTENCE_SPLIT_REGEX)
           .map { it.trim() }
           .filter { it.isNotBlank() }
 

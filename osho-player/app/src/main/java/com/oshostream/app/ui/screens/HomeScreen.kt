@@ -6,7 +6,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -117,6 +116,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -125,6 +125,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -136,6 +137,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -493,6 +495,33 @@ fun HomeScreen(
   }
 
   fun matchesHomeGenreSeries(s: DiscourseSeries): Boolean {
+    val cachedPrimary = s.primaryGenreId
+    if (selectedHomeGenre == "all") {
+      if (mutedGenreIds.isEmpty()) return true
+      if (cachedPrimary.isNotBlank()) {
+        return !isGenreMuted(primaryGenreId = cachedPrimary, subGenres = s.subGenres)
+      }
+      val isOshoSrc = inferSourceTypeFromSlug(s.slug, s.sourceType) == ContentSource.OSHO_WORLD
+      val classified =
+        OshoGenreClassifier.classify(
+          title = s.title,
+          description = s.language,
+          tags = s.tags,
+          isOshoSource = isOshoSrc,
+        )
+      return !isGenreMuted(
+        primaryGenreId = classified.primaryL2Id,
+        subGenres = s.subGenres + classified.orderedSubGenres,
+        parentL1Id = classified.primaryL1Id,
+      )
+    }
+    val normSelected = OshoGenreTaxonomy.normalizeGenreId(selectedHomeGenre)
+    if (cachedPrimary == normSelected || cachedPrimary == selectedHomeGenre) return true
+    if (s.subGenres.any { it == normSelected || it == selectedHomeGenre }) return true
+    if (cachedPrimary.isNotBlank()) {
+      return OshoGenreTaxonomy.L2_BY_ID[OshoGenreTaxonomy.normalizeGenreId(cachedPrimary)]
+        ?.parentL1Id == normSelected
+    }
     val isOshoSrc = inferSourceTypeFromSlug(s.slug, s.sourceType) == ContentSource.OSHO_WORLD
     val classified =
       OshoGenreClassifier.classify(
@@ -501,22 +530,39 @@ fun HomeScreen(
         tags = s.tags,
         isOshoSource = isOshoSrc,
       )
-    if (selectedHomeGenre == "all") {
-      return !isGenreMuted(
-        primaryGenreId = s.primaryGenreId.ifBlank { classified.primaryL2Id },
-        subGenres = s.subGenres + classified.orderedSubGenres,
-        parentL1Id = classified.primaryL1Id,
-      )
-    }
-    val normSelected = OshoGenreTaxonomy.normalizeGenreId(selectedHomeGenre)
-    if (s.primaryGenreId == normSelected || s.primaryGenreId == selectedHomeGenre) return true
-    if (s.subGenres.any { it == normSelected || it == selectedHomeGenre }) return true
     return classified.primaryL2Id == normSelected ||
       classified.primaryL1Id == normSelected ||
       normSelected in classified.orderedSubGenres
   }
 
   fun matchesHomeGenreEpisode(ep: DiscourseEpisode): Boolean {
+    val cachedPrimary = ep.primaryGenreId
+    if (selectedHomeGenre == "all") {
+      if (mutedGenreIds.isEmpty()) return true
+      if (cachedPrimary.isNotBlank()) {
+        return !isGenreMuted(primaryGenreId = cachedPrimary, subGenres = ep.subGenres)
+      }
+      val classified =
+        OshoGenreClassifier.classify(
+          title = ep.title,
+          description = "${ep.seriesTitle} ${ep.description}",
+          tags = ep.tags,
+          youtubeCategory = ep.youtubeCategory,
+          isOshoSource = ep.sourceType == ContentSource.OSHO_WORLD && !ep.slug.startsWith("yt"),
+        )
+      return !isGenreMuted(
+        primaryGenreId = classified.primaryL2Id,
+        subGenres = ep.subGenres + classified.orderedSubGenres,
+        parentL1Id = classified.primaryL1Id,
+      )
+    }
+    val normSelected = OshoGenreTaxonomy.normalizeGenreId(selectedHomeGenre)
+    if (cachedPrimary == normSelected || cachedPrimary == selectedHomeGenre) return true
+    if (ep.subGenres.any { it == normSelected || it == selectedHomeGenre }) return true
+    if (cachedPrimary.isNotBlank()) {
+      return OshoGenreTaxonomy.L2_BY_ID[OshoGenreTaxonomy.normalizeGenreId(cachedPrimary)]
+        ?.parentL1Id == normSelected
+    }
     val classified =
       OshoGenreClassifier.classify(
         title = ep.title,
@@ -525,16 +571,6 @@ fun HomeScreen(
         youtubeCategory = ep.youtubeCategory,
         isOshoSource = ep.sourceType == ContentSource.OSHO_WORLD && !ep.slug.startsWith("yt"),
       )
-    if (selectedHomeGenre == "all") {
-      return !isGenreMuted(
-        primaryGenreId = ep.primaryGenreId.ifBlank { classified.primaryL2Id },
-        subGenres = ep.subGenres + classified.orderedSubGenres,
-        parentL1Id = classified.primaryL1Id,
-      )
-    }
-    val normSelected = OshoGenreTaxonomy.normalizeGenreId(selectedHomeGenre)
-    if (ep.primaryGenreId == normSelected || ep.primaryGenreId == selectedHomeGenre) return true
-    if (ep.subGenres.any { it == normSelected || it == selectedHomeGenre }) return true
     return classified.primaryL2Id == normSelected ||
       classified.primaryL1Id == normSelected ||
       normSelected in classified.orderedSubGenres
@@ -1783,8 +1819,12 @@ fun HomeScreen(
                 }
                 .take(if (formatFilter == "osho") 14 else 8)
           }
-        val bookShelves =
-          remember(
+        val emptyShelves = remember {
+          listOf(emptyList<DiscourseSeries>(), emptyList(), emptyList(), emptyList())
+        }
+        val bookShelves by
+          produceState(
+            initialValue = emptyShelves,
             cleanAudiobookPool,
             recommendations.hindiAudiobooks,
             recommendations.englishAudiobooks,
@@ -1798,108 +1838,119 @@ fun HomeScreen(
             dislikedKeys,
             heroRankCtx,
           ) {
-            if (formatFilter != "all" && formatFilter != "books") {
-              listOf(emptyList<DiscourseSeries>(), emptyList(), emptyList(), emptyList())
-            } else {
-              fun bookKey(s: DiscourseSeries): String =
-                com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(s.title, s.slug)
-              fun isHindiBook(s: DiscourseSeries): Boolean =
-                s.language.contains("hindi", true) ||
-                  s.slug.startsWith("yts:hindi:") ||
-                  s.title.any { c -> c in '\u0900'..'\u097F' }
+            value =
+              kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                if (formatFilter != "all" && formatFilter != "books") {
+                  emptyShelves
+                } else {
+                  fun bookKey(s: DiscourseSeries): String =
+                    com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(
+                      s.title,
+                      s.slug,
+                    )
+                  fun isHindiBook(s: DiscourseSeries): Boolean =
+                    s.language.contains("hindi", true) ||
+                      s.slug.startsWith("yts:hindi:") ||
+                      s.title.any { c -> c in '\u0900'..'\u097F' }
 
-              val heroKeys = buildSet { journalHeroSeries?.let { add(bookKey(it)) } }
-              val tasteCandidates =
-                cleanAudiobookPool
-                  .filter {
-                    it.slug !in continueSeriesSlugs &&
-                      bookKey(it) !in heroKeys &&
-                      matchesHomeGenreSeries(it)
-                  }
-                  .distinctBy(::bookKey)
-                  .sortedByDescending { HomeScoringRanker.computeBookRankScore(it, heroRankCtx) }
-              val tastePortrait = tasteCandidates.filter(::isTruePortraitBookCover)
-              val pickedForTaste =
-                (if (tastePortrait.size >= 4) tastePortrait else tasteCandidates).take(
-                  if (formatFilter == "books") 12 else 8
-                )
-
-              if (formatFilter != "books") {
-                listOf(pickedForTaste, emptyList(), emptyList(), emptyList())
-              } else {
-                val claimed =
-                  HashSet<String>(heroKeys).apply { pickedForTaste.forEach { add(bookKey(it)) } }
-                val overflowLandscapeBooks = mutableListOf<DiscourseSeries>()
-
-                fun buildLangBooks(
-                  wantsHindi: Boolean,
-                  primaryPool: List<DiscourseSeries>,
-                ): List<DiscourseSeries> {
-                  val langAll =
-                    (primaryPool + cleanAudiobookPool)
-                      .sortedByDescending {
-                        if (isTruePortraitBookCover(it)) 2
-                        else if (!it.imageUrl.isNullOrBlank()) 1 else 0
+                  val heroKeys = buildSet { journalHeroSeries?.let { add(bookKey(it)) } }
+                  val tasteCandidates =
+                    cleanAudiobookPool
+                      .filter {
+                        it.slug !in continueSeriesSlugs &&
+                          bookKey(it) !in heroKeys &&
+                          matchesHomeGenreSeries(it)
                       }
                       .distinctBy(::bookKey)
-                      .filter {
-                        isHindiBook(it) == wantsHindi &&
-                          !dislikedKeys.contains(it.slug) &&
-                          matchesHomeGenreSeries(it) &&
-                          SpokenContentPurityGate.isStrictAudiobookSeries(
-                            it,
-                            YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug),
-                          )
-                      }
                       .sortedByDescending {
                         HomeScoringRanker.computeBookRankScore(it, heroRankCtx)
                       }
-                  val disjoint = langAll.filter { bookKey(it) !in claimed }
-                  val effective =
-                    if (disjoint.size >= 2) disjoint
-                    else langAll.filter { bookKey(it) !in heroKeys }
-                  val portrait = effective.filter(::isTruePortraitBookCover)
-                  val landscape = effective.filterNot(::isTruePortraitBookCover)
-                  return if (portrait.size >= 4) {
-                    overflowLandscapeBooks.addAll(landscape)
-                    portrait.take(16)
+                  val tastePortrait = tasteCandidates.filter(::isTruePortraitBookCover)
+                  val pickedForTaste =
+                    (if (tastePortrait.size >= 4) tastePortrait else tasteCandidates).take(
+                      if (formatFilter == "books") 12 else 8
+                    )
+
+                  if (formatFilter != "books") {
+                    listOf(pickedForTaste, emptyList(), emptyList(), emptyList())
                   } else {
-                    (portrait + landscape).take(16)
+                    val claimed =
+                      HashSet<String>(heroKeys).apply {
+                        pickedForTaste.forEach { add(bookKey(it)) }
+                      }
+                    val overflowLandscapeBooks = mutableListOf<DiscourseSeries>()
+
+                    fun buildLangBooks(
+                      wantsHindi: Boolean,
+                      primaryPool: List<DiscourseSeries>,
+                    ): List<DiscourseSeries> {
+                      val langAll =
+                        (primaryPool + cleanAudiobookPool)
+                          .sortedByDescending {
+                            if (isTruePortraitBookCover(it)) 2
+                            else if (!it.imageUrl.isNullOrBlank()) 1 else 0
+                          }
+                          .distinctBy(::bookKey)
+                          .filter {
+                            isHindiBook(it) == wantsHindi &&
+                              !dislikedKeys.contains(it.slug) &&
+                              matchesHomeGenreSeries(it) &&
+                              SpokenContentPurityGate.isStrictAudiobookSeries(
+                                it,
+                                YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug),
+                              )
+                          }
+                          .sortedByDescending {
+                            HomeScoringRanker.computeBookRankScore(it, heroRankCtx)
+                          }
+                      val disjoint = langAll.filter { bookKey(it) !in claimed }
+                      val effective =
+                        if (disjoint.size >= 2) disjoint
+                        else langAll.filter { bookKey(it) !in heroKeys }
+                      val portrait = effective.filter(::isTruePortraitBookCover)
+                      val landscape = effective.filterNot(::isTruePortraitBookCover)
+                      return if (portrait.size >= 4) {
+                        overflowLandscapeBooks.addAll(landscape)
+                        portrait.take(16)
+                      } else {
+                        (portrait + landscape).take(16)
+                      }
+                    }
+
+                    val hindiRow =
+                      if (langFilter != "english")
+                        buildLangBooks(true, recommendations.hindiAudiobooks)
+                      else emptyList()
+                    hindiRow.forEach { claimed.add(bookKey(it)) }
+
+                    val englishRow =
+                      if (langFilter != "hindi")
+                        buildLangBooks(false, recommendations.englishAudiobooks)
+                      else emptyList()
+                    englishRow.forEach { claimed.add(bookKey(it)) }
+
+                    val seriesRow =
+                      (recommendations.audiobookPlaylists +
+                          overflowLandscapeBooks +
+                          cleanAudiobookPool.filter {
+                            it.episodeCount >= 2 || !isTruePortraitBookCover(it)
+                          })
+                        .distinctBy(::bookKey)
+                        .filter {
+                          bookKey(it) !in claimed &&
+                            !dislikedKeys.contains(it.slug) &&
+                            matchesLangSeries(it) &&
+                            matchesHomeGenreSeries(it) &&
+                            SpokenContentPurityGate.isStrictAudiobookSeries(
+                              it,
+                              YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug),
+                            )
+                        }
+                        .take(16)
+                    listOf(pickedForTaste, hindiRow, englishRow, seriesRow)
                   }
                 }
-
-                val hindiRow =
-                  if (langFilter != "english") buildLangBooks(true, recommendations.hindiAudiobooks)
-                  else emptyList()
-                hindiRow.forEach { claimed.add(bookKey(it)) }
-
-                val englishRow =
-                  if (langFilter != "hindi")
-                    buildLangBooks(false, recommendations.englishAudiobooks)
-                  else emptyList()
-                englishRow.forEach { claimed.add(bookKey(it)) }
-
-                val seriesRow =
-                  (recommendations.audiobookPlaylists +
-                      overflowLandscapeBooks +
-                      cleanAudiobookPool.filter {
-                        it.episodeCount >= 2 || !isTruePortraitBookCover(it)
-                      })
-                    .distinctBy(::bookKey)
-                    .filter {
-                      bookKey(it) !in claimed &&
-                        !dislikedKeys.contains(it.slug) &&
-                        matchesLangSeries(it) &&
-                        matchesHomeGenreSeries(it) &&
-                        SpokenContentPurityGate.isStrictAudiobookSeries(
-                          it,
-                          YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug),
-                        )
-                    }
-                    .take(16)
-                listOf(pickedForTaste, hindiRow, englishRow, seriesRow)
               }
-            }
           }
         val journalBooks = bookShelves[0]
         val journalHindiBooks = bookShelves[1]
@@ -2383,11 +2434,11 @@ fun HomeScreen(
         }
 
         val pullState = rememberPullToRefreshState()
-        val refreshTopClearance by
-          animateDpAsState(
-            targetValue = if (isRefreshing) 54.dp else 12.dp,
+        val refreshOffsetPx by
+          animateFloatAsState(
+            targetValue = if (isRefreshing) with(LocalDensity.current) { 42.dp.toPx() } else 0f,
             animationSpec = tween(220),
-            label = "home_refresh_clearance",
+            label = "home_refresh_offset",
           )
         PullToRefreshBox(
           isRefreshing = isRefreshing,
@@ -2400,14 +2451,14 @@ fun HomeScreen(
               modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
             )
           },
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier.fillMaxSize().clipToBounds(),
         ) {
           LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = refreshOffsetPx },
             verticalArrangement = Arrangement.spacedBy(24.dp),
             contentPadding =
-              PaddingValues(top = refreshTopClearance, bottom = LocalBottomDockInset.current + 8.dp),
+              PaddingValues(top = 12.dp, bottom = LocalBottomDockInset.current + 8.dp),
           ) {
             if (selectedHomeGenre != "all" || langFilter != "all") {
               val modeTitle =

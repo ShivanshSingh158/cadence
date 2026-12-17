@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 @Database(
   entities =
@@ -45,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
       EpisodeCacheFts::class,
       TranscriptCacheFts::class,
     ],
-  version = 22,
+  version = 23,
   exportSchema = true,
 )
 abstract class OshoDatabase : RoomDatabase() {
@@ -502,93 +503,127 @@ abstract class OshoDatabase : RoomDatabase() {
     private val MIGRATION_12_13 =
       object : Migration(12, 13) {
         override fun migrate(db: SupportSQLiteDatabase) {
-          runCatching {
-            db.execSQL("DELETE FROM home_feed_cache")
-            db.execSQL(
-              """DELETE FROM entity_edges WHERE lower(entityLabel) IN ('geeta', 'gita', 'bhakti', 'rashifal', 'horoscope', 'astro', 'astrology')"""
-            )
-            db.execSQL(
-              """DELETE FROM discovered_channels WHERE slopScore >= 0.25
-                           OR lower(channelName) LIKE '%bhakti%'
-                           OR lower(channelName) LIKE '%rashifal%'
-                           OR lower(channelName) LIKE '%astro%'
-                           OR lower(channelName) LIKE '%horoscope%'
-                           OR lower(channelName) LIKE '%abhiandniyu%'
-                           OR lower(channelName) LIKE '%chamatkar%'"""
-            )
-            db.execSQL(
-              """DELETE FROM youtube_related_graph WHERE durationMs > 0 AND durationMs < 360000
-                           OR lower(title || ' ' || uploaderName) LIKE '%rashifal%'
-                           OR lower(title || ' ' || uploaderName) LIKE '%horoscope%'
-                           OR lower(title || ' ' || uploaderName) LIKE '%bhakti%'
-                           OR lower(title || ' ' || uploaderName) LIKE '%astro%'
-                           OR lower(title) LIKE '%राशिफल%'
-                           OR lower(title) LIKE '%देवियाँ%'
-                           OR lower(title) LIKE '%बहू%'
-                           OR lower(title) LIKE '%सास%'"""
-            )
-          }
+          db.execSQL("DELETE FROM home_feed_cache")
+          db.execSQL(
+            """DELETE FROM entity_edges WHERE lower(entityLabel) IN ('geeta', 'gita', 'bhakti', 'rashifal', 'horoscope', 'astro', 'astrology')"""
+          )
+          db.execSQL(
+            """DELETE FROM discovered_channels WHERE slopScore >= 0.25
+                         OR lower(channelName) LIKE '%bhakti%'
+                         OR lower(channelName) LIKE '%rashifal%'
+                         OR lower(channelName) LIKE '%astro%'
+                         OR lower(channelName) LIKE '%horoscope%'
+                         OR lower(channelName) LIKE '%abhiandniyu%'
+                         OR lower(channelName) LIKE '%chamatkar%'"""
+          )
+          db.execSQL(
+            """DELETE FROM youtube_related_graph WHERE durationMs > 0 AND durationMs < 360000
+                         OR lower(title || ' ' || uploaderName) LIKE '%rashifal%'
+                         OR lower(title || ' ' || uploaderName) LIKE '%horoscope%'
+                         OR lower(title || ' ' || uploaderName) LIKE '%bhakti%'
+                         OR lower(title || ' ' || uploaderName) LIKE '%astro%'
+                         OR lower(title) LIKE '%राशिफल%'
+                         OR lower(title) LIKE '%देवियाँ%'
+                         OR lower(title) LIKE '%बहू%'
+                         OR lower(title) LIKE '%सास%'"""
+          )
         }
       }
 
     private val MIGRATION_13_14 =
       object : Migration(13, 14) {
         override fun migrate(db: SupportSQLiteDatabase) {
-          runCatching {
-            db.execSQL(
-              "ALTER TABLE `custom_playlists` ADD COLUMN `sortOrderMode` TEXT NOT NULL DEFAULT 'custom'"
-            )
-          }
-          runCatching {
-            db.execSQL(
-              "ALTER TABLE `custom_playlists` ADD COLUMN `lastPlayedAt` INTEGER NOT NULL DEFAULT 0"
-            )
-          }
-          runCatching {
-            db.execSQL(
-              "ALTER TABLE `custom_playlists` ADD COLUMN `isRoutineGenerated` INTEGER NOT NULL DEFAULT 0"
-            )
-          }
-          runCatching {
-            db.execSQL(
-              "ALTER TABLE `playlist_tracks` ADD COLUMN `creatorName` TEXT NOT NULL DEFAULT ''"
-            )
-          }
-          runCatching {
-            db.execSQL(
-              """DELETE FROM `playlist_tracks` WHERE `id` NOT IN (
-                            SELECT MIN(`id`) FROM `playlist_tracks` GROUP BY `playlistId`, `episodeSlug`
-                        )"""
-            )
-            db.execSQL(
-              "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_tracks_playlistId_episodeSlug` ON `playlist_tracks` (`playlistId`, `episodeSlug`)"
-            )
-          }
+          db.execSQL(
+            "ALTER TABLE `custom_playlists` ADD COLUMN `sortOrderMode` TEXT NOT NULL DEFAULT 'custom'"
+          )
+          db.execSQL(
+            "ALTER TABLE `custom_playlists` ADD COLUMN `lastPlayedAt` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE `custom_playlists` ADD COLUMN `isRoutineGenerated` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE `playlist_tracks` ADD COLUMN `creatorName` TEXT NOT NULL DEFAULT ''"
+          )
+          db.execSQL(
+            """DELETE FROM `playlist_tracks` WHERE `id` NOT IN (
+                          SELECT MIN(`id`) FROM `playlist_tracks` GROUP BY `playlistId`, `episodeSlug`
+                      )"""
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_tracks_playlistId_episodeSlug` ON `playlist_tracks` (`playlistId`, `episodeSlug`)"
+          )
         }
       }
 
     private val MIGRATION_14_15 =
       object : Migration(14, 15) {
         override fun migrate(db: SupportSQLiteDatabase) {
-          runCatching {
-            db.execSQL(
-              """CREATE TABLE IF NOT EXISTS `listening_transitions` (
-                            `edgeKey` TEXT NOT NULL,
-                            `fromKey` TEXT NOT NULL,
-                            `toKey` TEXT NOT NULL,
-                            `transitionKind` TEXT NOT NULL DEFAULT 'series',
-                            `count` INTEGER NOT NULL DEFAULT 1,
-                            `lastAt` INTEGER NOT NULL DEFAULT 0,
-                            PRIMARY KEY(`edgeKey`)
-                        )"""
-            )
-            db.execSQL(
-              "CREATE INDEX IF NOT EXISTS `index_listening_transitions_fromKey` ON `listening_transitions` (`fromKey`)"
-            )
-            db.execSQL(
-              "CREATE INDEX IF NOT EXISTS `index_listening_transitions_toKey` ON `listening_transitions` (`toKey`)"
-            )
-          }
+          db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `listening_transitions` (
+                          `edgeKey` TEXT NOT NULL,
+                          `fromKey` TEXT NOT NULL,
+                          `toKey` TEXT NOT NULL,
+                          `transitionKind` TEXT NOT NULL DEFAULT 'series',
+                          `count` INTEGER NOT NULL DEFAULT 1,
+                          `lastAt` INTEGER NOT NULL DEFAULT 0,
+                          PRIMARY KEY(`edgeKey`)
+                      )"""
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_listening_transitions_fromKey` ON `listening_transitions` (`fromKey`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_listening_transitions_toKey` ON `listening_transitions` (`toKey`)"
+          )
+        }
+      }
+
+    private val MIGRATION_22_23 =
+      object : Migration(22, 23) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_episode_cache_cachedAt` ON `episode_cache` (`cachedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_episode_cache_primaryGenreId` ON `episode_cache` (`primaryGenreId`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_downloads_downloadedAt` ON `downloads` (`downloadedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_saved_series_savedAt` ON `saved_series` (`savedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_search_history_searchedAt` ON `search_history` (`searchedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_transcript_cache_cachedAt` ON `transcript_cache` (`cachedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_transcript_cache_sourceOrigin` ON `transcript_cache` (`sourceOrigin`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_followed_channels_followedAt` ON `followed_channels` (`followedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_custom_playlists_updatedAt` ON `custom_playlists` (`updatedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_discovered_channels_slopScore_subscriberCount` ON `discovered_channels` (`slopScore`, `subscriberCount`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_listening_transitions_count_lastAt` ON `listening_transitions` (`count`, `lastAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_creator_bandit_stats_lastInteractedAt` ON `creator_bandit_stats` (`lastInteractedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_user_topic_vectors_updatedAt` ON `user_topic_vectors` (`updatedAt`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_episode_retention_metrics_retentionScore` ON `episode_retention_metrics` (`retentionScore`)"
+          )
         }
       }
 
@@ -602,20 +637,18 @@ abstract class OshoDatabase : RoomDatabase() {
         } else {
           Room.databaseBuilder(context.applicationContext, OshoDatabase::class.java, resolvedName)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .setTransactionExecutor(Executors.newFixedThreadPool(4))
+            .setQueryExecutor(Executors.newFixedThreadPool(4))
             .addCallback(
               object : Callback() {
                 override fun onOpen(db: SupportSQLiteDatabase) {
                   super.onOpen(db)
                   runCatching {
-                    db.execSQL("PRAGMA synchronous = NORMAL")
-                    db.execSQL("PRAGMA temp_store = MEMORY")
-                    db.execSQL("PRAGMA cache_size = -4000")
-                    db.execSQL(
-                      "CREATE INDEX IF NOT EXISTS `index_playback_progress_comp_series` ON `playback_progress` (`seriesSlug`, `isCompleted`, `lastPlayedAt`)"
-                    )
-                    db.execSQL(
-                      "CREATE INDEX IF NOT EXISTS `index_episode_cache_dur_ts` ON `episode_cache` (`durationMs`, `cachedAt`)"
-                    )
+                    db.query("PRAGMA busy_timeout = 60000").close()
+                    db.query("PRAGMA cache_size = -16000").close()
+                    db.query("PRAGMA wal_autocheckpoint = 1000").close()
+                    db.query("PRAGMA synchronous = NORMAL").close()
+                    db.query("PRAGMA temp_store = MEMORY").close()
                   }
                 }
               }
@@ -785,6 +818,7 @@ abstract class OshoDatabase : RoomDatabase() {
                   )
                 }
               },
+              MIGRATION_22_23,
             )
             .build()
             .also { instances[resolvedName] = it }

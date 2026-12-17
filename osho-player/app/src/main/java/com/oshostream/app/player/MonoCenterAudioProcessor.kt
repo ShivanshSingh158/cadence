@@ -31,6 +31,17 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
   private val dspEngine = VoiceClarityEngine()
   private var fadeSamplesTotal = 0
   private var fadeSamplesElapsed = 0
+  private var fadeTable = FloatArray(0)
+  private var scratchFloats = FloatArray(0)
+  private var scratchShorts = ShortArray(0)
+
+  private fun ensureFloatScratch(count: Int) {
+    if (scratchFloats.size < count) scratchFloats = FloatArray(count)
+  }
+
+  private fun ensureShortScratch(count: Int) {
+    if (scratchShorts.size < count) scratchShorts = ShortArray(count)
+  }
 
   fun hasActiveEqOrLoudness(): Boolean =
     loudnessMode != LoudnessMode.OFF || eqBandsDb.any { kotlin.math.abs(it) >= 0.1f }
@@ -79,9 +90,16 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
       return
     }
     val sr = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44_100
-    // 22ms raised-cosine soft attack prevents seek/start pops when DSP/mono is active
-    fadeSamplesTotal = ((sr * 22L) / 1000L).toInt().coerceAtLeast(1)
+    // 22ms raised-cosine soft attack prevents seek/start pops without per-sample cos() calls
+    val total = ((sr * 22L) / 1000L).toInt().coerceAtLeast(1)
+    fadeSamplesTotal = total
     fadeSamplesElapsed = 0
+    if (fadeTable.size != total) {
+      fadeTable =
+        FloatArray(total) { idx ->
+          (0.5 * (1.0 - cos(PI * idx.toDouble() / total.toDouble()))).toFloat().coerceIn(0f, 1f)
+        }
+    }
     dspEngine.resetState()
   }
 
@@ -112,65 +130,87 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
 
     if (isFloat) {
       val frameBytes = channels * 4
-      while (inputBuffer.remaining() >= frameBytes) {
-        val gain = nextFadeGain()
-        val isLast = inputBuffer.remaining() < frameBytes * 2
-        if (channels == 2) {
-          var left = inputBuffer.float
-          var right = inputBuffer.float
-          if (needMono) {
-            val mid = (left + right) * 0.5f
-            left = mid
-            right = mid
+      val frames = remaining / frameBytes
+      val count = frames * channels
+      if (count > 0) {
+        ensureFloatScratch(count)
+        inputBuffer.asFloatBuffer().get(scratchFloats, 0, count)
+        inputBuffer.position(inputBuffer.position() + count * 4)
+        var i = 0
+        while (i < count) {
+          val gain = nextFadeGain()
+          val isLast = i >= count - channels
+          if (channels == 2) {
+            var left = scratchFloats[i]
+            var right = scratchFloats[i + 1]
+            if (needMono) {
+              val mid = (left + right) * 0.5f
+              left = mid
+              right = mid
+            }
+            if (needDsp) {
+              dspEngine.processStereo(left, right, isLast)
+              left = dspEngine.outLeft
+              right = dspEngine.outRight
+            }
+            scratchFloats[i] = (left * gain).coerceIn(-1.0f, 1.0f)
+            scratchFloats[i + 1] = (right * gain).coerceIn(-1.0f, 1.0f)
+            i += 2
+          } else {
+            var sample = scratchFloats[i]
+            if (needDsp) {
+              sample = dspEngine.processMonoFrame(sample, isLast)
+            }
+            scratchFloats[i] = (sample * gain).coerceIn(-1.0f, 1.0f)
+            i++
           }
-          if (needDsp) {
-            dspEngine.processStereo(left, right, isLast)
-            left = dspEngine.outLeft
-            right = dspEngine.outRight
-          }
-          outBuffer.putFloat((left * gain).coerceIn(-1.0f, 1.0f))
-          outBuffer.putFloat((right * gain).coerceIn(-1.0f, 1.0f))
-        } else {
-          var sample = inputBuffer.float
-          if (needDsp) {
-            sample = dspEngine.processMonoFrame(sample, isLast)
-          }
-          outBuffer.putFloat((sample * gain).coerceIn(-1.0f, 1.0f))
         }
+        outBuffer.asFloatBuffer().put(scratchFloats, 0, count)
+        outBuffer.position(outBuffer.position() + count * 4)
       }
     } else {
       val frameBytes = channels * 2
-      while (inputBuffer.remaining() >= frameBytes) {
-        val gain = nextFadeGain()
-        val isLast = inputBuffer.remaining() < frameBytes * 2
-        if (channels == 2) {
-          var left = inputBuffer.short / 32768.0f
-          var right = inputBuffer.short / 32768.0f
-          if (needMono) {
-            val mid = (left + right) * 0.5f
-            left = mid
-            right = mid
+      val frames = remaining / frameBytes
+      val count = frames * channels
+      if (count > 0) {
+        ensureShortScratch(count)
+        inputBuffer.asShortBuffer().get(scratchShorts, 0, count)
+        inputBuffer.position(inputBuffer.position() + count * 2)
+        val invShort = 1.0f / 32768.0f
+        var i = 0
+        while (i < count) {
+          val gain = nextFadeGain()
+          val isLast = i >= count - channels
+          if (channels == 2) {
+            var left = scratchShorts[i] * invShort
+            var right = scratchShorts[i + 1] * invShort
+            if (needMono) {
+              val mid = (left + right) * 0.5f
+              left = mid
+              right = mid
+            }
+            if (needDsp) {
+              dspEngine.processStereo(left, right, isLast)
+              left = dspEngine.outLeft
+              right = dspEngine.outRight
+            }
+            scratchShorts[i] =
+              ((left * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
+            scratchShorts[i + 1] =
+              ((right * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
+            i += 2
+          } else {
+            var sample = scratchShorts[i] * invShort
+            if (needDsp) {
+              sample = dspEngine.processMonoFrame(sample, isLast)
+            }
+            scratchShorts[i] =
+              ((sample * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
+            i++
           }
-          if (needDsp) {
-            dspEngine.processStereo(left, right, isLast)
-            left = dspEngine.outLeft
-            right = dspEngine.outRight
-          }
-          outBuffer.putShort(
-            ((left * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
-          )
-          outBuffer.putShort(
-            ((right * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
-          )
-        } else {
-          var sample = inputBuffer.short / 32768.0f
-          if (needDsp) {
-            sample = dspEngine.processMonoFrame(sample, isLast)
-          }
-          outBuffer.putShort(
-            ((sample * gain) * 32767.0f).roundToInt().coerceIn(-32768, 32767).toShort()
-          )
         }
+        outBuffer.asShortBuffer().put(scratchShorts, 0, count)
+        outBuffer.position(outBuffer.position() + count * 2)
       }
     }
 
@@ -181,10 +221,9 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
   }
 
   private fun nextFadeGain(): Float {
-    if (fadeSamplesElapsed >= fadeSamplesTotal) return 1.0f
-    val progress = fadeSamplesElapsed.toFloat() / fadeSamplesTotal.toFloat()
-    fadeSamplesElapsed++
-    // Raised cosine (Hann half-window) 0.0 -> 1.0
-    return (0.5 * (1.0 - cos(PI * progress))).toFloat().coerceIn(0f, 1f)
+    val idx = fadeSamplesElapsed
+    if (idx >= fadeSamplesTotal) return 1.0f
+    fadeSamplesElapsed = idx + 1
+    return if (idx < fadeTable.size) fadeTable[idx] else 1.0f
   }
 }

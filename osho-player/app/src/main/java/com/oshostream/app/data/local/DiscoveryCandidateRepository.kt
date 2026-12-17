@@ -98,6 +98,7 @@ class DiscoveryCandidateRepository(
     val base = BuildConfig.SHARE_BASE_URL.trim().trimEnd('/')
     if (base.isNotBlank()) "$base/discovery/latest_v2.json" else ""
   },
+  private val bundledSeedJsonProvider: () -> String? = { null },
 ) {
   private val json = Json {
     ignoreUnknownKeys = true
@@ -107,8 +108,8 @@ class DiscoveryCandidateRepository(
   private val shortTimeoutClient: OkHttpClient by lazy {
     httpClient
       .newBuilder()
-      .connectTimeout(2500, TimeUnit.MILLISECONDS)
-      .readTimeout(4000, TimeUnit.MILLISECONDS)
+      .connectTimeout(1500, TimeUnit.MILLISECONDS)
+      .readTimeout(2000, TimeUnit.MILLISECONDS)
       .build()
   }
 
@@ -116,9 +117,26 @@ class DiscoveryCandidateRepository(
 
   @Volatile private var memoryEtag: String = ""
 
+  @Volatile private var bundledSeedParsed: DiscoveryHomeBundleDto? = null
+
+  @Volatile private var bundledSeedAttempted: Boolean = false
+
+  private fun getBundledSeed(): DiscoveryHomeBundleDto? {
+    bundledSeedParsed?.let { return it }
+    if (bundledSeedAttempted) return null
+    bundledSeedAttempted = true
+    val raw = runCatching { bundledSeedJsonProvider() }.getOrNull()?.takeIf { it.isNotBlank() }
+      ?: return null
+    return runCatching { json.decodeFromString<DiscoveryHomeBundleDto>(raw) }
+      .getOrNull()
+      ?.also { bundledSeedParsed = it }
+  }
+
   companion object {
     private const val CACHE_KEY_BUNDLE = "discovery_bundle_v2"
     private const val CACHE_KEY_ETAG = "discovery_etag_v2"
+    private const val GITHUB_RAW_FALLBACK_URL =
+      "https://raw.githubusercontent.com/ShivanshSingh158/cadence/main/web-share/discovery/latest_v2.json"
     const val FRESH_TTL_MS = 2L * 60 * 60_000L
     const val MAX_STALE_ACCEPT_MS = 12L * 60 * 60_000L
   }
@@ -126,6 +144,13 @@ class DiscoveryCandidateRepository(
   suspend fun fetchBundleOrNull(forceRefresh: Boolean = false): DiscoveryHomeBundleDto? =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
+      if (forceRefresh) {
+        memoryCached?.let { (bundle, ts) ->
+          if (now - ts < 30_000L && !isGeneratedAtExpired(bundle.generatedAt, now)) {
+            return@withContext bundle
+          }
+        }
+      }
       if (!forceRefresh) {
         memoryCached?.let { (bundle, ts) ->
           if (now - ts < FRESH_TTL_MS && !isGeneratedAtExpired(bundle.generatedAt, now)) {
@@ -147,42 +172,55 @@ class DiscoveryCandidateRepository(
 
       val knownEtag = memoryEtag.ifBlank { diskCache?.getStale<String>(CACHE_KEY_ETAG).orEmpty() }
 
-      val remoteResult =
-        runCatching {
-            val reqBuilder = Request.Builder().url(url).header("Accept", "application/json")
-            if (!forceRefresh && knownEtag.isNotBlank()) {
-              reqBuilder.header("If-None-Match", knownEtag)
-            }
-            shortTimeoutClient.newCall(reqBuilder.build()).execute().use { resp ->
-              if (resp.code == 304) {
-                val existing =
-                  memoryCached?.first
-                    ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE)
-                if (existing != null && !isGeneratedAtExpired(existing.generatedAt, now)) {
-                  memoryCached = existing to now
-                  diskCache?.put(CACHE_KEY_BUNDLE, existing)
-                  return@use existing
+      val candidateUrls = buildList {
+        add(url)
+        if (url.contains("cadence-share.vercel.app", ignoreCase = true)) {
+          add(GITHUB_RAW_FALLBACK_URL)
+        }
+      }
+      var remoteResult: DiscoveryHomeBundleDto? = null
+      for ((idx, targetUrl) in candidateUrls.withIndex()) {
+        val fetched =
+          runCatching {
+              val reqBuilder = Request.Builder().url(targetUrl).header("Accept", "application/json")
+              if (idx == 0 && !forceRefresh && knownEtag.isNotBlank()) {
+                reqBuilder.header("If-None-Match", knownEtag)
+              }
+              shortTimeoutClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 304) {
+                  val existing =
+                    memoryCached?.first
+                      ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE)
+                  if (existing != null && !isGeneratedAtExpired(existing.generatedAt, now)) {
+                    memoryCached = existing to now
+                    diskCache?.put(CACHE_KEY_BUNDLE, existing)
+                    return@use existing
+                  }
+                  return@use null
                 }
-                return@use null
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val decoded = json.decodeFromString<DiscoveryHomeBundleDto>(body)
+                if (isGeneratedAtExpired(decoded.generatedAt, now)) return@use null
+                val newEtag = resp.header("ETag").orEmpty().trim()
+                if (idx == 0 && newEtag.isNotBlank()) {
+                  memoryEtag = newEtag
+                  diskCache?.put(CACHE_KEY_ETAG, newEtag)
+                }
+                memoryCached = decoded to now
+                diskCache?.put(CACHE_KEY_BUNDLE, decoded)
+                decoded
               }
-              if (!resp.isSuccessful) return@use null
-              val body = resp.body?.string().orEmpty()
-              if (body.isBlank()) return@use null
-              val decoded = json.decodeFromString<DiscoveryHomeBundleDto>(body)
-              if (isGeneratedAtExpired(decoded.generatedAt, now)) return@use null
-              val newEtag = resp.header("ETag").orEmpty().trim()
-              if (newEtag.isNotBlank()) {
-                memoryEtag = newEtag
-                diskCache?.put(CACHE_KEY_ETAG, newEtag)
-              }
-              memoryCached = decoded to now
-              diskCache?.put(CACHE_KEY_BUNDLE, decoded)
-              decoded
             }
-          }
-          .getOrNull()
+            .getOrNull()
+        if (fetched != null) {
+          remoteResult = fetched
+          break
+        }
+      }
 
-      remoteResult ?: loadStaleIfAcceptable(now)
+      remoteResult ?: loadStaleIfAcceptable(now) ?: getBundledSeed()
     }
 
   fun similarSlugsForSeries(slug: String): List<String> {
@@ -194,7 +232,9 @@ class DiscoveryCandidateRepository(
 
   suspend fun getCachedBundleSnapshot(): DiscoveryHomeBundleDto? =
     withContext(Dispatchers.IO) {
-      memoryCached?.first ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE)
+      memoryCached?.first
+        ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE)
+        ?: getBundledSeed()
     }
 
   private suspend fun loadStaleIfAcceptable(now: Long): DiscoveryHomeBundleDto? {

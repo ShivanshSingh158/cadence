@@ -36,26 +36,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oshostream.app.OshoStreamApp
 import com.oshostream.app.data.model.EpisodeHeatmapPoint
 import com.oshostream.app.data.remote.StoryboardResolver
 import com.oshostream.app.ui.theme.OshoColors
 import com.oshostream.app.ui.theme.OshoTypography
 import com.oshostream.app.ui.util.formatDuration
-import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
-private val sharedStoryboardOkHttp: OkHttpClient by lazy {
-  OkHttpClient.Builder()
-    .dns(com.oshostream.app.data.remote.ResilientDns)
-    .connectTimeout(5, TimeUnit.SECONDS)
-    .readTimeout(6, TimeUnit.SECONDS)
-    .build()
+private val fallbackStoryboardOkHttp: OkHttpClient by lazy {
+  OkHttpClient.Builder().dns(com.oshostream.app.data.remote.ResilientDns).build()
 }
 
 private val reusableHeatmapPath = Path()
@@ -131,12 +128,16 @@ fun StoryboardScrubPreviewBox(
       if (storyboardSpec.isBlank() || durationMs <= 0L) null
       else StoryboardResolver.resolveFrameForSpec(storyboardSpec, positionMs, durationMs)
     }
+  val appContext = LocalContext.current.applicationContext
+  val storyboardHttp =
+    remember(appContext) {
+      (appContext as? OshoStreamApp)?.oshoClient?.httpClient ?: fallbackStoryboardOkHttp
+    }
   var sheetBitmap by remember(frame?.sheetUrl) { mutableStateOf<Bitmap?>(null) }
-  LaunchedEffect(frame?.sheetUrl) {
+  LaunchedEffect(frame?.sheetUrl, storyboardHttp) {
     val url = frame?.sheetUrl
     sheetBitmap =
-      if (url.isNullOrBlank()) null
-      else StoryboardResolver.loadSheetBitmap(sharedStoryboardOkHttp, url)
+      if (url.isNullOrBlank()) null else StoryboardResolver.loadSheetBitmap(storyboardHttp, url)
   }
   val cachedImageBmp = remember(sheetBitmap) { sheetBitmap?.asImageBitmap() }
   val isMostReplayed =

@@ -27,16 +27,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,30 +79,30 @@ fun rememberDelayedSkeletonVisible(pending: Boolean, delayMs: Long = 180L): Bool
   return pending && visible
 }
 
-private val LocalSkeletonPulseAlpha = compositionLocalOf { 0.78f }
+private val StaticPulseAlphaState: State<Float> = mutableFloatStateOf(0.78f)
+private val ReducedPulseAlphaState: State<Float> = mutableFloatStateOf(1f)
+private val LocalSkeletonPulseAlphaState = compositionLocalOf { StaticPulseAlphaState }
 
 @Composable
 fun ProvideSkeletonShimmerClock(content: @Composable () -> Unit) {
   val reducedMotion = com.oshostream.app.ui.design.LocalReducedMotion.current
-  val pulseAlpha =
+  val pulseAlphaState =
     if (reducedMotion) {
-      1f
+      ReducedPulseAlphaState
     } else {
       val transition = rememberInfiniteTransition(label = "cadence_skeleton_shared_pulse")
-      transition
-        .animateFloat(
-          initialValue = 0.55f,
-          targetValue = 0.95f,
-          animationSpec =
-            infiniteRepeatable(
-              animation = tween(durationMillis = 850),
-              repeatMode = RepeatMode.Reverse,
-            ),
-          label = "cadence_skeleton_shared_alpha",
-        )
-        .value
+      transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0.95f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 850),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "cadence_skeleton_shared_alpha",
+      )
     }
-  CompositionLocalProvider(LocalSkeletonPulseAlpha provides pulseAlpha, content = content)
+  CompositionLocalProvider(LocalSkeletonPulseAlphaState provides pulseAlphaState, content = content)
 }
 
 @Composable
@@ -107,13 +111,18 @@ fun CadenceSkeletonBox(
   shape: Shape = CadenceTheme.shapes.artwork,
   tone: Color = CadenceTheme.colors.skeletonSurface,
 ) {
-  val pulseAlpha = LocalSkeletonPulseAlpha.current
+  val pulseAlphaState = LocalSkeletonPulseAlphaState.current
   Box(
     modifier =
       modifier
         .clearAndSetSemantics {}
-        .clip(shape)
-        .background(tone.copy(alpha = tone.alpha * pulseAlpha))
+        .drawBehind {
+          val outline = shape.createOutline(size, layoutDirection, this)
+          drawOutline(
+            outline = outline,
+            color = tone.copy(alpha = tone.alpha * pulseAlphaState.value),
+          )
+        }
   )
 }
 

@@ -32,8 +32,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Request
 
@@ -66,9 +69,12 @@ class DownloadHelper(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val activeCalls = ConcurrentHashMap<String, Call>()
+  private val slugMutexes = ConcurrentHashMap<String, Mutex>()
   private val resolveGate = Semaphore(3)
   private val downloadGate = Semaphore(2)
   private val postProcessGate = Semaphore(1)
+
+  private fun mutexForSlug(slug: String): Mutex = slugMutexes.computeIfAbsent(slug) { Mutex() }
 
   private val _downloadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
   val downloadProgress: StateFlow<Map<String, Float>> = _downloadProgress.asStateFlow()
@@ -110,174 +116,178 @@ class DownloadHelper(
   }
 
   @OptIn(UnstableApi::class)
-  suspend fun performDownloadSync(episode: DiscourseEpisode): DownloadOutcome {
-    _downloadProgress.update { it + (episode.slug to 0.01f) }
-    _downloadPhases.update { it + (episode.slug to DownloadPhase.PREPARING) }
-    var terminalPhase = DownloadPhase.FAILED
-    return try {
-      val isYt =
-        !episode.slug.startsWith("rss_ep:") &&
-          (YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
-            episode.audioUrl.startsWith("ytv:") ||
-            episode.sourceType != ContentSource.OSHO_WORLD)
+  suspend fun performDownloadSync(episode: DiscourseEpisode): DownloadOutcome =
+    withContext(Dispatchers.IO) {
+      mutexForSlug(episode.slug).withLock {
+        _downloadProgress.update { it + (episode.slug to 0.01f) }
+        _downloadPhases.update { it + (episode.slug to DownloadPhase.PREPARING) }
+        var terminalPhase = DownloadPhase.FAILED
+        try {
+          val isYt =
+            !episode.slug.startsWith("rss_ep:") &&
+              (YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
+                episode.audioUrl.startsWith("ytv:") ||
+                episode.sourceType != ContentSource.OSHO_WORLD)
 
-      val (resolved, downloadUrl, candidateCacheKeys) =
-        resolveGate.withPermit {
-          val res =
-            if (!isYt && episode.audioUrl.isBlank()) {
-              client.fetchEpisodeDetail(
-                episode.slug,
-                episode.seriesSlug,
-                episode.seriesTitle,
-                episode.index,
-              )
-            } else {
-              episode
-            }
-          val url: String
-          val keys: List<String>
-          if (isYt) {
-            val ytRef = res.audioUrl.ifBlank { res.slug }
-            val tracks = youtubeClient.resolveAudioTracks(ytRef)
-            val chosen = tracks.firstOrNull()
-            url = chosen?.streamUrl.orEmpty()
-            val ytId =
-              res.slug
-                .removePrefix("ytv_t:")
-                .removePrefix("ytv_orig:")
-                .removePrefix("ytv:")
-                .removePrefix("ytc_ep:")
-                .substringBefore(":")
-            keys =
-              buildList {
-                  if (chosen != null) add("ytv_t:$ytId:${chosen.trackKey}")
-                  add("ytv_t:$ytId:orig")
-                }
-                .distinct()
-          } else {
-            url = res.audioUrl
-            keys = listOf("osho:${res.slug}")
-          }
-          Triple(res, url, keys)
-        }
-
-      if (downloadUrl.isBlank()) {
-        return DownloadOutcome.FAILED
-      }
-
-      downloadGate.withPermit {
-        _downloadPhases.update { it + (resolved.slug to DownloadPhase.DOWNLOADING) }
-        val safeName = resolved.slug.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val ext =
-          when {
-            !isYt -> "mp3"
-            downloadUrl.contains("mime=audio%2Fwebm", true) ||
-              downloadUrl.contains("mime=audio/webm", true) -> "webm"
-            else -> "m4a"
-          }
-        val targetFile = File(downloadsDir, "$safeName.$ext")
-        val tempFile = File(downloadsDir, "$safeName.tmp")
-        val existingBytes =
-          if (tempFile.exists() && tempFile.length() >= 1024L) tempFile.length() else 0L
-
-        val initialPromoMatch =
-          ExoCacheProvider.inspectCacheForDownload(
-            context = context,
-            candidateKeys = candidateCacheKeys,
-            targetUrl = downloadUrl,
-          )
-        var usedPromotion = false
-        if (initialPromoMatch != null && initialPromoMatch.cachedBytes > 0L) {
-          val remoteTotal = probeRemoteContentLength(resolved.slug, downloadUrl)
-          val verifiedPromo =
-            ExoCacheProvider.inspectCacheForDownload(
-              context = context,
-              candidateKeys = candidateCacheKeys,
-              targetUrl = downloadUrl,
-              remoteTotalLength = remoteTotal,
-            )
-          if (verifiedPromo != null) {
-            usedPromotion =
-              runCatching {
-                  downloadWithCachePromotion(
-                    episodeSlug = resolved.slug,
-                    downloadUrl = downloadUrl,
-                    cacheKey = verifiedPromo.cacheKey,
-                    remoteTotalLength = remoteTotal,
-                    tempFile = tempFile,
-                    existingBytes = existingBytes,
+          val (resolved, downloadUrl, candidateCacheKeys) =
+            resolveGate.withPermit {
+              val res =
+                if (!isYt && episode.audioUrl.isBlank()) {
+                  client.fetchEpisodeDetail(
+                    episode.slug,
+                    episode.seriesSlug,
+                    episode.seriesTitle,
+                    episode.index,
                   )
-                  true
+                } else {
+                  episode
                 }
-                .onFailure { err -> if (err is CancellationException) throw err }
-                .getOrDefault(false)
+              val url: String
+              val keys: List<String>
+              if (isYt) {
+                val ytRef = res.audioUrl.ifBlank { res.slug }
+                val tracks = youtubeClient.resolveAudioTracks(ytRef)
+                val chosen = tracks.firstOrNull()
+                url = chosen?.streamUrl.orEmpty()
+                val ytId =
+                  res.slug
+                    .removePrefix("ytv_t:")
+                    .removePrefix("ytv_orig:")
+                    .removePrefix("ytv:")
+                    .removePrefix("ytc_ep:")
+                    .substringBefore(":")
+                keys =
+                  buildList {
+                      if (chosen != null) add("ytv_t:$ytId:${chosen.trackKey}")
+                      add("ytv_t:$ytId:orig")
+                    }
+                    .distinct()
+              } else {
+                url = res.audioUrl
+                keys = listOf("osho:${res.slug}")
+              }
+              Triple(res, url, keys)
+            }
+
+          if (downloadUrl.isBlank()) {
+            return@withLock DownloadOutcome.FAILED
           }
-        }
 
-        if (!usedPromotion) {
-          val resumeFrom =
-            if (tempFile.exists() && tempFile.length() >= 1024L) tempFile.length() else 0L
-          downloadDirectHttp(
-            episodeSlug = resolved.slug,
-            downloadUrl = downloadUrl,
-            tempFile = tempFile,
-            existingBytes = resumeFrom,
-          )
-        }
+          downloadGate.withPermit {
+            _downloadPhases.update { it + (resolved.slug to DownloadPhase.DOWNLOADING) }
+            val safeName = resolved.slug.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val ext =
+              when {
+                !isYt -> "mp3"
+                downloadUrl.contains("mime=audio%2Fwebm", true) ||
+                  downloadUrl.contains("mime=audio/webm", true) -> "webm"
+                else -> "m4a"
+              }
+            val targetFile = File(downloadsDir, "$safeName.$ext")
+            val tempFile = File(downloadsDir, "$safeName.tmp")
+            val existingBytes =
+              if (tempFile.exists() && tempFile.length() >= 1024L) tempFile.length() else 0L
 
-        _downloadPhases.update { it + (resolved.slug to DownloadPhase.VERIFYING) }
-        if (targetFile.exists()) targetFile.delete()
-        val renamed = tempFile.renameTo(targetFile)
-        if (!renamed || !targetFile.exists() || targetFile.length() < 1024L) {
-          return DownloadOutcome.RETRY
-        }
-
-        dao.upsertDownload(
-          DownloadEntity(
-            episodeSlug = resolved.slug,
-            seriesSlug = resolved.seriesSlug,
-            seriesTitle = resolved.seriesTitle,
-            episodeTitle = resolved.title,
-            audioUrl = resolved.audioUrl,
-            localPath = targetFile.absolutePath,
-            fileSizeBytes = targetFile.length(),
-            durationMs = resolved.durationMs,
-            imageUrl = resolved.imageUrl,
-          )
-        )
-        // Extract normalized 120-bin voice waveform asynchronously under isolated postProcessGate
-        scope.launch {
-          postProcessGate.withPermit {
-            val peaks =
-              MediaProcessingUtils.extractAudioWaveformPeaks(
-                targetFile.absolutePath,
-                targetBins = 120,
+            val initialPromoMatch =
+              ExoCacheProvider.inspectCacheForDownload(
+                context = context,
+                candidateKeys = candidateCacheKeys,
+                targetUrl = downloadUrl,
               )
-            if (peaks.isNotEmpty()) {
-              dao.updateDownloadWaveform(
-                resolved.slug,
-                MediaProcessingUtils.encodeWaveformCsv(peaks),
+            var usedPromotion = false
+            if (initialPromoMatch != null && initialPromoMatch.cachedBytes > 0L) {
+              val remoteTotal = probeRemoteContentLength(resolved.slug, downloadUrl)
+              val verifiedPromo =
+                ExoCacheProvider.inspectCacheForDownload(
+                  context = context,
+                  candidateKeys = candidateCacheKeys,
+                  targetUrl = downloadUrl,
+                  remoteTotalLength = remoteTotal,
+                )
+              if (verifiedPromo != null) {
+                usedPromotion =
+                  runCatching {
+                      downloadWithCachePromotion(
+                        episodeSlug = resolved.slug,
+                        downloadUrl = downloadUrl,
+                        cacheKey = verifiedPromo.cacheKey,
+                        remoteTotalLength = remoteTotal,
+                        tempFile = tempFile,
+                        existingBytes = existingBytes,
+                      )
+                      true
+                    }
+                    .onFailure { err -> if (err is CancellationException) throw err }
+                    .getOrDefault(false)
+              }
+            }
+
+            if (!usedPromotion) {
+              val resumeFrom =
+                if (tempFile.exists() && tempFile.length() >= 1024L) tempFile.length() else 0L
+              downloadDirectHttp(
+                episodeSlug = resolved.slug,
+                downloadUrl = downloadUrl,
+                tempFile = tempFile,
+                existingBytes = resumeFrom,
               )
             }
+
+            _downloadPhases.update { it + (resolved.slug to DownloadPhase.VERIFYING) }
+            if (targetFile.exists()) targetFile.delete()
+            val renamed = tempFile.renameTo(targetFile)
+            if (!renamed || !targetFile.exists() || targetFile.length() < 1024L) {
+              return@withLock DownloadOutcome.RETRY
+            }
+
+            dao.upsertDownload(
+              DownloadEntity(
+                episodeSlug = resolved.slug,
+                seriesSlug = resolved.seriesSlug,
+                seriesTitle = resolved.seriesTitle,
+                episodeTitle = resolved.title,
+                audioUrl = resolved.audioUrl,
+                localPath = targetFile.absolutePath,
+                fileSizeBytes = targetFile.length(),
+                durationMs = resolved.durationMs,
+                imageUrl = resolved.imageUrl,
+              )
+            )
+            // Extract normalized 120-bin voice waveform asynchronously under isolated
+            // postProcessGate
+            scope.launch {
+              postProcessGate.withPermit {
+                val peaks =
+                  MediaProcessingUtils.extractAudioWaveformPeaks(
+                    targetFile.absolutePath,
+                    targetBins = 120,
+                  )
+                if (peaks.isNotEmpty()) {
+                  dao.updateDownloadWaveform(
+                    resolved.slug,
+                    MediaProcessingUtils.encodeWaveformCsv(peaks),
+                  )
+                }
+              }
+            }
+            terminalPhase = DownloadPhase.COMPLETE
+            DownloadOutcome.SUCCESS
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Exception) {
+          // Keep partial .tmp on transient network interruption so retry resumes via HTTP Range
+          DownloadOutcome.RETRY
+        } finally {
+          activeCalls.remove(episode.slug)
+          _downloadProgress.update { it - episode.slug }
+          _downloadPhases.update { current ->
+            if (terminalPhase == DownloadPhase.COMPLETE) current - episode.slug
+            else current + (episode.slug to DownloadPhase.FAILED)
           }
         }
-        terminalPhase = DownloadPhase.COMPLETE
-        DownloadOutcome.SUCCESS
-      }
-    } catch (ce: CancellationException) {
-      throw ce
-    } catch (_: Exception) {
-      // Keep partial .tmp on transient network interruption so retry resumes via HTTP Range
-      DownloadOutcome.RETRY
-    } finally {
-      activeCalls.remove(episode.slug)
-      _downloadProgress.update { it - episode.slug }
-      _downloadPhases.update { current ->
-        if (terminalPhase == DownloadPhase.COMPLETE) current - episode.slug
-        else current + (episode.slug to DownloadPhase.FAILED)
       }
     }
-  }
 
   private fun probeRemoteContentLength(episodeSlug: String, downloadUrl: String): Long {
     return runCatching {
@@ -450,9 +460,12 @@ class DownloadHelper(
     WorkManager.getInstance(context).cancelUniqueWork(workName(slug))
     activeCalls.remove(slug)?.cancel()
     _downloadProgress.update { it - slug }
+    _downloadPhases.update { it - slug }
     scope.launch {
-      val safeName = slug.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+      val safeName = slug.replace(SAFE_FILE_REGEX, "_")
       File(downloadsDir, "$safeName.tmp").delete()
+      File(downloadsDir, "${safeName}_vid.tmp").delete()
+      File(downloadsDir, "${safeName}_aac.tmp").delete()
     }
   }
 
@@ -464,42 +477,43 @@ class DownloadHelper(
    * Downloads video (capped <=720p H.264/MP4) + reuses/downloads AAC audio, then muxes them locally
    * via Android [android.media.MediaMuxer] so `Switch to Video` works 100% offline.
    */
-  suspend fun downloadVideoForOffline(episode: DiscourseEpisode): Boolean {
-    val isYt =
-      !episode.slug.startsWith("rss_ep:") &&
-        (YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
-          episode.audioUrl.startsWith("ytv:") ||
-          episode.sourceType != ContentSource.OSHO_WORLD)
-    if (!isYt) return false
-    return try {
-      _downloadProgress.update { it + (episode.slug to 0.02f) }
-      val existingDl = dao.getDownload(episode.slug)
-      if (existingDl == null || !File(existingDl.localPath).exists()) {
-        val out = performDownloadSync(episode)
-        if (out != DownloadOutcome.SUCCESS) return false
-      }
-      val audioEntity = dao.getDownload(episode.slug) ?: return false
-      val audioFile = File(audioEntity.localPath)
-      if (!audioFile.exists()) return false
-
-      val chosenVideo =
-        resolveGate.withPermit {
-          val ytRef = episode.audioUrl.ifBlank { episode.slug }
-          val vidTracks = youtubeClient.resolveVideoTracks(ytRef)
-          vidTracks
-            .filter { it.mimeType.contains("mp4", true) && it.height <= 720 }
-            .maxByOrNull { it.height }
-            ?: vidTracks.firstOrNull { it.height <= 720 }
-            ?: vidTracks.firstOrNull()
-        } ?: return false
-
-      val safeName = episode.slug.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+  suspend fun downloadVideoForOffline(episode: DiscourseEpisode): Boolean =
+    withContext(Dispatchers.IO) {
+      val isYt =
+        !episode.slug.startsWith("rss_ep:") &&
+          (YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
+            episode.audioUrl.startsWith("ytv:") ||
+            episode.sourceType != ContentSource.OSHO_WORLD)
+      if (!isYt) return@withContext false
+      val safeName = episode.slug.replace(SAFE_FILE_REGEX, "_")
       val vidTemp = File(downloadsDir, "${safeName}_vid.tmp")
+      val aacMuxTemp = File(downloadsDir, "${safeName}_aac.tmp")
       val finalVideoMp4 = File(downloadsDir, "${safeName}_video.mp4")
+      try {
+        _downloadProgress.update { it + (episode.slug to 0.02f) }
+        val existingDl = dao.getDownload(episode.slug)
+        if (existingDl == null || !File(existingDl.localPath).exists()) {
+          val out = performDownloadSync(episode)
+          if (out != DownloadOutcome.SUCCESS) return@withContext false
+        }
+        val audioEntity = dao.getDownload(episode.slug) ?: return@withContext false
+        val audioFile = File(audioEntity.localPath)
+        if (!audioFile.exists()) return@withContext false
 
-      // MediaMuxer MPEG_4 requires AAC (audio/mp4); if offline audio is HQ Opus (.webm), fetch AAC
-      // temp copy for muxing
-      val aacMuxTemp =
+        val chosenVideo =
+          resolveGate.withPermit {
+            val ytRef = episode.audioUrl.ifBlank { episode.slug }
+            val vidTracks = youtubeClient.resolveVideoTracks(ytRef)
+            vidTracks
+              .filter { it.mimeType.contains("mp4", true) && it.height <= 720 }
+              .maxByOrNull { it.height }
+              ?: vidTracks.firstOrNull { it.height <= 720 }
+              ?: vidTracks.firstOrNull()
+          } ?: return@withContext false
+
+        // MediaMuxer MPEG_4 requires AAC (audio/mp4); if offline audio is HQ Opus (.webm), fetch
+        // AAC temp copy for muxing
+        var usedAacTemp = false
         if (audioFile.extension.equals("webm", ignoreCase = true)) {
           val aacUrl =
             resolveGate.withPermit {
@@ -509,48 +523,55 @@ class DownloadHelper(
                 .firstOrNull { it.mimeType == "audio/mp4" }
                 ?.streamUrl
             }
-          if (aacUrl.isNullOrBlank()) return false
-          File(downloadsDir, "${safeName}_aac.tmp").also { tmp ->
-            downloadGate.withPermit {
-              downloadDirectHttp(
-                episodeSlug = episode.slug,
-                downloadUrl = aacUrl,
-                tempFile = tmp,
-                existingBytes = 0L,
-              )
-            }
+          if (aacUrl.isNullOrBlank()) return@withContext false
+          downloadGate.withPermit {
+            downloadDirectHttp(
+              episodeSlug = "${episode.slug}#aac_mux",
+              downloadUrl = aacUrl,
+              tempFile = aacMuxTemp,
+              existingBytes = 0L,
+            )
           }
-        } else null
-      val muxAudioInput = aacMuxTemp ?: audioFile
-
-      downloadGate.withPermit {
-        downloadDirectHttp(
-          episodeSlug = episode.slug,
-          downloadUrl = chosenVideo.streamUrl,
-          tempFile = vidTemp,
-          existingBytes = 0L,
-        )
-      }
-      val muxed =
-        postProcessGate.withPermit {
-          MediaProcessingUtils.muxAudioAndVideoToMp4(muxAudioInput, vidTemp, finalVideoMp4)
+          usedAacTemp = true
         }
-      vidTemp.delete()
-      aacMuxTemp?.delete()
-      if (muxed && finalVideoMp4.exists()) {
-        dao.updateDownloadVideoPath(episode.slug, finalVideoMp4.absolutePath)
-        true
-      } else {
+        val muxAudioInput = if (usedAacTemp) aacMuxTemp else audioFile
+
+        downloadGate.withPermit {
+          downloadDirectHttp(
+            episodeSlug = "${episode.slug}#vid_mux",
+            downloadUrl = chosenVideo.streamUrl,
+            tempFile = vidTemp,
+            existingBytes = 0L,
+          )
+        }
+        val muxed =
+          postProcessGate.withPermit {
+            MediaProcessingUtils.muxAudioAndVideoToMp4(muxAudioInput, vidTemp, finalVideoMp4)
+          }
+        if (muxed && finalVideoMp4.exists()) {
+          dao.updateDownloadVideoPath(episode.slug, finalVideoMp4.absolutePath)
+          true
+        } else {
+          false
+        }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Exception) {
         false
+      } finally {
+        runCatching { vidTemp.delete() }
+        runCatching { aacMuxTemp.delete() }
+        activeCalls.remove(episode.slug)
+        activeCalls.remove("${episode.slug}#aac_mux")
+        activeCalls.remove("${episode.slug}#vid_mux")
+        _downloadProgress.update {
+          it - episode.slug - "${episode.slug}#aac_mux" - "${episode.slug}#vid_mux"
+        }
       }
-    } catch (ce: CancellationException) {
-      throw ce
-    } catch (_: Exception) {
-      false
-    } finally {
-      activeCalls.remove(episode.slug)
-      _downloadProgress.update { it - episode.slug }
     }
+
+  companion object {
+    private val SAFE_FILE_REGEX = Regex("[^a-zA-Z0-9._-]")
   }
 
   fun deleteDownload(slug: String) {

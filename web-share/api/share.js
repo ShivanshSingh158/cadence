@@ -36,18 +36,20 @@ function parseTimestampMs(atParam, tParam) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
+const MAX_ENCODED_D_CHARS = 32768;
+const MAX_INFLATED_D_BYTES = 256 * 1024;
+
 function decodeCompactPlaylistPayload(rawD) {
-  if (!rawD) return null;
+  if (!rawD || String(rawD).length > MAX_ENCODED_D_CHARS) return null;
   try {
-    const b64 = rawD.replace(/-/g, '+').replace(/_/g, '/');
+    const b64 = String(rawD).replace(/-/g, '+').replace(/_/g, '/');
     const pad = b64.length % 4 === 0 ? b64 : b64 + '='.repeat(4 - (b64.length % 4));
     const buf = Buffer.from(pad, 'base64');
-    let jsonStr;
-    try {
-      jsonStr = zlib.gunzipSync(buf).toString('utf8');
-    } catch {
-      jsonStr = buf.toString('utf8');
-    }
+    if (buf.length > MAX_INFLATED_D_BYTES) return null;
+    const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+    const jsonStr = isGzip
+      ? zlib.gunzipSync(buf, { maxOutputLength: MAX_INFLATED_D_BYTES }).toString('utf8')
+      : buf.toString('utf8');
     return JSON.parse(jsonStr);
   } catch {
     return null;

@@ -59,13 +59,15 @@ class LruDiskCache(
 
   suspend fun readEnvelope(key: String): Envelope? =
     withContext(Dispatchers.IO) {
-      val file = keyToFile(key)
-      if (!file.exists()) return@withContext null
-      runCatching {
-          file.setLastModified(System.currentTimeMillis())
-          json.decodeFromString<Envelope>(file.readText())
-        }
-        .getOrNull()
+      writeMutex.withLock {
+        val file = keyToFile(key)
+        if (!file.exists()) return@withLock null
+        runCatching {
+            file.setLastModified(System.currentTimeMillis())
+            json.decodeFromString<Envelope>(file.readText())
+          }
+          .getOrNull()
+      }
     }
 
   suspend fun writeEnvelope(key: String, payloadJson: String) =
@@ -78,7 +80,10 @@ class LruDiskCache(
           val envJson = json.encodeToString(Envelope(System.currentTimeMillis(), payloadJson))
           tmp.writeText(envJson)
           if (target.exists()) target.delete()
-          tmp.renameTo(target)
+          if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+          }
           trimToMaxSizeLocked()
         }
       }

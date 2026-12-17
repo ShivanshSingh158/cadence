@@ -17,7 +17,10 @@
 -keep class com.oshostream.app.widget.** { *; }
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -dontwarn com.k2fsa.sherpa.onnx.**
--keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes JavascriptInterface,Signature,InnerClasses,EnclosingMethod,Exceptions
 
 # NewPipeExtractor / Rhino / NanoJson rules
 -dontwarn org.schabi.newpipe.**

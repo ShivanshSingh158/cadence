@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -784,24 +785,26 @@ private fun CadenceLivingWaveformStage(modifier: Modifier = Modifier) {
       border = BorderStroke(1.dp, OshoColors.DividerHairline),
       modifier = Modifier.size(116.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        val weights = remember {
-          listOf(0.45f, 0.72f, 0.96f, 0.68f, 1.0f, 0.78f, 0.56f, 0.84f, 0.42f)
-        }
+      val weights = remember {
+        listOf(0.45f, 0.72f, 0.96f, 0.68f, 1.0f, 0.78f, 0.56f, 0.84f, 0.42f)
+      }
+      Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+        val count = weights.size
+        val gapPx = 5.dp.toPx()
+        val barWidthPx = ((size.width - gapPx * (count - 1)) / count).coerceAtLeast(1f)
+        val radiusPx = barWidthPx * 0.5f
+        val corner = androidx.compose.ui.geometry.CornerRadius(radiusPx, radiusPx)
         weights.forEachIndexed { idx, base ->
           val wave = 0.38f + 0.62f * ((sin(phase + idx * 0.72f) + 1f) * 0.5f)
-          val barHeight = (14f + 42f * base * wave).dp
+          val barHeightPx = (14.dp.toPx() + 42.dp.toPx() * base * wave).coerceAtMost(size.height)
           val barAlpha = 0.55f + 0.45f * wave
-          Box(
-            modifier =
-              Modifier.weight(1f)
-                .height(barHeight)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = barAlpha))
+          val x = idx * (barWidthPx + gapPx)
+          val y = (size.height - barHeightPx) * 0.5f
+          drawRoundRect(
+            color = Color.White.copy(alpha = barAlpha),
+            topLeft = androidx.compose.ui.geometry.Offset(x, y),
+            size = androidx.compose.ui.geometry.Size(barWidthPx, barHeightPx),
+            cornerRadius = corner,
           )
         }
       }

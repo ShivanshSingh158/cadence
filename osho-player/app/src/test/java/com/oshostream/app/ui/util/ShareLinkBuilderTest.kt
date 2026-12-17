@@ -96,4 +96,19 @@ class ShareLinkBuilderTest {
       ShareLinkBuilder.buildSeriesShareUrl(oshoSeries),
     )
   }
+
+  @Test
+  fun decompressGzipBounded_rejectsOversizedPayloadsAndValidatesNormalOnes() {
+    val sampleJson =
+      """{"n":"Morning Sanctuary","tr":[{"g":"ytv:abc","t":"Talk 1"}]}""".toByteArray()
+    val baos = java.io.ByteArrayOutputStream()
+    java.util.zip.GZIPOutputStream(baos).use { it.write(sampleJson) }
+    val compressed = baos.toByteArray()
+
+    val ok = ShareLinkBuilder.decompressGzipBounded(compressed, 4096)
+    assertTrue(ok != null && ok.contentEquals(sampleJson))
+
+    val blocked = ShareLinkBuilder.decompressGzipBounded(compressed, 16)
+    assertEquals(null, blocked)
+  }
 }

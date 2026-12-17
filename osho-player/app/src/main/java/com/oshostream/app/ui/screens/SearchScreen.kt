@@ -84,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -92,11 +93,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -162,6 +163,11 @@ import com.oshostream.app.ui.util.formatSmartEpisodeDate
 import com.oshostream.app.ui.viewmodel.QuoteSearchHit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+private val SEARCH_PICK_CLEAN_REGEX = Regex("[^a-z0-9 ]")
+private val SEARCH_PICK_SPACE_REGEX = Regex("\\s+")
+private val SEARCH_PICK_VOL_REGEX = Regex("-vol-?\\d+")
+private val SEARCH_PICK_TRAIL_NUM_REGEX = Regex("-\\d+$")
 
 private data class CategoryTileStyle(
   val title: String,
@@ -434,20 +440,23 @@ fun SearchScreen(
 
       // Pin-Sticky Search Chrome (cleanly stacked above scrollable feed — zero obscured items)
       Column(modifier = Modifier.fillMaxWidth().background(OshoColors.CanvasObsidian)) {
-        val collapsedTitleHeightDp =
-          with(density) { (52.dp.toPx() * (1f - collapseFraction)).roundToInt().toDp() }
-        if (collapsedTitleHeightDp > 1.dp) {
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .height(collapsedTitleHeightDp)
-                .graphicsLayer { alpha = 1f - collapseFraction }
-                .padding(top = 4.dp)
-          ) {
-            OshoTopTabHeader(title = "Search")
-          }
-        } else {
-          Spacer(modifier = Modifier.height(6.dp))
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clipToBounds()
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val visibleFrac = (1f - collapseFraction).coerceIn(0f, 1f)
+                val collapsedH = (placeable.height * visibleFrac).roundToInt()
+                layout(placeable.width, collapsedH) {
+                  placeable.placeRelativeWithLayer(0, collapsedH - placeable.height) {
+                    alpha = visibleFrac
+                  }
+                }
+              }
+              .padding(top = 4.dp)
+        ) {
+          OshoTopTabHeader(title = "Search")
         }
 
         Row(
@@ -845,77 +854,89 @@ fun SearchScreen(
             .distinct()
             .take(8)
         }
-      val explorePicks =
-        remember(recommendedSeries, allSeries, personalizationCtx) {
-          val pool =
-            (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
-              .distinctBy { it.slug }
-              .filterNot {
-                com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
-                  it,
-                  personalizationCtx,
-                  allowCompletedBooksFallback = false,
-                )
-              }
-              .ifEmpty {
+      val explorePicks by
+        produceState(
+          initialValue = emptyList<DiscourseSeries>(),
+          recommendedSeries,
+          allSeries,
+          personalizationCtx,
+        ) {
+          value =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+              val pool =
                 (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
                   .distinctBy { it.slug }
                   .filterNot {
                     com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
                       it,
                       personalizationCtx,
-                      allowCompletedBooksFallback = true,
+                      allowCompletedBooksFallback = false,
                     )
                   }
+                  .ifEmpty {
+                    (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
+                      .distinctBy { it.slug }
+                      .filterNot {
+                        com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                          it,
+                          personalizationCtx,
+                          allowCompletedBooksFallback = true,
+                        )
+                      }
+                  }
+              val seenFamilies = HashSet<String>()
+              val seenCreators = HashSet<String>()
+              var oshoAdded = 0
+              val diverse = mutableListOf<DiscourseSeries>()
+              for (s in pool) {
+                if (diverse.size >= 12) break
+                if (s.sourceType == ContentSource.OSHO_WORLD && oshoAdded >= 3) continue
+                val titleBase =
+                  s.title
+                    .lowercase()
+                    .substringBefore(" vol")
+                    .substringBefore(":")
+                    .replace(SEARCH_PICK_CLEAN_REGEX, " ")
+                    .trim()
+                    .split(SEARCH_PICK_SPACE_REGEX)
+                    .take(2)
+                    .joinToString("-")
+                val famKey =
+                  if (s.sourceType == ContentSource.OSHO_WORLD) {
+                    "osho_${titleBase.ifBlank { s.slug }}"
+                  } else {
+                    s.slug
+                      .replace(SEARCH_PICK_VOL_REGEX, "")
+                      .replace(SEARCH_PICK_TRAIL_NUM_REGEX, "")
+                      .lowercase()
+                  }
+                val crKey =
+                  if (s.sourceType == ContentSource.OSHO_WORLD) {
+                    famKey
+                  } else {
+                    (s.channelId ?: s.channelName ?: famKey).lowercase()
+                  }
+                if (famKey in seenFamilies || crKey in seenCreators) continue
+                if (
+                  s.sourceType != ContentSource.OSHO_WORLD &&
+                    !SpokenContentPurityGate.evaluateTrack(
+                        title = s.title,
+                        uploader = s.channelName.orEmpty(),
+                        episodeCount = s.episodeCount.coerceAtLeast(2),
+                        isTrustedTier0 =
+                          s.slug.startsWith("rss:") ||
+                            YouTubeSpokenClient.isCuratedHandle(s.channelId),
+                      )
+                      .isClean
+                )
+                  continue
+                seenFamilies.add(famKey)
+                seenCreators.add(crKey)
+                if (s.sourceType == ContentSource.OSHO_WORLD) oshoAdded++
+                diverse.add(s)
               }
-          val seenFamilies = HashSet<String>()
-          val seenCreators = HashSet<String>()
-          var oshoAdded = 0
-          val diverse = mutableListOf<DiscourseSeries>()
-          for (s in pool) {
-            if (diverse.size >= 12) break
-            if (s.sourceType == ContentSource.OSHO_WORLD && oshoAdded >= 3) continue
-            val titleBase =
-              s.title
-                .lowercase()
-                .substringBefore(" vol")
-                .substringBefore(":")
-                .replace(Regex("[^a-z0-9 ]"), " ")
-                .trim()
-                .split(Regex("\\s+"))
-                .take(2)
-                .joinToString("-")
-            val famKey =
-              if (s.sourceType == ContentSource.OSHO_WORLD) {
-                "osho_${titleBase.ifBlank { s.slug }}"
-              } else {
-                s.slug.replace(Regex("-vol-?\\d+"), "").replace(Regex("-\\d+$"), "").lowercase()
-              }
-            val crKey =
-              if (s.sourceType == ContentSource.OSHO_WORLD) {
-                famKey
-              } else {
-                (s.channelId ?: s.channelName ?: famKey).lowercase()
-              }
-            if (famKey in seenFamilies || crKey in seenCreators) continue
-            if (
-              s.sourceType != ContentSource.OSHO_WORLD &&
-                !SpokenContentPurityGate.evaluateTrack(
-                    title = s.title,
-                    uploader = s.channelName.orEmpty(),
-                    episodeCount = s.episodeCount.coerceAtLeast(2),
-                    isTrustedTier0 =
-                      s.slug.startsWith("rss:") || YouTubeSpokenClient.isCuratedHandle(s.channelId),
-                  )
-                  .isClean
-            )
-              continue
-            seenFamilies.add(famKey)
-            seenCreators.add(crKey)
-            if (s.sourceType == ContentSource.OSHO_WORLD) oshoAdded++
-            diverse.add(s)
-          }
-          diverse
+              diverse
+            }
         }
       Box(modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(idleScrollConnection)) {
         val swapMs = if (reducedMotion) 0 else minOf(CadenceTheme.motion.tabSwitchMs, 90)

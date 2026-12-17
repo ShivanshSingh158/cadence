@@ -11,67 +11,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-enum class ClarityPreset(val label: String, val description: String) {
-  OFF("Original", "Natural sound"),
-  NATURAL_WARMTH("Clear Voice", "Crisp speech"),
-  NIGHT_MEDITATION("Night", "Softer for sleep"),
-  COMMUTE_CLARITY("Commute", "Cuts background"),
-}
-
-enum class LoudnessMode(val label: String, val targetRmsDb: Double?, val ceilingLinear: Double) {
-  OFF("Off", null, 0.96),
-  QUIET("Quiet", -21.0, 0.72),
-  NORMAL("Normal", -16.0, 0.92),
-  LOUD("Loud", -12.5, 0.97),
-}
-
-object EqPresets {
-  // ISO 10-band graphic EQ center frequencies matching AutoEq compensation targets
-  val FREQUENCIES_HZ =
-    listOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
-  val BAND_LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
-
-  val PRESETS: Map<String, List<Float>> =
-    linkedMapOf(
-      "Flat" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-      "Voice Focus" to listOf(-4.0f, -3.5f, -2.5f, -1.5f, 0.5f, 1.5f, 2.5f, 3.5f, 2.0f, 1.0f),
-      "Warm Depth" to listOf(2.0f, 2.5f, 2.0f, 1.5f, 0.5f, 0f, -0.5f, -1.0f, -1.5f, -1.5f),
-      "Midnight Soft" to listOf(-3.0f, -2.0f, -0.5f, 0.5f, 0.8f, 0.5f, -1.0f, -2.5f, -3.8f, -4.5f),
-      "Treble Crisp" to listOf(-2.0f, -1.5f, -1.0f, -0.5f, 0.2f, 1.0f, 2.5f, 4.0f, 4.0f, 3.5f),
-    )
-
-  fun normalizeBands10(raw: List<Float>): List<Float> {
-    return when {
-      raw.size >= 10 -> raw.take(10).map { it.coerceIn(-12f, 12f) }
-      raw.size == 5 ->
-        listOf(
-            raw[0],
-            raw[0],
-            (raw[0] + raw[1]) * 0.5f,
-            raw[1],
-            (raw[1] + raw[2]) * 0.5f,
-            raw[2],
-            (raw[2] + raw[3]) * 0.5f,
-            raw[3],
-            (raw[3] + raw[4]) * 0.5f,
-            raw[4],
-          )
-          .map { it.coerceIn(-12f, 12f) }
-      else -> (raw + List(10) { 0f }).take(10).map { it.coerceIn(-12f, 12f) }
-    }
-  }
-}
-
-data class DspTelemetry(
-  val preset: ClarityPreset = ClarityPreset.OFF,
-  val sampleRateHz: Int = 0,
-  val channelCount: Int = 2,
-  val isFloatPipeline: Boolean = true,
-  val gainReductionDb: Float = 0f,
-  val outputLevelDb: Float = -60f,
-  val processedFrames: Long = 0L,
-)
-
 /** Double-precision Transposed Direct Form II Biquad filter (supports 1 or 2 channels). */
 internal class StereoBiquad {
   private var b0 = 1.0
@@ -210,6 +149,7 @@ class VoiceClarityEngine {
   private var channelCount = 2
   private var configuredPreset = ClarityPreset.OFF
   private var configuredEqBands: List<Float> = List(10) { 0f }
+  private var lastInputEqBands: List<Float> = emptyList()
   private var configuredLoudnessMode = LoudnessMode.OFF
   private var hasActiveEq = false
   private var profile: ClarityProfile? = null
@@ -217,6 +157,8 @@ class VoiceClarityEngine {
   private var rmsSq = 0.0
   private var rmsCoeff = 0.999
   private var smoothedGainDb = 0.0
+  private var cachedGainLinear = 1.0
+  private var gainUpdateCounter = 0
   private var gainAttackCoeff = 0.999
   private var gainReleaseCoeff = 0.9999
 
@@ -253,13 +195,15 @@ class VoiceClarityEngine {
     eqBands.forEach { it.resetState() }
     rmsSq = 0.0
     smoothedGainDb = 0.0
+    cachedGainLinear = 1.0
+    gainUpdateCounter = 0
     latestGainReductionDb = 0f
   }
 
   fun ensureParams(preset: ClarityPreset, eqBandsDb: List<Float>, loudnessMode: LoudnessMode) {
     if (
       configuredPreset != preset ||
-        configuredEqBands != eqBandsDb ||
+        lastInputEqBands != eqBandsDb ||
         configuredLoudnessMode != loudnessMode
     ) {
       applyParamsIfNeeded(preset, eqBandsDb, loudnessMode, forceRecompute = false)
@@ -284,6 +228,7 @@ class VoiceClarityEngine {
     loudnessMode: LoudnessMode,
     forceRecompute: Boolean,
   ) {
+    lastInputEqBands = eqBandsDb
     val normalizedEq = EqPresets.normalizeBands10(eqBandsDb)
     if (
       !forceRecompute &&
@@ -425,6 +370,9 @@ class VoiceClarityEngine {
   ): Double {
     if (p == null && mode == LoudnessMode.OFF) return 1.0
     rmsSq = rmsCoeff * rmsSq + (1.0 - rmsCoeff) * sampleEnergy
+    if ((gainUpdateCounter++ and GAIN_CONTROL_MASK) != 0) {
+      return cachedGainLinear
+    }
     val rmsDb = 10.0 * log10(rmsSq.coerceAtLeast(1e-10))
     val gateDb = p?.activeSpeechGateDb ?: -46.0
 
@@ -463,9 +411,12 @@ class VoiceClarityEngine {
         gDb * gateBlend
       }
 
+    // Compensate attack/release smoothing for 16-frame control stride via raised step
     val coeff = if (targetGainDb < smoothedGainDb) gainAttackCoeff else gainReleaseCoeff
-    smoothedGainDb = coeff * smoothedGainDb + (1.0 - coeff) * targetGainDb
-    return 10.0.pow(smoothedGainDb / 20.0)
+    val blockCoeff = coeff.pow(GAIN_CONTROL_STRIDE.toDouble())
+    smoothedGainDb = blockCoeff * smoothedGainDb + (1.0 - blockCoeff) * targetGainDb
+    cachedGainLinear = 10.0.pow(smoothedGainDb / 20.0)
+    return cachedGainLinear
   }
 
   private fun softSafetyGuard(x: Double, ceiling: Double): Double {
@@ -487,6 +438,9 @@ class VoiceClarityEngine {
   }
 
   companion object {
+    private const val GAIN_CONTROL_STRIDE = 16
+    private const val GAIN_CONTROL_MASK = GAIN_CONTROL_STRIDE - 1
+
     internal fun profileFor(preset: ClarityPreset): ClarityProfile? =
       when (preset) {
         ClarityPreset.OFF -> null

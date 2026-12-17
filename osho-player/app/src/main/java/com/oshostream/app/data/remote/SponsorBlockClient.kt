@@ -176,6 +176,7 @@ object SponsorBlockClient {
       val encodedCats = URLEncoder.encode(catsJson, "UTF-8")
       val url = "$BASE_URL/skipSegments/$prefix?categories=$encodedCats"
 
+      var shouldCacheResult = false
       val parsed =
         runCatching {
             val req =
@@ -184,15 +185,25 @@ object SponsorBlockClient {
                 .header("User-Agent", "Cadence/1.0 (SponsorBlock Client)")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-              if (!resp.isSuccessful) return@use emptyList<SponsorSegment>()
+              if (resp.code == 404) {
+                shouldCacheResult = true
+                return@use emptyList<SponsorSegment>()
+              }
+              if (!resp.isSuccessful) {
+                return@use emptyList<SponsorSegment>()
+              }
+              shouldCacheResult = true
               val body = resp.body?.string().orEmpty()
               parseSkipSegmentsJson(body, targetVideoId = cleanId, allowedCategories = categories)
             }
           }
-          .getOrDefault(emptyList())
+          .getOrNull()
 
-      if (segmentCache.size > 256) segmentCache.clear()
-      segmentCache[cacheKey] = parsed
+      if (parsed == null) return@withContext emptyList()
+      if (shouldCacheResult) {
+        if (segmentCache.size > 256) segmentCache.clear()
+        segmentCache[cacheKey] = parsed
+      }
       parsed
     }
 

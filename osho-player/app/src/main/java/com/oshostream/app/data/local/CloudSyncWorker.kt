@@ -31,7 +31,7 @@ class CloudSyncWorker(appContext: Context, params: WorkerParameters) :
     return when {
       outcome.success -> Result.success()
       runAttemptCount < 5 -> Result.retry()
-      else -> Result.success()
+      else -> Result.failure()
     }
   }
 

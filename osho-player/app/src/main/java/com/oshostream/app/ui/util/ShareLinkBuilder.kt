@@ -349,18 +349,44 @@ object ShareLinkBuilder {
       .getOrDefault("")
   }
 
+  private const val MAX_ENCODED_SHARE_CHARS = 32_768
+  private const val MAX_DECOMPRESSED_SHARE_BYTES = 256 * 1024
+
   fun decodeCompactPlaylistPayload(encoded: String?): CompactSharedPlaylistPayload? {
     val clean = encoded?.trim().takeIf { !it.isNullOrBlank() } ?: return null
+    if (clean.length > MAX_ENCODED_SHARE_CHARS) return null
     return runCatching {
         val bytes = Base64.decode(clean, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        if (bytes.size > MAX_DECOMPRESSED_SHARE_BYTES) return null
+        val isGzip = bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
         val rawJson =
-          runCatching {
-              GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use {
-                it.readText()
-              }
-            }
-            .getOrElse { String(bytes, Charsets.UTF_8) }
+          if (isGzip) {
+            decompressGzipBounded(bytes, MAX_DECOMPRESSED_SHARE_BYTES)?.toString(Charsets.UTF_8)
+              ?: return null
+          } else {
+            String(bytes, Charsets.UTF_8)
+          }
         json.decodeFromString<CompactSharedPlaylistPayload>(rawJson)
+      }
+      .getOrNull()
+  }
+
+  internal fun decompressGzipBounded(compressed: ByteArray, maxBytes: Int): ByteArray? {
+    if (compressed.isEmpty() || maxBytes <= 0) return null
+    return runCatching {
+        GZIPInputStream(ByteArrayInputStream(compressed)).use { gz ->
+          val out = ByteArrayOutputStream(minOf(maxBytes, compressed.size * 4))
+          val buf = ByteArray(4096)
+          var total = 0
+          while (true) {
+            val read = gz.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return@runCatching null
+            out.write(buf, 0, read)
+          }
+          out.toByteArray()
+        }
       }
       .getOrNull()
   }

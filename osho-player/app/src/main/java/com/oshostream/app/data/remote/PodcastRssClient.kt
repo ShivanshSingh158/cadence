@@ -7,7 +7,7 @@ import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.SeriesDetailResult
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
-import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,11 +19,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import org.xml.sax.Attributes
 import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 
 object PodcastRssParser {
+  private const val MAX_RSS_EPISODES = 500
+  private val HTML_TAG_REGEX = Regex("<[^>]+>")
+  private val WHITESPACE_REGEX = Regex("\\s+")
   private val knownFeedUrlBySlug = java.util.concurrent.ConcurrentHashMap<String, String>()
   private val cachedEpisodeBySlug =
     java.util.concurrent.ConcurrentHashMap<String, DiscourseEpisode>()
@@ -32,6 +35,7 @@ object PodcastRssParser {
     val clean = feedUrl.trim()
     val slug = seriesSlugForFeedUrl(clean)
     if (clean.startsWith("http", true)) {
+      if (knownFeedUrlBySlug.size > 512) knownFeedUrlBySlug.clear()
       knownFeedUrlBySlug[slug] = clean
     }
     return slug
@@ -70,114 +74,162 @@ object PodcastRssParser {
     return if (hours > 0) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
   }
 
-  private fun newXmlBuilder() =
-    DocumentBuilderFactory.newInstance()
+  private fun newSaxParser() =
+    SAXParserFactory.newInstance()
       .apply {
         isNamespaceAware = false
         runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
       }
-      .newDocumentBuilder()
+      .newSAXParser()
 
-  private fun childElements(parent: Element, vararg tagNames: String): List<Element> {
-    val out = mutableListOf<Element>()
-    val children = parent.childNodes
-    for (i in 0 until children.length) {
-      val node = children.item(i)
-      if (node.nodeType == Node.ELEMENT_NODE) {
-        val el = node as Element
-        val name = el.tagName.lowercase()
-        if (tagNames.isEmpty() || tagNames.any { it.equals(name, ignoreCase = true) }) {
-          out.add(el)
-        }
-      }
-    }
-    return out
-  }
-
-  private fun firstChildText(parent: Element, vararg tagNames: String): String {
-    for (tag in tagNames) {
-      val match = childElements(parent, tag).firstOrNull()?.textContent?.trim()
-      if (!match.isNullOrBlank()) return match
-    }
-    return ""
-  }
+  private fun stripHtmlAndCollapse(raw: String): String =
+    raw.replace(HTML_TAG_REGEX, " ").replace(WHITESPACE_REGEX, " ").trim()
 
   fun parseRssXml(feedUrl: String, xmlText: String): SeriesDetailResult {
-    val doc = newXmlBuilder().parse(InputSource(StringReader(xmlText.trim())))
-    val root = doc.documentElement
-    val channelEl = childElements(root, "channel").firstOrNull() ?: root
     val seriesSlug = registerKnownFeedUrl(feedUrl)
     val feedHash = seriesSlug.removePrefix("rss:")
+    var channelTitle = ""
+    var channelDesc = ""
+    var channelImage = ""
+    val rssCategories = LinkedHashSet<String>()
+    var totalItemsSeen = 0
 
-    val channelTitle = firstChildText(channelEl, "title")
-    val channelDesc = firstChildText(channelEl, "description", "itunes:summary", "subtitle")
-    var channelImage =
-      childElements(channelEl, "itunes:image").firstOrNull()?.getAttribute("href")?.trim().orEmpty()
-    if (channelImage.isBlank()) {
-      val imgEl = childElements(channelEl, "image").firstOrNull()
-      if (imgEl != null) {
-        channelImage = firstChildText(imgEl, "url")
-      }
-    }
+    data class PendingRssItem(
+      var title: String = "",
+      var audioUrl: String = "",
+      var duration: String = "",
+      var pubDate: String = "",
+      var desc: String = "",
+      var image: String = "",
+    )
+    val rawItems = ArrayList<PendingRssItem>(64)
 
-    val itemElements = childElements(channelEl, "item", "entry")
-    val rssCategories =
-      buildList {
-          childElements(channelEl, "itunes:category", "category").forEach { catEl ->
-            val attrText = catEl.getAttribute("text").trim()
-            if (attrText.isNotBlank()) add(attrText)
-            val bodyText = catEl.textContent?.trim().orEmpty()
-            if (bodyText.isNotBlank() && bodyText.length < 40) add(bodyText)
-            childElements(catEl, "itunes:category").forEach { nested ->
-              val sub = nested.getAttribute("text").trim()
-              if (sub.isNotBlank()) add(sub)
+    val handler =
+      object : DefaultHandler() {
+        private val tagStack = ArrayList<String>(16)
+        private val textBuf = StringBuilder()
+        private var currentItem: PendingRssItem? = null
+
+        override fun startElement(
+          uri: String?,
+          localName: String?,
+          qName: String?,
+          attributes: Attributes?,
+        ) {
+          val tag = (qName ?: localName ?: "").lowercase()
+          tagStack.add(tag)
+          textBuf.setLength(0)
+
+          val item = currentItem
+          if (tag == "item" || tag == "entry") {
+            totalItemsSeen++
+            if (rawItems.size < MAX_RSS_EPISODES) {
+              currentItem = PendingRssItem()
+            }
+          } else if (item != null) {
+            if (tag == "enclosure") {
+              val url = attributes?.getValue("url")?.trim().orEmpty()
+              val mime = attributes?.getValue("type")?.lowercase().orEmpty()
+              if (
+                item.audioUrl.isBlank() &&
+                  url.isNotBlank() &&
+                  (mime.isBlank() ||
+                    mime.startsWith("audio") ||
+                    url.contains(".mp3", true) ||
+                    url.contains(".m4a", true))
+              ) {
+                item.audioUrl = url
+              }
+            } else if (tag == "itunes:image") {
+              val href = attributes?.getValue("href")?.trim().orEmpty()
+              if (item.image.isBlank() && href.isNotBlank()) {
+                item.image = href
+              }
+            }
+          } else {
+            val inChannelOrRoot =
+              tagStack.size >= 2 &&
+                (tagStack[tagStack.lastIndex - 1] == "channel" ||
+                  tagStack[tagStack.lastIndex - 1] == "feed")
+            if (tag == "itunes:image" && inChannelOrRoot) {
+              val href = attributes?.getValue("href")?.trim().orEmpty()
+              if (channelImage.isBlank() && href.isNotBlank()) channelImage = href
+            } else if (tag == "itunes:category" || tag == "category") {
+              val attrText = attributes?.getValue("text")?.trim().orEmpty()
+              if (attrText.isNotBlank()) rssCategories.add(attrText)
             }
           }
         }
-        .distinct()
-    val cleanChannelDesc =
-      channelDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+          textBuf.append(ch, start, length)
+        }
+
+        override fun endElement(uri: String?, localName: String?, qName: String?) {
+          val tag = (qName ?: localName ?: "").lowercase()
+          val text = textBuf.toString().trim()
+          val item = currentItem
+          if (tag == "item" || tag == "entry") {
+            if (item != null && item.title.isNotBlank() && item.audioUrl.isNotBlank()) {
+              rawItems.add(item)
+            }
+            currentItem = null
+          } else if (item != null) {
+            when (tag) {
+              "title" -> if (item.title.isBlank()) item.title = text
+              "itunes:duration",
+              "duration" -> if (item.duration.isBlank()) item.duration = text
+              "pubdate",
+              "published" -> if (item.pubDate.isBlank()) item.pubDate = text
+              "description",
+              "itunes:summary",
+              "summary" -> if (item.desc.isBlank() && text.isNotBlank()) item.desc = text
+            }
+          } else {
+            val parentTag = if (tagStack.size >= 2) tagStack[tagStack.lastIndex - 1] else ""
+            if (parentTag == "channel" || parentTag == "feed") {
+              when (tag) {
+                "title" -> if (channelTitle.isBlank()) channelTitle = text
+                "description",
+                "itunes:summary",
+                "subtitle" -> if (channelDesc.isBlank() && text.isNotBlank()) channelDesc = text
+                "itunes:category",
+                "category" -> if (text.isNotBlank() && text.length < 40) rssCategories.add(text)
+              }
+            } else if (tag == "url" && parentTag == "image" && channelImage.isBlank()) {
+              channelImage = text
+            }
+          }
+          if (tagStack.isNotEmpty()) tagStack.removeAt(tagStack.lastIndex)
+          textBuf.setLength(0)
+        }
+      }
+
+    newSaxParser().parse(InputSource(StringReader(xmlText.trim())), handler)
+
+    val categoryList = rssCategories.toList()
+    val cleanChannelDesc = stripHtmlAndCollapse(channelDesc)
     val seriesClass =
       OshoGenreClassifier.classify(
         title = channelTitle,
-        rssCategories = rssCategories,
+        rssCategories = categoryList,
         description = cleanChannelDesc,
         creatorName = channelTitle,
-        episodeCount = itemElements.size,
+        episodeCount = totalItemsSeen,
         isOshoSource = false,
       )
-    val episodes = mutableListOf<DiscourseEpisode>()
-    for (itemEl in itemElements) {
-      if (episodes.size >= 50) break
-      val itemTitle = firstChildText(itemEl, "title")
-      val enclosureEl =
-        childElements(itemEl, "enclosure").firstOrNull { el ->
-          val url = el.getAttribute("url").trim()
-          val mime = el.getAttribute("type").lowercase()
-          url.isNotBlank() &&
-            (mime.isBlank() ||
-              mime.startsWith("audio") ||
-              url.contains(".mp3", true) ||
-              url.contains(".m4a", true))
-        }
-      val itemAudioUrl = enclosureEl?.getAttribute("url")?.trim().orEmpty()
-      if (itemTitle.isBlank() || itemAudioUrl.isBlank()) continue
-
-      val itemDuration = firstChildText(itemEl, "itunes:duration", "duration")
-      val itemPubDate = firstChildText(itemEl, "pubdate", "published")
-      val itemDesc = firstChildText(itemEl, "description", "itunes:summary", "summary")
-      val itemImage =
-        childElements(itemEl, "itunes:image").firstOrNull()?.getAttribute("href")?.trim().orEmpty()
-
+    val episodes = ArrayList<DiscourseEpisode>(rawItems.size)
+    for (raw in rawItems) {
       val idx = episodes.size + 1
-      val durMs = parseDurationMs(itemDuration)
+      val durMs = parseDurationMs(raw.duration)
+      val cleanEpDesc = stripHtmlAndCollapse(raw.desc)
       val epClass =
         OshoGenreClassifier.classify(
-          title = itemTitle,
-          rssCategories = rssCategories,
-          description = itemDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
+          title = raw.title,
+          rssCategories = categoryList,
+          description = cleanEpDesc,
           creatorName = channelTitle,
           seriesTitle = channelTitle,
           durationMs = durMs,
@@ -187,21 +239,22 @@ object PodcastRssParser {
           slug = "rss_ep:${feedHash}_$idx",
           seriesSlug = seriesSlug,
           seriesTitle = channelTitle.ifBlank { "Podcast Feed" },
-          title = itemTitle,
+          title = raw.title,
           index = idx,
           durationText = formatRssDurationText(durMs),
           durationMs = durMs,
-          audioUrl = itemAudioUrl,
-          description = itemDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
-          imageUrl = itemImage.ifBlank { channelImage }.ifBlank { null },
-          publishedDate = itemPubDate.take(16),
+          audioUrl = raw.audioUrl,
+          description = cleanEpDesc,
+          imageUrl = raw.image.ifBlank { channelImage }.ifBlank { null },
+          publishedDate = raw.pubDate.take(16),
           sourceType = ContentSource.YOUTUBE_CHANNEL,
           channelAvatarUrl = channelImage.ifBlank { null },
           primaryGenreId = epClass.primaryL2Id,
           subGenres = epClass.orderedSubGenres,
-          tags = rssCategories,
+          tags = categoryList,
           spokenFormat = epClass.spokenFormat.label,
         )
+      if (cachedEpisodeBySlug.size > 4000) cachedEpisodeBySlug.clear()
       cachedEpisodeBySlug[builtEp.slug] = builtEp
       episodes.add(builtEp)
     }
@@ -211,7 +264,7 @@ object PodcastRssParser {
       DiscourseSeries(
         slug = seriesSlug,
         title = cleanTitle,
-        language = rssCategories.firstOrNull() ?: "Podcast RSS",
+        language = categoryList.firstOrNull() ?: "Podcast RSS",
         episodeCount = episodes.size,
         imageUrl = channelImage.ifBlank { null },
         sourceType = ContentSource.YOUTUBE_CHANNEL,
@@ -219,32 +272,41 @@ object PodcastRssParser {
         channelName = cleanTitle,
         primaryGenreId = seriesClass.primaryL2Id,
         subGenres = seriesClass.orderedSubGenres,
-        tags = rssCategories,
+        tags = categoryList,
         spokenFormat = seriesClass.spokenFormat.label,
       )
     return SeriesDetailResult(
       series = series,
       episodes = episodes,
       description = cleanChannelDesc,
-      hasMoreEpisodes = false,
+      hasMoreEpisodes = totalItemsSeen > MAX_RSS_EPISODES,
     )
   }
 
   fun parseOpmlFeeds(opmlXml: String): List<Pair<String, String>> {
     val out = mutableListOf<Pair<String, String>>()
-    val doc = newXmlBuilder().parse(InputSource(StringReader(opmlXml.trim())))
-    val nodes = doc.getElementsByTagName("outline")
-    for (i in 0 until nodes.length) {
-      val el = nodes.item(i) as? Element ?: continue
-      val xmlUrl = el.getAttribute("xmlUrl").trim()
-      if (xmlUrl.startsWith("http://", true) || xmlUrl.startsWith("https://", true)) {
-        val title =
-          el.getAttribute("title").takeIf { it.isNotBlank() }
-            ?: el.getAttribute("text").takeIf { it.isNotBlank() }
-            ?: xmlUrl
-        out.add(title.trim() to xmlUrl)
+    val handler =
+      object : DefaultHandler() {
+        override fun startElement(
+          uri: String?,
+          localName: String?,
+          qName: String?,
+          attributes: Attributes?,
+        ) {
+          val tag = (qName ?: localName ?: "").lowercase()
+          if (tag == "outline") {
+            val xmlUrl = attributes?.getValue("xmlUrl")?.trim().orEmpty()
+            if (xmlUrl.startsWith("http://", true) || xmlUrl.startsWith("https://", true)) {
+              val title =
+                attributes?.getValue("title")?.takeIf { it.isNotBlank() }
+                  ?: attributes?.getValue("text")?.takeIf { it.isNotBlank() }
+                  ?: xmlUrl
+              out.add(title.trim() to xmlUrl)
+            }
+          }
+        }
       }
-    }
+    newSaxParser().parse(InputSource(StringReader(opmlXml.trim())), handler)
     return out.distinctBy { it.second }
   }
 }

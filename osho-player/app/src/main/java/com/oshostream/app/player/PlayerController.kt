@@ -885,7 +885,7 @@ class PlayerController(
               // error banner
               delay(2_200L)
               var waitedMs = 2_200L
-              while (serviceRecoveringStream && waitedMs < 6_500L) {
+              while (serviceRecoveringStream && waitedMs < 9_000L) {
                 delay(450L)
                 waitedMs += 450L
               }
@@ -1322,6 +1322,7 @@ class PlayerController(
                   positionSec = pos / 1000L,
                   durationSec = (dur / 1000L).coerceAtLeast(1L),
                   isInitialPlayback = false,
+                  isPlaying = mc.isPlaying,
                 )
               }
             }
@@ -1577,13 +1578,16 @@ class PlayerController(
       } else null
 
     val effectiveMetadata =
-      if (separateVideoMpdUri != null) {
+      if (isYouTube && sourceLabel == "STREAMING") {
         val extras =
           Bundle(metadata.extras ?: Bundle.EMPTY).apply {
-            putString(
-              OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI,
-              separateVideoMpdUri.toString(),
-            )
+            putString(OshoPlaybackService.EXTRA_AUDIO_CACHE_KEY, cacheKey)
+            if (separateVideoMpdUri != null) {
+              putString(
+                OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI,
+                separateVideoMpdUri.toString(),
+              )
+            }
           }
         metadata.buildUpon().setExtras(extras).build()
       } else {
@@ -2244,6 +2248,7 @@ class PlayerController(
                   positionSec = resumePos / 1000L,
                   durationSec = (authorDurMs / 1000L).coerceAtLeast(1L),
                   isInitialPlayback = true,
+                  isPlaying = true,
                 )
               }
             }
@@ -2658,91 +2663,66 @@ class PlayerController(
     if (_uiState.value.sleepAtEndOfEpisode) return
     val idx = queue.indexOfFirst { it.slug == current.slug }
     val nextEp = if (idx in 0 until queue.lastIndex) queue[idx + 1] else null
-    val recTargets = _uiState.value.recommendedQueue.take(2)
     val gaplessTarget =
-      nextEp ?: if (_uiState.value.autoPlayRecommended) recTargets.firstOrNull() else null
-    if (gaplessTarget == null && recTargets.isEmpty()) return
+      nextEp
+        ?: if (_uiState.value.autoPlayRecommended) _uiState.value.recommendedQueue.firstOrNull()
+        else null
+    if (gaplessTarget == null) return
 
     prefetchJob =
       scope.launch(Dispatchers.IO) {
         delay(300L)
-        if (gaplessTarget != null) {
-          runCatching {
-            val nextMedia = resolveEpisodeMedia(gaplessTarget, fetchProgress = false)
-            if (nextMedia != null) {
-              if (nextMedia.sourceLabel == "STREAMING") {
-                val estDur =
-                  nextMedia.episode.durationMs.takeIf { it > 0L }
-                    ?: (nextMedia.activeTrack?.durationMs ?: 0L)
-                ExoCacheProvider.prewarmEpisodeAtPosition(
-                  context = context,
-                  okHttpClient = client.httpClient,
-                  url = nextMedia.rawStreamUrl,
-                  cacheKey = nextMedia.cacheKey,
-                  positionMs = 0L,
-                  durationMs = estDur,
-                  bitrateBps = nextMedia.activeTrack?.bitrateBps ?: 128_000,
-                  indexEnd = nextMedia.activeTrack?.indexEnd ?: -1,
-                )
-              }
-              if (
-                nextEp != null &&
-                  !isYouTubeEpisode(nextMedia.episode) &&
-                  nextMedia.episode.audioUrl.isNotBlank()
-              ) {
-                _uiState.update { state ->
-                  val updated =
-                    state.queue.map {
-                      if (it.slug == nextMedia.episode.slug) nextMedia.episode else it
-                    }
-                  state.copy(queue = updated)
-                }
-              }
-              withContext(Dispatchers.Main) {
-                if (_uiState.value.sleepAtEndOfEpisode) return@withContext
-                val mc = controller ?: return@withContext
-                if (mc.currentMediaItem?.mediaId != current.slug) return@withContext
-                OshoPlaybackService.preloadNextItems(listOf(nextMedia.mediaItem to 0L))
-                val nextIdx = mc.currentMediaItemIndex + 1
-                if (mc.mediaItemCount > nextIdx) {
-                  if (mc.getMediaItemAt(nextIdx).mediaId != nextMedia.episode.slug) {
-                    mc.removeMediaItems(nextIdx, mc.mediaItemCount)
-                    mc.addMediaItem(nextMedia.mediaItem)
-                  }
-                } else {
-                  mc.addMediaItem(nextMedia.mediaItem)
-                }
-              }
-              nextMedia.videoTracks.firstOrNull()?.let { firstVid ->
-                ExoCacheProvider.prewarmVideoHead(
-                  client.httpClient,
-                  firstVid.streamUrl,
-                  firstVid.indexEnd,
-                )
-              }
-            }
-          }
-        }
-        // Also warm remaining top recommended Up Next items so Radio transitions & Queue taps are
-        // instant
-        for (recEp in recTargets) {
-          if (!isActive) break
-          if (recEp.slug == gaplessTarget?.slug) continue
-          runCatching {
-            val recMedia = resolveEpisodeMedia(recEp, fetchProgress = false) ?: return@runCatching
-            if (recMedia.sourceLabel == "STREAMING") {
+        runCatching {
+          val nextMedia = resolveEpisodeMedia(gaplessTarget, fetchProgress = false)
+          if (nextMedia != null) {
+            if (nextMedia.sourceLabel == "STREAMING") {
               val estDur =
-                recMedia.episode.durationMs.takeIf { it > 0L }
-                  ?: (recMedia.activeTrack?.durationMs ?: 0L)
+                nextMedia.episode.durationMs.takeIf { it > 0L }
+                  ?: (nextMedia.activeTrack?.durationMs ?: 0L)
               ExoCacheProvider.prewarmEpisodeAtPosition(
                 context = context,
                 okHttpClient = client.httpClient,
-                url = recMedia.rawStreamUrl,
-                cacheKey = recMedia.cacheKey,
+                url = nextMedia.rawStreamUrl,
+                cacheKey = nextMedia.cacheKey,
                 positionMs = 0L,
                 durationMs = estDur,
-                bitrateBps = recMedia.activeTrack?.bitrateBps ?: 128_000,
-                indexEnd = recMedia.activeTrack?.indexEnd ?: -1,
+                bitrateBps = nextMedia.activeTrack?.bitrateBps ?: 128_000,
+                indexEnd = nextMedia.activeTrack?.indexEnd ?: -1,
+              )
+            }
+            if (
+              nextEp != null &&
+                !isYouTubeEpisode(nextMedia.episode) &&
+                nextMedia.episode.audioUrl.isNotBlank()
+            ) {
+              _uiState.update { state ->
+                val updated =
+                  state.queue.map {
+                    if (it.slug == nextMedia.episode.slug) nextMedia.episode else it
+                  }
+                state.copy(queue = updated)
+              }
+            }
+            withContext(Dispatchers.Main) {
+              if (_uiState.value.sleepAtEndOfEpisode) return@withContext
+              val mc = controller ?: return@withContext
+              if (mc.currentMediaItem?.mediaId != current.slug) return@withContext
+              OshoPlaybackService.preloadNextItems(listOf(nextMedia.mediaItem to 0L))
+              val nextIdx = mc.currentMediaItemIndex + 1
+              if (mc.mediaItemCount > nextIdx) {
+                if (mc.getMediaItemAt(nextIdx).mediaId != nextMedia.episode.slug) {
+                  mc.removeMediaItems(nextIdx, mc.mediaItemCount)
+                  mc.addMediaItem(nextMedia.mediaItem)
+                }
+              } else {
+                mc.addMediaItem(nextMedia.mediaItem)
+              }
+            }
+            nextMedia.videoTracks.firstOrNull()?.let { firstVid ->
+              ExoCacheProvider.prewarmVideoHead(
+                client.httpClient,
+                firstVid.streamUrl,
+                firstVid.indexEnd,
               )
             }
           }
@@ -4384,13 +4364,21 @@ class PlayerController(
       return
     }
 
+    val existingVideoUrl = videoTracksByEpisode[ep.slug]?.firstOrNull()?.streamUrl
+    val existingVideoExpSec =
+      existingVideoUrl?.let { u ->
+        runCatching { Uri.parse(u).getQueryParameter("expire")?.toLongOrNull() }.getOrNull()
+      }
+    val videoUrlNearExpiry =
+      existingVideoExpSec != null &&
+        (System.currentTimeMillis() / 1000L) >= existingVideoExpSec - 180L
     val playerHasVideoTrack =
       OshoPlaybackService.activeExoPlayer
         ?.takeIf { it.currentMediaItem?.mediaId == ep.slug }
         ?.currentTracks
         ?.groups
         ?.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO } == true
-    if (dualMpdLoadedSlugs.contains(ep.slug) && playerHasVideoTrack) {
+    if (!videoUrlNearExpiry && dualMpdLoadedSlugs.contains(ep.slug) && playerHasVideoTrack) {
       _uiState.update { it.copy(isVideoMode = true) }
       sendVideoModeCommand(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
       return
@@ -4442,12 +4430,35 @@ class PlayerController(
           }
 
           val ytRef = ep.audioUrl.ifBlank { ep.slug }
-          val vidTracks =
-            withContext(Dispatchers.IO) {
-              videoTracksByEpisode[ep.slug]?.takeIf { it.isNotEmpty() }
-                ?: youtubeClient.resolveVideoTracks(ytRef)
-            }
+          val cachedVid =
+            if (videoUrlNearExpiry) null
+            else videoTracksByEpisode[ep.slug]?.takeIf { it.isNotEmpty() }
+          var vidTracks =
+            cachedVid
+              ?: withContext(Dispatchers.IO) {
+                youtubeClient.resolveVideoTracks(ytRef, forceRefresh = videoUrlNearExpiry)
+              }
           if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+          var audioTrack = if (videoUrlNearExpiry) null else activeTrackByEpisode[ep.slug]
+          if (vidTracks.isEmpty() || audioTrack == null) {
+            val freshBundle =
+              withContext(Dispatchers.IO) {
+                youtubeClient.resolveFreshPlaybackBundle(
+                  videoIdOrSlug = ytRef,
+                  dataSaver = shouldUseDataSaver(),
+                  preferredTrackKey = activeTrackByEpisode[ep.slug]?.trackKey,
+                  preferWebCipher = false,
+                )
+              }
+            if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+            if (vidTracks.isEmpty() && freshBundle.videoTracks.isNotEmpty()) {
+              vidTracks = freshBundle.videoTracks
+            }
+            if (audioTrack == null && freshBundle.audioTrack != null) {
+              audioTrack = freshBundle.audioTrack
+              activeTrackByEpisode[ep.slug] = audioTrack
+            }
+          }
           if (vidTracks.isNotEmpty()) {
             videoTracksByEpisode[ep.slug] = vidTracks
             vidTracks.forEach {
@@ -4455,26 +4466,20 @@ class PlayerController(
               ExoCacheProvider.registerVideoEpisodeKey(it.streamUrl, ep.slug)
             }
           }
-
-          val audioTrack =
-            activeTrackByEpisode[ep.slug]
-              ?: withContext(Dispatchers.IO) {
-                youtubeClient
-                  .resolveAudioTracks(ytRef, dataSaver = shouldUseDataSaver())
-                  .firstOrNull()
-              }
-          if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
-          if (audioTrack != null) {
-            val ytId =
-              ep.slug
-                .removePrefix("ytv_t:")
-                .removePrefix("ytv_orig:")
-                .removePrefix("ytv:")
-                .removePrefix("ytc_ep:")
-                .substringBefore(":")
-            val cKey = cacheKeyByEpisode[ep.slug] ?: "ytv_t:$ytId:${audioTrack.trackKey}"
-            ExoCacheProvider.registerStreamCacheKey(audioTrack.streamUrl, cKey)
-          }
+          val ytId =
+            ep.slug
+              .removePrefix("ytv_t:")
+              .removePrefix("ytv_orig:")
+              .removePrefix("ytv:")
+              .removePrefix("ytc_ep:")
+              .substringBefore(":")
+          val resolvedCacheKey =
+            audioTrack?.let {
+              val cKey = cacheKeyByEpisode[ep.slug] ?: "ytv_t:$ytId:${it.trackKey}"
+              cacheKeyByEpisode[ep.slug] = cKey
+              ExoCacheProvider.registerStreamCacheKey(it.streamUrl, cKey)
+              cKey
+            } ?: cacheKeyByEpisode[ep.slug]
           val effDur =
             (audioTrack?.durationMs ?: 0L).takeIf { it > 0L }
               ?: ep.durationMs.takeIf { it > 0L }
@@ -4523,13 +4528,21 @@ class PlayerController(
           val meta =
             (if (mcMatchesEp) mc.currentMediaItem?.mediaMetadata else null)
               ?: MediaMetadata.Builder().setTitle(ep.title).setArtist(ep.seriesTitle).build()
+          val baseCleanExtras =
+            Bundle(meta.extras ?: Bundle.EMPTY).apply {
+              remove(OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI)
+              remove(OshoPlaybackService.EXTRA_MUXED_VIDEO_FALLBACK_URL)
+              if (!resolvedCacheKey.isNullOrBlank()) {
+                putString(OshoPlaybackService.EXTRA_AUDIO_CACHE_KEY, resolvedCacheKey)
+              }
+            }
           val videoItem =
             when {
               dualUri != null -> {
                 dualMpdLoadedSlugs.add(ep.slug)
                 MediaItem.Builder()
                   .setMediaId(ep.slug)
-                  .setMediaMetadata(meta)
+                  .setMediaMetadata(meta.buildUpon().setExtras(baseCleanExtras).build())
                   .setUri(dualUri)
                   .setMimeType(MimeTypes.APPLICATION_MPD)
                   .build()
@@ -4538,7 +4551,7 @@ class PlayerController(
                 dualMpdLoadedSlugs.add(ep.slug)
                 val audioDashUri = DashManifestBuilder.buildDataUri(audioTrack!!, effDur)
                 val sepExtras =
-                  Bundle(meta.extras ?: Bundle.EMPTY).apply {
+                  Bundle(baseCleanExtras).apply {
                     putString(
                       OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI,
                       sepVideoUri.toString(),
@@ -4554,7 +4567,7 @@ class PlayerController(
                       setMimeType(MimeTypes.APPLICATION_MPD)
                     } else {
                       setUri(Uri.parse(audioTrack.streamUrl))
-                      setCustomCacheKey(cacheKeyByEpisode[ep.slug])
+                      setCustomCacheKey(resolvedCacheKey)
                     }
                   }
                   .build()
@@ -4564,7 +4577,7 @@ class PlayerController(
                 // fallback
                 val audioDashUri = DashManifestBuilder.buildDataUri(audioTrack!!, effDur)
                 val muxExtras =
-                  Bundle(meta.extras ?: Bundle.EMPTY).apply {
+                  Bundle(baseCleanExtras).apply {
                     putString(
                       OshoPlaybackService.EXTRA_MUXED_VIDEO_FALLBACK_URL,
                       muxedFallbackUrl!!,
@@ -4580,7 +4593,7 @@ class PlayerController(
                       setMimeType(MimeTypes.APPLICATION_MPD)
                     } else {
                       setUri(Uri.parse(audioTrack.streamUrl))
-                      setCustomCacheKey(cacheKeyByEpisode[ep.slug])
+                      setCustomCacheKey(resolvedCacheKey)
                     }
                   }
                   .build()
@@ -4609,6 +4622,7 @@ class PlayerController(
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e
         } catch (_: Exception) {
+          controller?.volume = 1.0f
           if (_uiState.value.currentEpisode?.slug == ep.slug) {
             _uiState.update { it.copy(isVideoMode = false, isBuffering = false) }
           }

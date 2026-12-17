@@ -8,6 +8,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -21,7 +22,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -74,6 +78,19 @@ class InnerTubeSessionManager(
 
     private const val VISITOR_TTL_MS = 12L * 3_600_000L
     private const val PO_TOKEN_TTL_MS = 6L * 3_600_000L
+    private const val PO_TOKEN_MINT_TIMEOUT_MS = 8_000L
+    private const val PO_TOKEN_FAILURE_COOLDOWN_MS = 120_000L
+    private const val MAX_PER_VIDEO_PO_TOKENS = 128
+
+    private val VISITOR_DATA_HTML_REGEX = Regex("\"(Cg[A-Za-z0-9_\\-=%]{10,})\"")
+    private val YOUTUBE_COOKIE_SCOPES =
+      listOf(
+        "https://www.youtube.com",
+        "https://music.youtube.com",
+        "https://m.youtube.com",
+        "https://youtube.com",
+        "https://accounts.google.com",
+      )
 
     /**
      * Computes standard InnerTube `Authorization` header: `SAPISIDHASH <epochSec>_<sha1("$epochSec
@@ -124,6 +141,9 @@ class InnerTubeSessionManager(
 
   private val visitorMutex = Mutex()
   private val poTokenMutex = Mutex()
+  private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  @Volatile private var poTokenCooldownUntilMs: Long = 0L
 
   @Volatile private var memoryVisitorData: String? = null
 
@@ -274,7 +294,7 @@ class InnerTubeSessionManager(
             .build()
         httpClient.newCall(req).execute().use { resp ->
           val raw = resp.body?.string().orEmpty()
-          val m = Regex("\"(Cg[A-Za-z0-9_\\-=%]{10,})\"").find(raw)
+          val m = VISITOR_DATA_HTML_REGEX.find(raw)
           m?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
         }
       }
@@ -350,7 +370,31 @@ class InnerTubeSessionManager(
       Handler(Looper.getMainLooper()).post {
         runCatching {
           val cm = CookieManager.getInstance()
-          cm.removeAllCookies(null)
+          val cookieNames =
+            listOf(
+              "SAPISID",
+              "__Secure-3PAPISID",
+              "__Secure-1PAPISID",
+              "SID",
+              "HSID",
+              "SSID",
+              "APISID",
+              "LOGIN_INFO",
+              "__Secure-3PSID",
+              "__Secure-1PSID",
+            )
+          for (origin in YOUTUBE_COOKIE_SCOPES) {
+            val existing = cm.getCookie(origin).orEmpty()
+            existing
+              .split(';')
+              .mapNotNull { part -> part.substringBefore('=').trim().takeIf { it.isNotBlank() } }
+              .forEach { name ->
+                cm.setCookie(origin, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
+              }
+            for (name in cookieNames) {
+              cm.setCookie(origin, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
+            }
+          }
           cm.flush()
         }
       }
@@ -420,8 +464,17 @@ class InnerTubeSessionManager(
     val now = System.currentTimeMillis()
     val vis = getCachedVisitorData().orEmpty()
     if (!videoId.isNullOrBlank()) {
+      if (
+        perVideoPoTokens.size >= MAX_PER_VIDEO_PO_TOKENS && !perVideoPoTokens.containsKey(videoId)
+      ) {
+        perVideoPoTokens.entries
+          .minByOrNull { it.value.second }
+          ?.key
+          ?.let { perVideoPoTokens.remove(it) }
+      }
       perVideoPoTokens[videoId] = clean to now
     }
+    poTokenCooldownUntilMs = 0L
     memoryPoToken = clean
     memoryPoTokenVisitor = vis
     memoryPoTokenAt = now
@@ -431,6 +484,13 @@ class InnerTubeSessionManager(
       ?.putString(PREF_PO_TOKEN_VISITOR, vis)
       ?.putLong(PREF_PO_TOKEN_AT, now)
       ?.apply()
+  }
+
+  fun warmPoTokenInBackground(videoId: String? = null) {
+    if (appContext == null) return
+    if (getCachedPoToken(videoId) != null) return
+    if (System.currentTimeMillis() < poTokenCooldownUntilMs) return
+    backgroundScope.launch { getOrMintPoToken(videoId) }
   }
 
   /**
@@ -443,10 +503,15 @@ class InnerTubeSessionManager(
       return it
     }
     val ctx = appContext ?: return null
+    val now = System.currentTimeMillis()
+    if (now < poTokenCooldownUntilMs) return null
     val safeVid = videoId?.takeIf { it.length >= 6 } ?: "dQw4w9WgXcQ"
     return poTokenMutex.withLock {
       getCachedPoToken(videoId)?.let {
         return@withLock it
+      }
+      if (System.currentTimeMillis() < poTokenCooldownUntilMs) {
+        return@withLock null
       }
       val result = CompletableDeferred<String?>()
       val handler = Handler(Looper.getMainLooper())
@@ -516,6 +581,17 @@ class InnerTubeSessionManager(
                       view?.evaluateJavascript(hookJs, null)
                     }
 
+                    override fun onRenderProcessGone(
+                      view: WebView?,
+                      detail: RenderProcessGoneDetail?,
+                    ): Boolean {
+                      poTokenCooldownUntilMs =
+                        System.currentTimeMillis() + PO_TOKEN_FAILURE_COOLDOWN_MS
+                      result.complete(null)
+                      runCatching { view?.destroy() }
+                      return true
+                    }
+
                     override fun shouldInterceptRequest(
                       view: WebView?,
                       request: WebResourceRequest?,
@@ -541,9 +617,15 @@ class InnerTubeSessionManager(
             webViewRef = wv
             wv.loadUrl("https://www.youtube.com/embed/$safeVid?autoplay=0")
           }
-          .onFailure { result.complete(null) }
+          .onFailure {
+            poTokenCooldownUntilMs = System.currentTimeMillis() + PO_TOKEN_FAILURE_COOLDOWN_MS
+            result.complete(null)
+          }
       }
-      val minted = withTimeoutOrNull(4_500L) { result.await() }
+      val minted = withTimeoutOrNull(PO_TOKEN_MINT_TIMEOUT_MS) { result.await() }
+      if (minted == null) {
+        poTokenCooldownUntilMs = System.currentTimeMillis() + PO_TOKEN_FAILURE_COOLDOWN_MS
+      }
       handler.post {
         runCatching {
           webViewRef?.stopLoading()
@@ -582,12 +664,7 @@ class InnerTubeSessionManager(
 
   private fun encryptSecret(plain: String): String? =
     runCatching {
-        val key =
-          getOrCreateKey()
-            ?: return@runCatching Base64.encodeToString(
-              plain.toByteArray(Charsets.UTF_8),
-              Base64.NO_WRAP,
-            )
+        val key = getOrCreateKey() ?: return@runCatching null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
@@ -601,7 +678,7 @@ class InnerTubeSessionManager(
   private fun decryptSecret(stored: String): String? =
     runCatching {
         if (!stored.startsWith("gcm:")) {
-          return@runCatching String(Base64.decode(stored, Base64.NO_WRAP), Charsets.UTF_8)
+          return@runCatching null
         }
         val parts = stored.split(':')
         if (parts.size != 3) return@runCatching null

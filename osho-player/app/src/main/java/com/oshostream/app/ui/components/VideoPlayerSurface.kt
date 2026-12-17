@@ -16,7 +16,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -42,7 +41,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -193,15 +191,6 @@ fun OshoVideoTextureBox(
       }
     },
     onRelease = { pv ->
-      if (isVideoActive) {
-        (pv.videoSurfaceView as? android.view.TextureView)
-          ?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
-          ?.let { tv ->
-            runCatching { tv.bitmap }
-              .getOrNull()
-              ?.let { bmp -> OshoPlaybackService.lastFrozenVideoFrame = currentEpisodeKey to bmp }
-          }
-      }
       boundListener.value?.let { (prevPlayer, prevListener) ->
         prevPlayer.removeListener(prevListener)
       }
@@ -378,42 +367,25 @@ fun PortraitVideoCardOverlay(
         isPlaying = state.isPlaying,
         isVideoActive = state.isVideoMode,
         episodeKey = state.currentEpisode?.slug,
+        useSurfaceView = false,
         modifier = Modifier.fillMaxSize(),
         onFirstFrameRendered = { firstFrameRendered = true },
       )
 
-      // Instant frozen-frame (Spotify-style) or poster fallback eliminating black flash on
-      // switch/rotation
-      val frozenBmp =
-        remember(state.currentEpisode?.slug, firstFrameRendered) {
-          if (firstFrameRendered) null
-          else
-            OshoPlaybackService.lastFrozenVideoFrame
-              ?.takeIf { it.first == state.currentEpisode?.slug && !it.second.isRecycled }
-              ?.second
-        }
+      // Smooth poster fallback until the decoder renders its first video frame
       val posterUrl = state.currentEpisode?.imageUrl ?: state.currentEpisode?.channelAvatarUrl
       AnimatedVisibility(
-        visible = !firstFrameRendered && (frozenBmp != null || !posterUrl.isNullOrBlank()),
+        visible = !firstFrameRendered && !posterUrl.isNullOrBlank(),
         enter = fadeIn(tween(120)),
         exit = fadeOut(tween(220)),
         modifier = Modifier.fillMaxSize(),
       ) {
-        if (frozenBmp != null) {
-          Image(
-            bitmap = frozenBmp.asImageBitmap(),
-            contentDescription = null,
-            contentScale = if (zoomFill) ContentScale.Crop else ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-          )
-        } else {
-          AsyncImage(
-            model = posterUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-          )
-        }
+        AsyncImage(
+          model = posterUrl,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
       }
 
       if (state.isBuffering) {
@@ -620,31 +592,40 @@ fun PortraitVideoCardOverlay(
         }
       }
 
-      // Always-on 2.5dp flush progress hairline at bottom of video frame
-      val portraitTicks = playbackTicks?.collectAsStateWithLifecycle()?.value
-      val livePos =
-        (portraitTicks?.positionMs?.takeIf { it > 0L } ?: state.positionMs).coerceAtLeast(0L)
-      val liveDur =
-        (portraitTicks?.durationMs?.takeIf { it > 0L } ?: state.durationMs).coerceAtLeast(1L)
-      val videoProgress = (livePos.toFloat() / liveDur.toFloat()).coerceIn(0f, 1f)
-      Box(
-        modifier =
-          Modifier.align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .height(2.5.dp)
-            .background(Color.White.copy(alpha = 0.20f))
-      ) {
-        Box(
-          modifier =
-            Modifier.fillMaxSize()
-              .graphicsLayer {
-                scaleX = videoProgress
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-              }
-              .background(OshoColors.AccentGlow)
-        )
-      }
+      // Always-on 2.5dp flush progress hairline isolated in its own leaf composable
+      PortraitVideoProgressHairline(
+        playbackTicks = playbackTicks,
+        fallbackPosMs = state.positionMs,
+        fallbackDurMs = state.durationMs,
+        modifier = Modifier.align(Alignment.BottomCenter),
+      )
     }
+  }
+}
+
+@Composable
+private fun PortraitVideoProgressHairline(
+  playbackTicks: StateFlow<PlaybackTickState>?,
+  fallbackPosMs: Long,
+  fallbackDurMs: Long,
+  modifier: Modifier = Modifier,
+) {
+  val portraitTicks = playbackTicks?.collectAsStateWithLifecycle()?.value
+  val livePos = (portraitTicks?.positionMs?.takeIf { it > 0L } ?: fallbackPosMs).coerceAtLeast(0L)
+  val liveDur = (portraitTicks?.durationMs?.takeIf { it > 0L } ?: fallbackDurMs).coerceAtLeast(1L)
+  val videoProgress = (livePos.toFloat() / liveDur.toFloat()).coerceIn(0f, 1f)
+  Box(
+    modifier = modifier.fillMaxWidth().height(2.5.dp).background(Color.White.copy(alpha = 0.20f))
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            scaleX = videoProgress
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+          }
+          .background(OshoColors.AccentGlow)
+    )
   }
 }
 
@@ -737,18 +718,9 @@ fun FullscreenLandscapeVideoOverlay(
   }
 
   val ep = state.currentEpisode ?: return
-  val ticks by playbackTicks.collectAsStateWithLifecycle()
-  val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
-  val dur = (if (ticks.durationMs > 0L) ticks.durationMs else state.durationMs).coerceAtLeast(1L)
+  val latestState by rememberUpdatedState(state)
   var isScrubbing by remember { mutableStateOf(false) }
   var scrubFrac by remember { mutableFloatStateOf(0f) }
-  val activeFrac = if (isScrubbing) scrubFrac else (livePos.toFloat() / dur).coerceIn(0f, 1f)
-
-  val activeCaptionLine =
-    remember(transcript, livePos) {
-      val lines = transcript?.lines ?: return@remember null
-      resolveSingleLineLiveCaption(lines, livePos, maxChars = 46)
-    }
 
   val qualityBadge =
     remember(state.selectedVideoMaxHeight, state.activeVideoResolutionHeight) {
@@ -775,23 +747,18 @@ fun FullscreenLandscapeVideoOverlay(
     )
 
     if (isInPipMode) {
-      if (subtitlesEnabled && !activeCaptionLine.isNullOrBlank()) {
-        Surface(
-          color = Color.Black.copy(alpha = subtitleBgAlpha),
-          shape = RoundedCornerShape(6.dp),
-          modifier =
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-          Text(
-            text = activeCaptionLine,
-            color = Color.White,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-          )
-        }
+      if (subtitlesEnabled) {
+        FullscreenLiveCaptionPill(
+          transcript = transcript,
+          playbackTicks = playbackTicks,
+          fallbackPosMs = state.positionMs,
+          subtitleSizeSp = subtitleSizeSp,
+          bgAlpha = subtitleBgAlpha,
+          horizontalPad = 12.dp,
+          verticalPad = 8.dp,
+          maxFontScaleLines = 2,
+          modifier = Modifier.align(Alignment.BottomCenter),
+        )
       }
       return@Box
     }
@@ -834,13 +801,21 @@ fun FullscreenLandscapeVideoOverlay(
               }
             }
           }
-          .pointerInput(isScreenLocked, livePos, dur) {
+          .pointerInput(isScreenLocked) {
             if (isScreenLocked) return@pointerInput
             val deadzonePx = 22.dp.toPx()
             var accumDx = 0f
             var seekActive = false
+            var gestureStartPos = 0L
+            var gestureDur = 1L
             detectHorizontalDragGestures(
               onDragStart = {
+                val snapTick = playbackTicks.value
+                gestureStartPos = snapTick.positionMs.takeIf { it > 0L } ?: latestState.positionMs
+                gestureDur =
+                  (snapTick.durationMs.takeIf { it > 0L } ?: latestState.durationMs).coerceAtLeast(
+                    1L
+                  )
                 horizontalDragDeltaMs = 0L
                 isHorizontalSeeking = false
                 accumDx = 0f
@@ -857,8 +832,8 @@ fun FullscreenLandscapeVideoOverlay(
                 val msPerPx = (90_000f / screenWidthPx).coerceIn(30f, 180f)
                 horizontalDragDeltaMs =
                   (horizontalDragDeltaMs + (dragAmount * msPerPx).toLong()).coerceIn(
-                    -livePos,
-                    (dur - livePos).coerceAtLeast(0L),
+                    -gestureStartPos,
+                    (gestureDur - gestureStartPos).coerceAtLeast(0L),
                   )
               },
               onDragCancel = {
@@ -867,7 +842,13 @@ fun FullscreenLandscapeVideoOverlay(
               },
               onDragEnd = {
                 if (seekActive && horizontalDragDeltaMs != 0L) {
-                  onSeek((livePos + horizontalDragDeltaMs).coerceIn(0L, dur))
+                  val curTick = playbackTicks.value
+                  val curPos = curTick.positionMs.takeIf { it > 0L } ?: latestState.positionMs
+                  val curDur =
+                    (curTick.durationMs.takeIf { it > 0L } ?: latestState.durationMs).coerceAtLeast(
+                      1L
+                    )
+                  onSeek((curPos + horizontalDragDeltaMs).coerceIn(0L, curDur))
                 }
                 isHorizontalSeeking = false
                 horizontalDragDeltaMs = 0L
@@ -914,41 +895,27 @@ fun FullscreenLandscapeVideoOverlay(
           }
     )
 
-    // Subtle live synced caption pill above controls (only when Captions preference is enabled)
-    if (subtitlesEnabled && !activeCaptionLine.isNullOrBlank()) {
-      val allowMultiLine = LocalDensity.current.fontScale > 1.25f
-      Surface(
-        color = Color.Black.copy(alpha = 0.28f),
-        shape = RoundedCornerShape(8.dp),
-        modifier =
-          Modifier.align(Alignment.BottomCenter)
-            .padding(horizontal = 40.dp, vertical = if (controlsVisible) 86.dp else 20.dp),
-      ) {
-        Text(
-          text = activeCaptionLine,
-          color = Color.White,
-          style =
-            TextStyle(
-              fontSize = subtitleSizeSp.sp,
-              lineHeight = (subtitleSizeSp * 1.35f).sp,
-              fontWeight = FontWeight.Medium,
-              shadow =
-                Shadow(
-                  color = Color.Black.copy(alpha = 0.92f),
-                  offset = Offset(0f, 1.5f),
-                  blurRadius = 6f,
-                ),
-            ),
-          maxLines = if (allowMultiLine) 2 else 1,
-          overflow = if (allowMultiLine) TextOverflow.Ellipsis else TextOverflow.Clip,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-        )
-      }
+    // Subtle live synced caption pill isolated in its own leaf composable
+    if (subtitlesEnabled) {
+      FullscreenLiveCaptionPill(
+        transcript = transcript,
+        playbackTicks = playbackTicks,
+        fallbackPosMs = state.positionMs,
+        subtitleSizeSp = subtitleSizeSp,
+        bgAlpha = 0.28f,
+        horizontalPad = 40.dp,
+        verticalPad = if (controlsVisible) 86.dp else 20.dp,
+        maxFontScaleLines = 1,
+        modifier = Modifier.align(Alignment.BottomCenter),
+      )
     }
 
     // Live Horizontal Swipe Scrub HUD or Pinch-Zoom HUD
     if (isHorizontalSeeking && horizontalDragDeltaMs != 0L) {
-      val targetPos = (livePos + horizontalDragDeltaMs).coerceIn(0L, dur)
+      val curTick = playbackTicks.value
+      val basePos = curTick.positionMs.takeIf { it > 0L } ?: state.positionMs
+      val baseDur = (curTick.durationMs.takeIf { it > 0L } ?: state.durationMs).coerceAtLeast(1L)
+      val targetPos = (basePos + horizontalDragDeltaMs).coerceIn(0L, baseDur)
       val sign = if (horizontalDragDeltaMs >= 0) "+" else "-"
       val deltaSec = kotlin.math.abs(horizontalDragDeltaMs / 1000L)
       Surface(
@@ -1440,151 +1407,18 @@ fun FullscreenLandscapeVideoOverlay(
             }
           }
 
-          // Bottom seek slider & timestamps
-          Column(
+          // Bottom seek slider & timestamps isolated in leaf composable
+          FullscreenBottomScrubberBlock(
+            state = state,
+            playbackTicks = playbackTicks,
+            isScrubbing = isScrubbing,
+            scrubFrac = scrubFrac,
+            onScrubbingChange = { isScrubbing = it },
+            onScrubFracChange = { scrubFrac = it },
+            onSeek = onSeek,
+            onOpenChapters = { showChaptersDrawer = true },
             modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            val fsScrubChapter =
-              remember(state.chapters, activeFrac, dur) {
-                if (state.chapters.size < 2) null
-                else
-                  state.chapters
-                    .lastOrNull { (activeFrac * dur).toLong() >= it.startPositionMs }
-                    ?.title
-              }
-            StoryboardScrubPreviewBox(
-              visible = isScrubbing,
-              storyboardSpec = state.storyboardSpec,
-              positionMs = (activeFrac * dur).toLong(),
-              durationMs = dur,
-              chapterTitle = fsScrubChapter,
-              heatMarkers = state.heatMarkers,
-              modifier = Modifier.fillMaxWidth(),
-            )
-            var barW by remember { mutableFloatStateOf(1f) }
-            Box(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .height(26.dp)
-                  .onSizeChanged { barW = it.width.toFloat().coerceAtLeast(1f) }
-                  .semantics(mergeDescendants = true) {
-                    contentDescription = "Video playback scrubber"
-                    progressBarRangeInfo = ProgressBarRangeInfo(activeFrac, 0f..1f)
-                    setProgress { frac ->
-                      if (dur > 0L) {
-                        onSeek((frac.coerceIn(0f, 1f) * dur).toLong())
-                        true
-                      } else false
-                    }
-                  }
-                  .pointerInput(dur) {
-                    detectTapGestures { offset ->
-                      onSeek(((offset.x / barW).coerceIn(0f, 1f) * dur).toLong())
-                    }
-                  }
-                  .pointerInput(dur) {
-                    detectHorizontalDragGestures(
-                      onDragStart = { offset ->
-                        isScrubbing = true
-                        scrubFrac = (offset.x / barW).coerceIn(0f, 1f)
-                      },
-                      onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        scrubFrac = (change.position.x / barW).coerceIn(0f, 1f)
-                      },
-                      onDragEnd = {
-                        onSeek((scrubFrac * dur).toLong())
-                        isScrubbing = false
-                      },
-                      onDragCancel = { isScrubbing = false },
-                    )
-                  },
-              contentAlignment = Alignment.CenterStart,
-            ) {
-              if (state.heatMarkers.isNotEmpty()) {
-                val sortedHeat =
-                  remember(state.heatMarkers) { state.heatMarkers.sortedBy { it.startMs } }
-                androidx.compose.foundation.Canvas(
-                  modifier = Modifier.fillMaxWidth().height(14.dp).align(Alignment.TopStart)
-                ) {
-                  drawYouTubeHeatmapSilhouette(
-                    markers = sortedHeat,
-                    durationMs = dur,
-                    baselineY = size.height,
-                    maxCurveHeightPx = size.height,
-                    activeFraction = activeFrac,
-                  )
-                }
-              }
-              Box(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .height(if (isScrubbing) 5.dp else 3.5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = 0.24f))
-              ) {
-                Box(
-                  modifier =
-                    Modifier.fillMaxHeight().fillMaxWidth(activeFrac).background(Color.White)
-                )
-              }
-              val thumbSizePx = with(LocalDensity.current) { 12.dp.toPx() }
-              Box(
-                modifier =
-                  Modifier.offset {
-                      androidx.compose.ui.unit.IntOffset(
-                        x = ((barW - thumbSizePx) * activeFrac).roundToInt().coerceAtLeast(0),
-                        y = 0,
-                      )
-                    }
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-              )
-            }
-            val landscapeActiveChap =
-              remember(state.chapters, activeFrac, dur) {
-                if (state.chapters.size < 2) null
-                else {
-                  val pos = (activeFrac * dur).toLong()
-                  state.chapters.lastOrNull { pos >= it.startPositionMs }
-                }
-              }
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = formatDuration((activeFrac * dur).toLong()),
-                color = Color.White,
-                fontSize = 12.sp,
-                style = OshoTypography.tabular,
-              )
-              if (landscapeActiveChap != null) {
-                Text(
-                  text = "Ch. ${landscapeActiveChap.index} • ${landscapeActiveChap.title}",
-                  color = Color.White.copy(alpha = 0.78f),
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.Medium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier =
-                    Modifier.weight(1f)
-                      .padding(horizontal = 12.dp)
-                      .clip(RoundedCornerShape(4.dp))
-                      .clickable { showChaptersDrawer = true },
-                )
-              }
-              Text(
-                text = "-${formatDuration((dur - (activeFrac * dur).toLong()).coerceAtLeast(0L))}",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 12.sp,
-                style = OshoTypography.tabular,
-              )
-            }
-          }
+          )
         }
       }
     }
@@ -1638,8 +1472,9 @@ fun FullscreenLandscapeVideoOverlay(
             }
             Spacer(modifier = Modifier.height(6.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              val chapterPos = playbackTicks.value.positionMs.takeIf { it > 0L } ?: state.positionMs
               items(state.chapters, key = { it.slug }) { ch ->
-                val isCurChap = livePos >= ch.startPositionMs
+                val isCurChap = chapterPos >= ch.startPositionMs
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
@@ -1880,6 +1715,215 @@ fun VideoSettingsBottomSheet(
       }
 
       Spacer(modifier = Modifier.height(10.dp))
+    }
+  }
+}
+
+@Composable
+private fun FullscreenLiveCaptionPill(
+  transcript: SyncedTranscript?,
+  playbackTicks: StateFlow<PlaybackTickState>,
+  fallbackPosMs: Long,
+  subtitleSizeSp: Float,
+  bgAlpha: Float,
+  horizontalPad: androidx.compose.ui.unit.Dp,
+  verticalPad: androidx.compose.ui.unit.Dp,
+  maxFontScaleLines: Int,
+  modifier: Modifier = Modifier,
+) {
+  val ticks by playbackTicks.collectAsStateWithLifecycle()
+  val livePos = if (ticks.positionMs > 0L) ticks.positionMs else fallbackPosMs
+  val activeCaptionLine =
+    remember(transcript, livePos) {
+      val lines = transcript?.lines ?: return@remember null
+      resolveSingleLineLiveCaption(lines, livePos, maxChars = 46)
+    }
+  if (activeCaptionLine.isNullOrBlank()) return
+  val allowMultiLine = maxFontScaleLines > 1 || LocalDensity.current.fontScale > 1.25f
+  Surface(
+    color = Color.Black.copy(alpha = bgAlpha),
+    shape = RoundedCornerShape(8.dp),
+    modifier = modifier.padding(horizontal = horizontalPad, vertical = verticalPad),
+  ) {
+    Text(
+      text = activeCaptionLine,
+      color = Color.White,
+      style =
+        TextStyle(
+          fontSize = subtitleSizeSp.sp,
+          lineHeight = (subtitleSizeSp * 1.35f).sp,
+          fontWeight = FontWeight.Medium,
+          shadow =
+            Shadow(
+              color = Color.Black.copy(alpha = 0.92f),
+              offset = Offset(0f, 1.5f),
+              blurRadius = 6f,
+            ),
+        ),
+      maxLines = if (allowMultiLine) 2 else 1,
+      overflow = if (allowMultiLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+    )
+  }
+}
+
+@Composable
+private fun FullscreenBottomScrubberBlock(
+  state: PlayerUiState,
+  playbackTicks: StateFlow<PlaybackTickState>,
+  isScrubbing: Boolean,
+  scrubFrac: Float,
+  onScrubbingChange: (Boolean) -> Unit,
+  onScrubFracChange: (Float) -> Unit,
+  onSeek: (Long) -> Unit,
+  onOpenChapters: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val ticks by playbackTicks.collectAsStateWithLifecycle()
+  val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
+  val dur = (if (ticks.durationMs > 0L) ticks.durationMs else state.durationMs).coerceAtLeast(1L)
+  val activeFrac = if (isScrubbing) scrubFrac else (livePos.toFloat() / dur).coerceIn(0f, 1f)
+
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val fsScrubChapter =
+      remember(state.chapters, activeFrac, dur) {
+        if (state.chapters.size < 2) null
+        else state.chapters.lastOrNull { (activeFrac * dur).toLong() >= it.startPositionMs }?.title
+      }
+    StoryboardScrubPreviewBox(
+      visible = isScrubbing,
+      storyboardSpec = state.storyboardSpec,
+      positionMs = (activeFrac * dur).toLong(),
+      durationMs = dur,
+      chapterTitle = fsScrubChapter,
+      heatMarkers = state.heatMarkers,
+      modifier = Modifier.fillMaxWidth(),
+    )
+    var barW by remember { mutableFloatStateOf(1f) }
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .height(26.dp)
+          .onSizeChanged { barW = it.width.toFloat().coerceAtLeast(1f) }
+          .semantics(mergeDescendants = true) {
+            contentDescription = "Video playback scrubber"
+            progressBarRangeInfo = ProgressBarRangeInfo(activeFrac, 0f..1f)
+            setProgress { frac ->
+              if (dur > 0L) {
+                onSeek((frac.coerceIn(0f, 1f) * dur).toLong())
+                true
+              } else false
+            }
+          }
+          .pointerInput(dur) {
+            detectTapGestures { offset ->
+              onSeek(((offset.x / barW).coerceIn(0f, 1f) * dur).toLong())
+            }
+          }
+          .pointerInput(dur) {
+            var latestDragFrac = 0f
+            detectHorizontalDragGestures(
+              onDragStart = { offset ->
+                onScrubbingChange(true)
+                latestDragFrac = (offset.x / barW).coerceIn(0f, 1f)
+                onScrubFracChange(latestDragFrac)
+              },
+              onHorizontalDrag = { change, _ ->
+                change.consume()
+                latestDragFrac = (change.position.x / barW).coerceIn(0f, 1f)
+                onScrubFracChange(latestDragFrac)
+              },
+              onDragEnd = {
+                onSeek((latestDragFrac * dur).toLong())
+                onScrubbingChange(false)
+              },
+              onDragCancel = { onScrubbingChange(false) },
+            )
+          },
+      contentAlignment = Alignment.CenterStart,
+    ) {
+      if (state.heatMarkers.isNotEmpty()) {
+        val sortedHeat = remember(state.heatMarkers) { state.heatMarkers.sortedBy { it.startMs } }
+        androidx.compose.foundation.Canvas(
+          modifier = Modifier.fillMaxWidth().height(14.dp).align(Alignment.TopStart)
+        ) {
+          drawYouTubeHeatmapSilhouette(
+            markers = sortedHeat,
+            durationMs = dur,
+            baselineY = size.height,
+            maxCurveHeightPx = size.height,
+            activeFraction = activeFrac,
+          )
+        }
+      }
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(if (isScrubbing) 5.dp else 3.5.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color.White.copy(alpha = 0.24f))
+      ) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .graphicsLayer {
+                scaleX = activeFrac
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+              }
+              .background(Color.White)
+        )
+      }
+      val thumbSizePx = with(LocalDensity.current) { 12.dp.toPx() }
+      Box(
+        modifier =
+          Modifier.graphicsLayer {
+              translationX = ((barW - thumbSizePx) * activeFrac).coerceAtLeast(0f)
+            }
+            .size(12.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+      )
+    }
+    val landscapeActiveChap =
+      remember(state.chapters, activeFrac, dur) {
+        if (state.chapters.size < 2) null
+        else {
+          val pos = (activeFrac * dur).toLong()
+          state.chapters.lastOrNull { pos >= it.startPositionMs }
+        }
+      }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = formatDuration((activeFrac * dur).toLong()),
+        color = Color.White,
+        fontSize = 12.sp,
+        style = OshoTypography.tabular,
+      )
+      if (landscapeActiveChap != null) {
+        Text(
+          text = "Ch. ${landscapeActiveChap.index} • ${landscapeActiveChap.title}",
+          color = Color.White.copy(alpha = 0.78f),
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier =
+            Modifier.weight(1f)
+              .padding(horizontal = 12.dp)
+              .clip(RoundedCornerShape(4.dp))
+              .clickable(onClick = onOpenChapters),
+        )
+      }
+      Text(
+        text = "-${formatDuration((dur - (activeFrac * dur).toLong()).coerceAtLeast(0L))}",
+        color = Color.White.copy(alpha = 0.72f),
+        fontSize = 12.sp,
+        style = OshoTypography.tabular,
+      )
     }
   }
 }

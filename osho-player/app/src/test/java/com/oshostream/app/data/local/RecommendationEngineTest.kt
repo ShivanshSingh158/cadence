@@ -1489,4 +1489,41 @@ class RecommendationEngineTest {
       )
     assertEquals(listOf("ytv:q20"), shortList.map { it.slug })
   }
+
+  @Test
+  fun discoveryBundle_forceRefreshWithinWarmWindow_reusesMemorySnapshotWithoutNetworkStall() =
+    kotlinx.coroutines.runBlocking {
+      var networkHits = 0
+      val client =
+        okhttp3.OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            networkHits++
+            okhttp3.Response.Builder()
+              .request(chain.request())
+              .protocol(okhttp3.Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(
+                okhttp3.ResponseBody.create(
+                  null,
+                  """{"schema_version":2,"generated_at":"${java.time.Instant.now()}","trending_podcasts":[]}""",
+                )
+              )
+              .build()
+          }
+          .build()
+      val repo =
+        DiscoveryCandidateRepository(
+          httpClient = client,
+          bundleUrlProvider = { "https://example.com/discovery/latest_v2.json" },
+        )
+      val first = repo.fetchBundleOrNull(forceRefresh = false)
+      assertNotNull(first)
+      assertEquals(1, networkHits)
+
+      // Rapid pull-to-refresh reuses fresh <30s memory bundle cleanly with 0 blocking network hits
+      val second = repo.fetchBundleOrNull(forceRefresh = true)
+      assertNotNull(second)
+      assertEquals(1, networkHits)
+    }
 }

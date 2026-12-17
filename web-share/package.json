@@ -7,6 +7,6 @@
     "@vercel/og": "^0.6.5"
   },
   "engines": {
-    "node": "26.x"
+    "node": "22.x"
   }
 }

@@ -28,30 +28,31 @@ class OshoDatabaseMigrationTest {
   }
 
   @Test
-  fun exportedSchemaV22AssetExists() {
+  fun exportedSchemaV23AssetExists() {
     val stream =
       requireNotNull(
         javaClass.classLoader?.getResourceAsStream(
-          "com.oshostream.app.data.local.OshoDatabase/22.json"
+          "com.oshostream.app.data.local.OshoDatabase/23.json"
         )
       ) {
-        "Expected exported Room schema 22.json on test classpath"
+        "Expected exported Room schema 23.json on test classpath"
       }
     val schemaJson = stream.bufferedReader().use { it.readText() }
-    assertTrue(schemaJson.contains("\"version\": 22"))
+    assertTrue(schemaJson.contains("\"version\": 23"))
     assertTrue(schemaJson.contains("episode_cache_fts"))
     assertTrue(schemaJson.contains("transcript_cache_fts"))
+    assertTrue(schemaJson.contains("index_episode_cache_primaryGenreId"))
   }
 
   @Test
-  fun freshDatabaseOpensAtV22AndSupportsFtsAndDao() = runBlocking {
+  fun freshDatabaseOpensAtV23AndSupportsFtsAndDao() = runBlocking {
     val ctx = ApplicationProvider.getApplicationContext<Context>()
     val dbName = "test_fresh_${System.nanoTime()}.db"
     testDbNames.add(dbName)
 
     val db = OshoDatabase.getInstance(ctx, dbName)
     assertTrue(db.openHelper.writableDatabase.isOpen)
-    assertEquals(22, db.openHelper.writableDatabase.version)
+    assertEquals(23, db.openHelper.writableDatabase.version)
 
     val dao = db.oshoDao()
     val ep =
@@ -76,7 +77,7 @@ class OshoDatabaseMigrationTest {
   }
 
   @Test
-  fun migrateFromV1ToV22SucceedsWithoutDataLoss() {
+  fun migrateFromV1ToV23SucceedsWithoutDataLossAndAddsIndices() {
     val ctx = ApplicationProvider.getApplicationContext<Context>()
     val dbName = "test_mig_${System.nanoTime()}.db"
     testDbNames.add(dbName)
@@ -119,7 +120,13 @@ class OshoDatabaseMigrationTest {
 
     val db = OshoDatabase.getInstance(ctx, dbName)
     val sqlite = db.openHelper.writableDatabase
-    assertEquals(22, sqlite.version)
+    assertEquals(23, sqlite.version)
+
+    sqlite
+      .query(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_episode_cache_cachedAt'"
+      )
+      .use { idxCursor -> assertTrue(idxCursor.moveToFirst()) }
 
     sqlite
       .query("SELECT episodeTitle, positionMs FROM playback_progress WHERE episodeSlug = 'ep-v1'")

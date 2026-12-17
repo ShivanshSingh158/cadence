@@ -11,6 +11,7 @@ import com.oshostream.app.data.remote.SupabaseSimpleOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.contentOrNull
@@ -81,7 +82,7 @@ class AuthSessionManager(context: Context, httpClient: OkHttpClient) {
       .edit()
       .putString(KEY_CUSTOM_URL, url.trim().trimEnd('/'))
       .putString(KEY_CUSTOM_KEY, anonKey.trim())
-      .commit()
+      .apply()
     publishState()
   }
 
@@ -162,35 +163,36 @@ class AuthSessionManager(context: Context, httpClient: OkHttpClient) {
     supabaseClient.sendPasswordReset(email)
 
   fun continueAsGuest() {
-    prefs.edit().putBoolean(KEY_GUEST_ACTIVE, true).commit()
+    prefs.edit().putBoolean(KEY_GUEST_ACTIVE, true).apply()
     publishState()
   }
 
   fun requestShowSignInScreen() {
-    prefs.edit().putBoolean(KEY_GUEST_ACTIVE, false).commit()
+    prefs.edit().putBoolean(KEY_GUEST_ACTIVE, false).apply()
     publishState()
   }
 
   suspend fun signOut() {
     val token = getCurrentAccessToken()
     runCatching { supabaseClient.signOutRemote(token) }
-    prefs
-      .edit()
-      .remove(KEY_ACCESS_TOKEN)
-      .remove(KEY_REFRESH_TOKEN)
-      .remove(KEY_EXPIRES_AT_SEC)
-      .remove(KEY_USER_ID)
-      .remove(KEY_EMAIL)
-      .putLong(KEY_LAST_WATERMARK_MS, 0L)
-      .putBoolean(KEY_GUEST_ACTIVE, false)
-      .commit()
-    updateSyncState(SyncStatus.IDLE, null, 0)
-    publishState()
+    refreshMutex.withLock {
+      prefs
+        .edit()
+        .remove(KEY_ACCESS_TOKEN)
+        .remove(KEY_REFRESH_TOKEN)
+        .remove(KEY_EXPIRES_AT_SEC)
+        .remove(KEY_USER_ID)
+        .remove(KEY_EMAIL)
+        .putLong(KEY_LAST_WATERMARK_MS, 0L)
+        .putBoolean(KEY_GUEST_ACTIVE, false)
+        .apply()
+      updateSyncState(SyncStatus.IDLE, null, 0)
+      publishState()
+    }
   }
 
   fun updateSyncState(status: SyncStatus, error: String? = null, pendingOutboxCount: Int? = null) {
-    val cur = _authState.value
-    _authState.value =
+    _authState.update { cur ->
       cur.copy(
         syncStatus = status,
         syncError = error,
@@ -198,12 +200,13 @@ class AuthSessionManager(context: Context, httpClient: OkHttpClient) {
           if (status == SyncStatus.SYNCED) System.currentTimeMillis() else cur.lastSyncAtMs,
         pendingOutboxCount = pendingOutboxCount ?: cur.pendingOutboxCount,
       )
+    }
   }
 
   fun updatePendingCount(count: Int) {
-    val cur = _authState.value
-    if (cur.pendingOutboxCount != count) {
-      _authState.value =
+    _authState.update { cur ->
+      if (cur.pendingOutboxCount == count) cur
+      else
         cur.copy(
           pendingOutboxCount = count,
           syncStatus =
@@ -232,19 +235,19 @@ class AuthSessionManager(context: Context, httpClient: OkHttpClient) {
       .putString(KEY_EMAIL, email)
       .putString(KEY_DISPLAY_NAME, resolvedName)
       .putBoolean(KEY_GUEST_ACTIVE, false)
-      .commit()
+      .apply()
     publishState()
   }
 
   private fun publishState() {
     val next = readStateFromPrefs()
-    val prev = _authState.value
-    _authState.value =
+    _authState.update { prev ->
       next.copy(
         syncStatus = prev.syncStatus,
         syncError = prev.syncError,
         pendingOutboxCount = prev.pendingOutboxCount,
       )
+    }
   }
 
   private fun readStateFromPrefs(): AuthUiState {

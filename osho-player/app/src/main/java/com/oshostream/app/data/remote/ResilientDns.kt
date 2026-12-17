@@ -1,12 +1,11 @@
 package com.oshostream.app.data.remote
 
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -14,21 +13,42 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.ConnectionPool
 import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /**
- * Shared IPv4-first OkHttp [Dns] resolver with Cloudflare (`1.1.1.1`) and Google (`8.8.8.8`)
- * DNS-over-HTTPS fallback when carrier/Wi-Fi DNS fails to resolve or sinkholes hosts.
+ * Shared IPv4-first OkHttp [Dns] resolver with pooled HTTP/2 DoH fallback (Cloudflare `1.1.1.1` and
+ * Google `8.8.8.8`) honoring upstream record TTLs when carrier/Wi-Fi DNS fails or sinkholes.
  */
 object ResilientDns : Dns {
 
+  private data class DnsCacheEntry(val addrs: List<InetAddress>, val expiresAtMs: Long)
+
+  private const val DEFAULT_SYSTEM_TTL_MS = 3L * 60_000L
+  private const val STALE_FALLBACK_MAX_MS = 10L * 60_000L
+  private const val MIN_DOH_TTL_MS = 60_000L
+  private const val MAX_DOH_TTL_MS = 1800_000L
+
   private val dohJson = Json { ignoreUnknownKeys = true }
-  private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+  private val cache = ConcurrentHashMap<String, DnsCacheEntry>()
+
+  // Pooled client using direct bootstrap DNS to avoid recursive DoH lookups.
+  private val dohHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .dns(Dns.SYSTEM)
+      .connectionPool(ConnectionPool(4, 3, TimeUnit.MINUTES))
+      .connectTimeout(2, TimeUnit.SECONDS)
+      .readTimeout(2, TimeUnit.SECONDS)
+      .build()
+  }
 
   override fun lookup(hostname: String): List<InetAddress> {
     val now = System.currentTimeMillis()
-    cache[hostname]?.let { (addrs, ts) ->
-      if (now - ts < 3 * 60_000L && addrs.isNotEmpty()) return addrs
+    cache[hostname]?.let { entry ->
+      if (now < entry.expiresAtMs && entry.addrs.isNotEmpty()) return entry.addrs
     }
 
     val systemResolved =
@@ -41,24 +61,31 @@ object ResilientDns : Dns {
       }
 
     if (systemResolved.isNotEmpty()) {
-      cache[hostname] = systemResolved to now
+      putCached(hostname, systemResolved, now + DEFAULT_SYSTEM_TTL_MS)
       return systemResolved
     }
 
-    cache[hostname]?.let { (addrs, ts) ->
-      if (now - ts < 10 * 60_000L && addrs.isNotEmpty()) return addrs
+    cache[hostname]?.let { entry ->
+      if (now < entry.expiresAtMs + STALE_FALLBACK_MAX_MS && entry.addrs.isNotEmpty()) {
+        return entry.addrs
+      }
     }
 
-    val dohAddrs = resolveViaDoh(hostname)
-    if (dohAddrs.isNotEmpty()) {
-      cache[hostname] = dohAddrs to now
-      return dohAddrs
+    val dohResult = resolveViaDoh(hostname)
+    if (dohResult != null && dohResult.first.isNotEmpty()) {
+      putCached(hostname, dohResult.first, now + dohResult.second)
+      return dohResult.first
     }
 
     throw UnknownHostException("Unable to resolve host \"$hostname\"")
   }
 
-  private fun resolveViaDoh(hostname: String): List<InetAddress> {
+  private fun putCached(hostname: String, addrs: List<InetAddress>, expiresAtMs: Long) {
+    if (cache.size > 256) cache.clear()
+    cache[hostname] = DnsCacheEntry(addrs, expiresAtMs)
+  }
+
+  private fun resolveViaDoh(hostname: String): Pair<List<InetAddress>, Long>? {
     val encodedHost = URLEncoder.encode(hostname.trim(), "UTF-8")
     val endpoints =
       listOf(
@@ -66,34 +93,43 @@ object ResilientDns : Dns {
         "https://8.8.8.8/resolve?name=$encodedHost&type=A",
       )
     for (ep in endpoints) {
-      runCatching {
-        val conn =
-          (URL(ep).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 2000
-            readTimeout = 2000
-            setRequestProperty("Accept", "application/dns-json")
-          }
-        conn.inputStream.buffered().use { stream ->
-          val rootObj = dohJson.parseToJsonElement(stream.bufferedReader().readText()).jsonObject
-          val answers = rootObj["Answer"] as? JsonArray ?: return@runCatching
-          val list = mutableListOf<InetAddress>()
-          for (el in answers) {
-            val item = el as? JsonObject ?: continue
-            val typeCode = item["type"]?.jsonPrimitive?.intOrNull
-            if (typeCode == 1) {
-              val ip = item["data"]?.jsonPrimitive?.contentOrNull?.trim()
-              if (!ip.isNullOrBlank()) {
-                val addr = InetAddress.getByName(ip)
-                if (!addr.isAnyLocalAddress && !addr.isLoopbackAddress) {
-                  list.add(addr)
+      val hit =
+        runCatching {
+            val req = Request.Builder().url(ep).header("Accept", "application/dns-json").build()
+            dohHttpClient.newCall(req).execute().use { resp ->
+              if (!resp.isSuccessful) return@use null
+              val body = resp.body?.string().orEmpty()
+              if (body.isBlank()) return@use null
+              val rootObj = dohJson.parseToJsonElement(body).jsonObject
+              val answers = rootObj["Answer"] as? JsonArray ?: return@use null
+              val list = mutableListOf<InetAddress>()
+              var minTtlSec = 300L
+              for (el in answers) {
+                val item = el as? JsonObject ?: continue
+                val typeCode = item["type"]?.jsonPrimitive?.intOrNull
+                if (typeCode == 1) {
+                  val ip = item["data"]?.jsonPrimitive?.contentOrNull?.trim()
+                  val ttlSec = item["TTL"]?.jsonPrimitive?.longOrNull
+                  if (ttlSec != null && ttlSec > 0L && ttlSec < minTtlSec) {
+                    minTtlSec = ttlSec
+                  }
+                  if (!ip.isNullOrBlank()) {
+                    val addr = InetAddress.getByName(ip)
+                    if (!addr.isAnyLocalAddress && !addr.isLoopbackAddress) {
+                      list.add(addr)
+                    }
+                  }
                 }
               }
+              if (list.isNotEmpty()) {
+                val ttlMs = (minTtlSec * 1000L).coerceIn(MIN_DOH_TTL_MS, MAX_DOH_TTL_MS)
+                list to ttlMs
+              } else null
             }
           }
-          if (list.isNotEmpty()) return list
-        }
-      }
+          .getOrNull()
+      if (hit != null) return hit
     }
-    return emptyList()
+    return null
   }
 }

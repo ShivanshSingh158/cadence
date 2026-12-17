@@ -1158,6 +1158,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     lateinit var currentJob: Job
     currentJob =
       viewModelScope.launch {
+        val tLoadStart = System.currentTimeMillis()
         _homeError.value = null
         val catalogLang = normalizedLang
         if (cachedHome != null) {
@@ -1184,11 +1185,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val seedCatalog =
           catalogByLangCache[catalogLang]
-            ?: _fullSeriesList.value.let { full ->
-              if (catalogLang == "all") full
-              else full.filter { it.language.equals(catalogLang, true) }
-            }
+            ?: _fullSeriesList.value
+              .let { full ->
+                if (catalogLang == "all") full
+                else full.filter { it.language.equals(catalogLang, true) }
+              }
+              .ifEmpty {
+                withContext(Dispatchers.IO) {
+                    runCatching { client.fetchCatalogSeries(catalogLang) }.getOrDefault(emptyList())
+                  }
+                  .also { loaded ->
+                    if (loaded.isNotEmpty()) {
+                      catalogByLangCache[catalogLang] = loaded
+                      if (catalogLang == "all") _fullSeriesList.value = loaded
+                    }
+                  }
+              }
         if (seedCatalog.isNotEmpty()) _seriesList.value = seedCatalog
+        val tAfterSeed = System.currentTimeMillis()
 
         val prevRecs = _recommendations.value
         val hasPopulatedLiveUi =
@@ -1198,9 +1212,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val keepExistingSnapshot =
           hasPopulatedLiveUi && (forceRefresh || lastLoadedHomeLang == normalizedLang)
         val rawInitial =
-          cachedHome
-            ?: diskHome
-            ?: recommendationEngine.computeInstantRecommendations(normalizedLang, seedCatalog)
+          when {
+            cachedHome != null -> cachedHome
+            diskHome != null -> diskHome
+            keepExistingSnapshot -> prevRecs
+            else -> recommendationEngine.computeInstantRecommendations(normalizedLang, seedCatalog)
+          }
         val initialHome =
           rawInitial.copy(
             trendingPodcasts = rawInitial.trendingPodcasts.ifEmpty { prevRecs.trendingPodcasts },
@@ -1224,16 +1241,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           _recommendations.value = initialHome
           lastLoadedHomeLang = normalizedLang
         }
-        // Stale-While-Revalidate: emit Room snapshot immediately (<100ms) and compute background
-        // refresh silently for a single atomic UI commit
+        // Stale-While-Revalidate: emit Room/bundled snapshot immediately (<150ms) and refresh
+        // progressively within a strict foreground budget
         _isLoadingHome.value =
           !keepExistingSnapshot &&
             diskHome == null &&
             initialHome.audiobookPicks.isEmpty() &&
+            initialHome.bestOshoCollections.isEmpty() &&
             initialHome.channelPicks.isEmpty() &&
             _seriesList.value.isEmpty()
         try {
-          val catalog = client.fetchCatalogSeries(catalogLang)
+          val catalog = seedCatalog.ifEmpty { client.fetchCatalogSeries(catalogLang) }
           catalogByLangCache[catalogLang] = catalog
           if (catalogLang == "all") {
             _fullSeriesList.value = catalog
@@ -1260,27 +1278,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           }
           val deprioritizeOnRefresh =
             if (forceRefresh) {
-              withContext(Dispatchers.IO) { runCatching { dao.clearHomeFeedCache() } }
               (prevRecs.trendingPodcasts.take(6).map { it.slug } +
                   prevRecs.personalYouTubeFeed.take(6).map { it.slug } +
                   prevRecs.audiobookPicks.take(6).map { it.slug } +
                   prevRecs.bestOshoCollections.take(4).map { it.slug })
                 .toSet()
             } else emptySet()
+          val shouldStreamPartial = forceRefresh || diskHome == null || !diskFresh
           val updatedHome =
             recommendationEngine.computeHomeRecommendations(
               languageFilter = normalizedLang,
               forceRefresh = forceRefresh,
               deprioritizeSlugs = deprioritizeOnRefresh,
+              fastBudgetMs = if (forceRefresh) 1_600L else 1_800L,
             ) { partial ->
-              if (homeJob == currentJob && forceRefresh) {
+              if (homeJob == currentJob && shouldStreamPartial) {
                 _recommendations.value = partial
+                _isLoadingHome.value = false
               }
             }
           homeRecCache[normalizedLang] = updatedHome to System.currentTimeMillis()
           if (homeJob == currentJob) {
             _recommendations.value = updatedHome
             lastLoadedHomeLang = normalizedLang
+            android.util.Log.i(
+              "CadenceHomePerf",
+              "loadHome lang=$normalizedLang force=$forceRefresh totalMs=${System.currentTimeMillis() - tLoadStart} trending=${updatedHome.trendingPodcasts.size} shows=${updatedHome.discoveredShows.size} books=${updatedHome.audiobookPicks.size}",
+            )
             prewarmHomeTopPicks(updatedHome)
             recordImpressionsOncePerSnapshot(updatedHome)
           }
@@ -1604,26 +1628,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun refreshHome() {
     val lang = _selectedLanguage.value
     homeRecCache.clear()
-    catalogByLangCache.remove(if (lang == "hindi" || lang == "english") lang else "all")
     prefs.recommendationRefreshNonce = prefs.recommendationRefreshNonce + 1
     prefs.advanceSessionEpochIfNeeded(forceAdvance = true)
     prefs.markRecommendationsDirty()
-    youtubeClient.clearRecommendationCaches()
+    youtubeClient.prepareForQuickRefresh()
+    // Sync followed channel/show feeds asynchronously without blocking the pull-to-refresh spinner
+    viewModelScope.launch(Dispatchers.IO) {
+      syncFollowedChannelFeedSuspend(silent = true, forceRefresh = true)
+    }
     viewModelScope.launch {
+      val tRefreshStart = System.currentTimeMillis()
       _isRefreshingHome.value = true
       try {
-        coroutineScope {
-          val homeRefreshJob = loadHome(lang, forceRefresh = true)
-          val feedRefreshJob = async {
-            syncFollowedChannelFeedSuspend(silent = true, forceRefresh = true)
-          }
-          kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-            homeRefreshJob.join()
-            feedRefreshJob.await()
-          }
-        }
+        val homeRefreshJob = loadHome(lang, forceRefresh = true)
+        kotlinx.coroutines.withTimeoutOrNull(2_500L) { homeRefreshJob.join() }
       } finally {
         _isRefreshingHome.value = false
+        android.util.Log.i(
+          "CadenceHomePerf",
+          "refreshHome settled lang=$lang totalMs=${System.currentTimeMillis() - tRefreshStart}",
+        )
       }
     }
   }
@@ -1670,11 +1694,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             async {
               val eps =
                 runCatching {
-                    youtubeClient
-                      .fetchDetail("ytch:${ch.channelId}", forceRefresh = forceRefresh)
-                      .episodes
+                    kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                      youtubeClient
+                        .fetchDetail("ytch:${ch.channelId}", forceRefresh = forceRefresh)
+                        .episodes
+                    }
                   }
-                  .getOrDefault(emptyList())
+                  .getOrNull()
+                  .orEmpty()
               mapEpisodesToFeedEntities(eps, ch.channelId, ch.channelName, ch.avatarUrl)
             }
           }
@@ -1683,9 +1710,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             async {
               val eps =
                 runCatching {
-                    youtubeClient.fetchDetail(show.seriesSlug, forceRefresh = forceRefresh).episodes
+                    kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                      youtubeClient
+                        .fetchDetail(show.seriesSlug, forceRefresh = forceRefresh)
+                        .episodes
+                    }
                   }
-                  .getOrDefault(emptyList())
+                  .getOrNull()
+                  .orEmpty()
               mapEpisodesToFeedEntities(eps, show.seriesSlug, show.title, show.imageUrl)
             }
           }

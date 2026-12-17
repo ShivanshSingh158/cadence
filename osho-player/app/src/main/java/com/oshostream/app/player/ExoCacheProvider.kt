@@ -19,6 +19,7 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.oshostream.app.data.remote.InnerTubeClientProfile
@@ -41,11 +42,15 @@ object ExoCacheProvider {
   private const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+  private const val VIDEO_HEAD_CACHE_MAX_BYTES = 32L * 1024L * 1024L
+
   @Volatile private var cacheInstance: SimpleCache? = null
+  @Volatile private var downloadCacheInstance: SimpleCache? = null
+  @Volatile private var videoHeadCacheInstance: SimpleCache? = null
+  @Volatile private var appContextRef: Context? = null
 
   @Volatile private var saverPacketMode: Boolean = false
 
-  private const val VIDEO_HEAD_REGISTRY_MAX = 24
   // True access-ordered LRU caches replace destructive wholesale .clear() resets
   private val streamKeyRegistry: MutableMap<String, String> =
     java.util.Collections.synchronizedMap(
@@ -63,16 +68,15 @@ object ExoCacheProvider {
     )
   private val recentPrewarmKeys = ConcurrentHashMap<String, Long>()
   private val recentHostPreconnects = ConcurrentHashMap<String, Long>()
-  private val videoHeadCache: MutableMap<String, ByteArray> =
+  private val videoHeadUrlKeys: MutableMap<String, String> =
     java.util.Collections.synchronizedMap(
-      object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(
-          eldest: MutableMap.MutableEntry<String, ByteArray>?
-        ): Boolean = size > VIDEO_HEAD_REGISTRY_MAX
+      object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+          size > STREAM_KEY_REGISTRY_MAX
       }
     )
   const val FAST_HEAD_WARM_BYTES: Long = 128L * 1024L
-  private const val VIDEO_HEAD_WARM_BYTES: Int = 96 * 1024
+  private const val VIDEO_HEAD_WARM_BYTES: Long = 96L * 1024L
 
   private fun isSyntheticOrLocalUri(url: String): Boolean {
     return url.startsWith("data:") ||
@@ -99,7 +103,8 @@ object ExoCacheProvider {
       "ANDROID" -> "com.google.android.youtube/19.28.35 (Linux; U; Android 14; en_US) gzip"
       "TVHTML5" -> InnerTubeClientProfile.TVHTML5.userAgent
       "WEB",
-      "WEB_REMIX" -> InnerTubeSessionManager.DEFAULT_WEB_USER_AGENT
+      "WEB_REMIX",
+      "WEB_EMBEDDED_PLAYER" -> InnerTubeSessionManager.DEFAULT_WEB_USER_AGENT
       "MWEB" -> InnerTubeClientProfile.MWEB.userAgent
       else -> STREAM_USER_AGENT
     }
@@ -119,7 +124,12 @@ object ExoCacheProvider {
     val cParam = req.url.queryParameter("c")?.uppercase()
     val ua = userAgentForStreamUrl(req.url.toString())
     val builder = req.newBuilder().header("User-Agent", ua)
-    if (cParam == "WEB" || cParam == "MWEB" || cParam == "WEB_REMIX") {
+    if (
+      cParam == "WEB" ||
+        cParam == "MWEB" ||
+        cParam == "WEB_REMIX" ||
+        cParam == "WEB_EMBEDDED_PLAYER"
+    ) {
       if (req.header("Origin") == null) builder.header("Origin", "https://www.youtube.com")
       if (req.header("Referer") == null) builder.header("Referer", "https://www.youtube.com/")
     }
@@ -140,8 +150,40 @@ object ExoCacheProvider {
 
   fun isUncachedVideoUrl(streamUrl: String): Boolean = uncachedVideoUrls.containsKey(streamUrl)
 
-  fun hasCachedVideoHead(streamUrl: String): Boolean =
-    streamUrl.isNotBlank() && videoHeadCache.containsKey(streamUrl)
+  fun invalidateVideoHeadsForEpisode(episodeSlug: String) {
+    if (episodeSlug.isBlank()) return
+    val matchingUrls =
+      synchronized(videoEpisodeSlugRegistry) {
+        videoEpisodeSlugRegistry.entries.filter { it.value == episodeSlug }.map { it.key }
+      }
+    val ctx = appContextRef
+    val keysToEvict = mutableSetOf<String>()
+    matchingUrls.forEach { url ->
+      keysToEvict.add(videoHeadCacheKey(url))
+      videoHeadUrlKeys.remove(url)?.let { keysToEvict.add(it) }
+      uncachedVideoUrls.remove(url)
+    }
+    if (ctx != null && keysToEvict.isNotEmpty()) {
+      runCatching {
+        val cache = getVideoHeadCache(ctx)
+        keysToEvict.forEach { k -> runCatching { cache.removeResource(k) } }
+      }
+    }
+  }
+
+  private fun videoHeadCacheKey(streamUrl: String): String {
+    val sig = PacketRangePlanner.extractStreamSignature(streamUrl)
+    return videoEpisodeSlugRegistry[streamUrl]?.let { "vh:$it:$sig" }
+      ?: "vh:$sig:${streamUrl.hashCode()}"
+  }
+
+  fun hasCachedVideoHead(streamUrl: String): Boolean {
+    if (streamUrl.isBlank()) return false
+    val ctx = appContextRef ?: return false
+    val key = videoHeadUrlKeys[streamUrl] ?: videoHeadCacheKey(streamUrl)
+    return runCatching { getVideoHeadCache(ctx).getCachedBytes(key, 0L, 16L * 1024L) >= 8L * 1024L }
+      .getOrDefault(false)
+  }
 
   /**
    * Warms DNS + TLS + HTTP/2 keep-alive socket to the resolved CDN edge host (e.g.
@@ -181,35 +223,43 @@ object ExoCacheProvider {
   }
 
   /**
-   * Fetches ONLY the tiny video container header (`init + sidx`) + first GOP keyframe (`<=80 KB`)
-   * into a tiny bounded RAM map so switching Audio -> Video displays the first frame in ~0ms
-   * without evicting the audio `SimpleCache`.
+   * Fetches ONLY the tiny video container header (`init + sidx`) + first GOP keyframe (`<=96 KB`)
+   * into the dedicated disk-backed `video_head_cache` so switching Audio -> Video displays the
+   * first frame fast without heap copies or evicting audio `player_cache`.
    */
   fun prewarmVideoHead(okHttpClient: OkHttpClient, streamUrl: String, indexEnd: Int = -1) {
     if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
-    if (videoHeadCache.containsKey(streamUrl)) return
-    prewarmCdnHost(okHttpClient, streamUrl)
+    val ctx = appContextRef ?: return
+    val key = videoHeadCacheKey(streamUrl)
+    videoHeadUrlKeys[streamUrl] = key
     val targetBytes =
       if (indexEnd > 0) {
-        (indexEnd + 1 + 48 * 1024).coerceIn(32 * 1024, VIDEO_HEAD_WARM_BYTES)
+        (indexEnd + 1L + 48L * 1024L).coerceIn(32L * 1024L, VIDEO_HEAD_WARM_BYTES)
       } else {
         VIDEO_HEAD_WARM_BYTES
       }
     runCatching {
-      val req =
-        okhttp3.Request.Builder()
-          .url(streamUrl)
-          .header("User-Agent", userAgentForStreamUrl(streamUrl))
-          .header("Range", "bytes=0-${targetBytes - 1}")
+      val vCache = getVideoHeadCache(ctx)
+      if (vCache.getCachedBytes(key, 0L, targetBytes) >= targetBytes / 2) return
+      prewarmCdnHost(okHttpClient, streamUrl)
+      val cdnClient = ensureCdnHeadersClient(okHttpClient)
+      val httpFactory = OkHttpDataSource.Factory(cdnClient).setUserAgent(STREAM_USER_AGENT)
+      val sinkFactory = CacheDataSink.Factory().setCache(vCache).setFragmentSize(2L * 1024L * 1024L)
+      val ds =
+        CacheDataSource.Factory()
+          .setCache(vCache)
+          .setUpstreamDataSourceFactory(httpFactory)
+          .setCacheWriteDataSinkFactory(sinkFactory)
+          .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+          .createDataSource()
+      val spec =
+        DataSpec.Builder()
+          .setUri(Uri.parse(streamUrl))
+          .setKey(key)
+          .setPosition(0L)
+          .setLength(targetBytes)
           .build()
-      okHttpClient.newCall(req).execute().use { resp ->
-        if (resp.isSuccessful) {
-          val bytes = resp.body?.bytes()
-          if (bytes != null && bytes.isNotEmpty()) {
-            videoHeadCache[streamUrl] = bytes
-          }
-        }
-      }
+      CacheWriter(ds, spec, null, null).cache()
     }
   }
 
@@ -267,11 +317,14 @@ object ExoCacheProvider {
   }
 
   fun getCache(context: Context): SimpleCache {
+    val appCtx = context.applicationContext
+    appContextRef = appCtx
     return cacheInstance
       ?: synchronized(this) {
         cacheInstance
           ?: run {
-              val cacheDir = File(context.cacheDir, "exo_audio_cache")
+              // Persistent player_cache in filesDir (protected from OS cacheDir sweeps)
+              val cacheDir = File(appCtx.filesDir, "player_cache")
               val marker = File(cacheDir, CACHE_FORMAT_MARKER)
               if (cacheDir.exists() && !marker.exists()) {
                 cacheDir.deleteRecursively()
@@ -280,13 +333,50 @@ object ExoCacheProvider {
               if (!marker.exists()) {
                 runCatching { marker.createNewFile() }
               }
+              // Clean legacy cacheDir/exo_audio_cache once migrated
+              val legacyCacheDir = File(appCtx.cacheDir, "exo_audio_cache")
+              if (legacyCacheDir.exists()) {
+                runCatching { legacyCacheDir.deleteRecursively() }
+              }
               SimpleCache(
                 cacheDir,
-                LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
-                StandaloneDatabaseProvider(context.applicationContext),
+                DynamicLruCacheEvictor(MAX_CACHE_BYTES),
+                StandaloneDatabaseProvider(appCtx),
               )
             }
             .also { cacheInstance = it }
+      }
+  }
+
+  /**
+   * Dedicated persistent `@DownloadCache`-equivalent store (`NoOpCacheEvictor`) isolated from the
+   * bounded `player_cache`.
+   */
+  fun getDownloadCache(context: Context): SimpleCache {
+    val appCtx = context.applicationContext
+    return downloadCacheInstance
+      ?: synchronized(this) {
+        downloadCacheInstance
+          ?: SimpleCache(
+              File(appCtx.filesDir, "download_cache").apply { mkdirs() },
+              NoOpCacheEvictor(),
+              StandaloneDatabaseProvider(appCtx),
+            )
+            .also { downloadCacheInstance = it }
+      }
+  }
+
+  private fun getVideoHeadCache(context: Context): SimpleCache {
+    val appCtx = context.applicationContext
+    return videoHeadCacheInstance
+      ?: synchronized(this) {
+        videoHeadCacheInstance
+          ?: SimpleCache(
+              File(appCtx.cacheDir, "video_head_cache").apply { mkdirs() },
+              LeastRecentlyUsedCacheEvictor(VIDEO_HEAD_CACHE_MAX_BYTES),
+              StandaloneDatabaseProvider(appCtx),
+            )
+            .also { videoHeadCacheInstance = it }
       }
   }
 
@@ -374,20 +464,7 @@ object ExoCacheProvider {
           }
           scheme == "data" || scheme == "file" || scheme == "content" || scheme == "asset" -> direct
           isUncachedVideoUrl(uriStr) -> {
-            val cachedHead = videoHeadCache[uriStr]
-            val start = dataSpec.position.toInt()
-            val len = dataSpec.length.toInt()
-            if (
-              cachedHead != null &&
-                dataSpec.position >= 0L &&
-                dataSpec.length > 0L &&
-                dataSpec.length != C.LENGTH_UNSET.toLong() &&
-                start + len <= cachedHead.size
-            ) {
-              ByteArrayDataSource(cachedHead.copyOfRange(start, start + len))
-            } else {
-              uncachedVideo
-            }
+            uncachedVideo
           }
           else -> cached
         }
@@ -439,11 +516,21 @@ object ExoCacheProvider {
         cacheFactory
       }
     val rawHttpFactory = OkHttpDataSource.Factory(cdnClient).setUserAgent(STREAM_USER_AGENT)
+    val videoHeadReadOnlyFactory =
+      CacheDataSource.Factory()
+        .setCache(getVideoHeadCache(context))
+        .setUpstreamDataSourceFactory(rawHttpFactory)
+        .setCacheWriteDataSinkFactory(null)
+        .setCacheKeyFactory { spec ->
+          val u = spec.uri.toString()
+          videoHeadUrlKeys[u] ?: videoHeadCacheKey(u)
+        }
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     val resolvingVideoFactory =
       if (uriResolver != null) {
-        ResolvingDataSource.Factory(rawHttpFactory) { dataSpec -> uriResolver(dataSpec) }
+        ResolvingDataSource.Factory(videoHeadReadOnlyFactory) { dataSpec -> uriResolver(dataSpec) }
       } else {
-        rawHttpFactory
+        videoHeadReadOnlyFactory
       }
     val directFactory = DefaultDataSource.Factory(context)
     return SchemeBypassDataSourceFactory(
@@ -906,7 +993,11 @@ object ExoCacheProvider {
       val cache = getCache(context)
       cache.keys.toList().forEach { k -> runCatching { cache.removeResource(k) } }
     }
+    runCatching {
+      val vCache = getVideoHeadCache(context)
+      vCache.keys.toList().forEach { k -> runCatching { vCache.removeResource(k) } }
+    }
     runCatching { File(context.cacheDir, "coil_image_cache").deleteRecursively() }
-    videoHeadCache.clear()
+    videoHeadUrlKeys.clear()
   }
 }

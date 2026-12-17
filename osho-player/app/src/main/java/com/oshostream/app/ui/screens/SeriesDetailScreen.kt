@@ -5,7 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -3589,28 +3589,42 @@ private fun DetailFilterSortRow(
 private fun DetailTabsStrip(tabs: List<String>, selectedTab: Int, onSelectTab: (Int) -> Unit) {
   val tabBounds =
     remember(tabs.size) {
-      mutableStateListOf<Pair<Int, Int>>().apply { repeat(tabs.size) { add(0 to 0) } }
+      mutableStateListOf<Pair<Float, Float>>().apply { repeat(tabs.size) { add(0f to 0f) } }
     }
   val density = LocalDensity.current
+  val scrollState = rememberScrollState()
   val safeSelected = selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-  val targetBound = tabBounds.getOrNull(safeSelected) ?: (0 to 0)
-  val targetX = with(density) { targetBound.first.toDp() }
-  val targetW = with(density) { targetBound.second.toDp() }
-  val indicatorX by
-    animateDpAsState(
-      targetValue = targetX,
+  val targetBound = tabBounds.getOrNull(safeSelected) ?: (0f to 0f)
+  val indicatorXPx by
+    animateFloatAsState(
+      targetValue = targetBound.first,
       animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
       label = "tab_ind_x",
     )
-  val indicatorW by
-    animateDpAsState(
-      targetValue = targetW,
+  val indicatorWPx by
+    animateFloatAsState(
+      targetValue = targetBound.second,
       animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
       label = "tab_ind_w",
     )
 
   Column(modifier = Modifier.fillMaxWidth()) {
-    Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth().horizontalScroll(scrollState).drawBehind {
+          val w = indicatorWPx
+          if (w > 0f) {
+            val h = 3.dp.toPx()
+            val radius = h * 0.5f
+            drawRoundRect(
+              color = OshoColors.AccentGlow,
+              topLeft = androidx.compose.ui.geometry.Offset(indicatorXPx, size.height - h),
+              size = androidx.compose.ui.geometry.Size(w, h),
+              cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
+            )
+          }
+        }
+    ) {
       Row(
         modifier = Modifier.padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -3628,8 +3642,8 @@ private fun DetailTabsStrip(tabs: List<String>, selectedTab: Int, onSelectTab: (
           Box(
             modifier =
               Modifier.onGloballyPositioned { coords ->
-                  val x = coords.positionInParent().x.toInt() + with(density) { 18.dp.roundToPx() }
-                  val w = coords.size.width
+                  val x = coords.positionInParent().x + with(density) { 18.dp.toPx() }
+                  val w = coords.size.width.toFloat()
                   if (idx in tabBounds.indices && tabBounds[idx] != (x to w)) {
                     tabBounds[idx] = x to w
                   }
@@ -3651,17 +3665,6 @@ private fun DetailTabsStrip(tabs: List<String>, selectedTab: Int, onSelectTab: (
             )
           }
         }
-      }
-      if (indicatorW > 0.dp) {
-        Box(
-          modifier =
-            Modifier.align(Alignment.BottomStart)
-              .offset(x = indicatorX)
-              .width(indicatorW)
-              .height(3.dp)
-              .clip(CircleShape)
-              .background(OshoColors.AccentGlow)
-        )
       }
     }
     HorizontalDivider(color = Color.White.copy(alpha = 0.12f))

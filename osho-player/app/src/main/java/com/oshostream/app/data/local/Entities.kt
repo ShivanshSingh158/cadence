@@ -51,7 +51,10 @@ data class BookmarkEntity(
 )
 
 @Immutable
-@Entity(tableName = "downloads", indices = [Index(value = ["seriesSlug"])])
+@Entity(
+  tableName = "downloads",
+  indices = [Index(value = ["seriesSlug"]), Index(value = ["downloadedAt"])],
+)
 data class DownloadEntity(
   @PrimaryKey val episodeSlug: String,
   val seriesSlug: String,
@@ -96,6 +99,8 @@ data class SeriesCacheEntity(
     [
       Index(value = ["seriesSlug"]),
       Index(value = ["durationMs", "cachedAt"], name = "index_episode_cache_dur_ts"),
+      Index(value = ["cachedAt"]),
+      Index(value = ["primaryGenreId"]),
     ],
 )
 data class EpisodeCacheEntity(
@@ -137,7 +142,7 @@ data class EpisodeCacheFts(
 )
 
 @Immutable
-@Entity(tableName = "saved_series")
+@Entity(tableName = "saved_series", indices = [Index(value = ["savedAt"])])
 data class SavedSeriesEntity(
   @PrimaryKey val seriesSlug: String,
   val title: String,
@@ -148,7 +153,7 @@ data class SavedSeriesEntity(
 )
 
 @Immutable
-@Entity(tableName = "search_history")
+@Entity(tableName = "search_history", indices = [Index(value = ["searchedAt"])])
 data class SearchHistoryEntity(
   @PrimaryKey val queryText: String,
   val searchedAt: Long = System.currentTimeMillis(),
@@ -178,7 +183,11 @@ data class ListeningEventEntity(
   val creatorKey: String = "",
 )
 
-@Entity(tableName = "transcript_cache")
+@Immutable
+@Entity(
+  tableName = "transcript_cache",
+  indices = [Index(value = ["cachedAt"]), Index(value = ["sourceOrigin"])],
+)
 data class TranscriptCacheEntity(
   @PrimaryKey val episodeSlug: String,
   val episodeTitle: String,
@@ -200,7 +209,7 @@ data class TranscriptCacheFts(
 )
 
 @Immutable
-@Entity(tableName = "followed_channels")
+@Entity(tableName = "followed_channels", indices = [Index(value = ["followedAt"])])
 data class FollowedChannelEntity(
   @PrimaryKey val channelId: String,
   val channelName: String,
@@ -209,6 +218,7 @@ data class FollowedChannelEntity(
   val followedAt: Long = System.currentTimeMillis(),
 )
 
+@Immutable
 @Entity(tableName = "home_feed_cache")
 data class HomeFeedCacheEntity(
   @PrimaryKey val cacheKey: String,
@@ -217,7 +227,7 @@ data class HomeFeedCacheEntity(
 )
 
 @Immutable
-@Entity(tableName = "custom_playlists")
+@Entity(tableName = "custom_playlists", indices = [Index(value = ["updatedAt"])])
 data class CustomPlaylistEntity(
   @PrimaryKey val playlistId: String,
   val name: String,
@@ -344,7 +354,12 @@ data class RecommendationImpressionEntity(
 @Immutable
 @Entity(
   tableName = "discovered_channels",
-  indices = [Index(value = ["language"]), Index(value = ["lastCheckedAt"])],
+  indices =
+    [
+      Index(value = ["language"]),
+      Index(value = ["lastCheckedAt"]),
+      Index(value = ["slopScore", "subscriberCount"]),
+    ],
 )
 data class DiscoveredChannelEntity(
   @PrimaryKey val channelHandle: String,
@@ -408,7 +423,8 @@ data class SyncOutboxEntity(
 @Immutable
 @Entity(
   tableName = "listening_transitions",
-  indices = [Index(value = ["fromKey"]), Index(value = ["toKey"])],
+  indices =
+    [Index(value = ["fromKey"]), Index(value = ["toKey"]), Index(value = ["count", "lastAt"])],
 )
 data class ListeningTransitionEntity(
   @PrimaryKey val edgeKey: String, // "${fromKey}::${toKey}"
@@ -506,7 +522,7 @@ fun ChannelFeedItemEntity.toDiscourseEpisode(): com.oshostream.app.data.model.Di
 }
 
 @Immutable
-@Entity(tableName = "creator_bandit_stats")
+@Entity(tableName = "creator_bandit_stats", indices = [Index(value = ["lastInteractedAt"])])
 data class CreatorBanditStatsEntity(
   @PrimaryKey val creatorKey: String,
   val alpha: Float = 2.0f,
@@ -518,7 +534,7 @@ data class CreatorBanditStatsEntity(
 )
 
 @Immutable
-@Entity(tableName = "user_topic_vectors")
+@Entity(tableName = "user_topic_vectors", indices = [Index(value = ["updatedAt"])])
 data class UserTopicVectorEntity(
   @PrimaryKey val topicId: String,
   val dayAffinity: Float = 0f,
@@ -529,7 +545,7 @@ data class UserTopicVectorEntity(
 )
 
 @Immutable
-@Entity(tableName = "episode_retention_metrics")
+@Entity(tableName = "episode_retention_metrics", indices = [Index(value = ["retentionScore"])])
 data class EpisodeRetentionMetricEntity(
   @PrimaryKey val slug: String,
   val viewCount: Long = 0L,

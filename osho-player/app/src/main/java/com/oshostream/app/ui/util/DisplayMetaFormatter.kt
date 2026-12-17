@@ -24,6 +24,11 @@ object DisplayMetaFormatter {
   private val HASH_TAIL_REGEX = Regex("""(?:\s+#[^\s#]+)+$""")
   private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
   private val SPLIT_SEPARATOR_REGEX = Regex("""[•·|]""")
+  private val ISO_DATE_PREFIX_REGEX = Regex("""^\d{4}-\d{2}-\d{2}""")
+  private val BOOK_NORM_CLEAN_REGEX = Regex("[^a-z0-9\\u0900-\\u097F]")
+  private val BOOK_BY_EXTRACT_REGEX = Regex("""\s+by\s+([^—\-|\(\[\•]+)""", RegexOption.IGNORE_CASE)
+  private val BOOK_PAREN_LANG_REGEX =
+    Regex("""\((?:hindi|english|unabridged|full)[^)]*\)""", RegexOption.IGNORE_CASE)
   private val titleCache: MutableMap<String, String> =
     Collections.synchronizedMap(
       object : LinkedHashMap<String, String>(256, 0.75f, true) {
@@ -96,7 +101,7 @@ object DisplayMetaFormatter {
         ?.let { rel ->
           if (
             rel == publishedDate.trim() &&
-              (rel.contains('T') || Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(rel))
+              (rel.contains('T') || ISO_DATE_PREFIX_REGEX.containsMatchIn(rel))
           ) {
             formatSmartEpisodeDate(rel)
           } else {
@@ -251,7 +256,7 @@ object DisplayMetaFormatter {
         .replace(BOOK_BY_TAIL_REGEX, "")
         .replace(BOOK_NOISE_WORDS_REGEX, " ")
         .lowercase(Locale.ENGLISH)
-        .replace(Regex("[^a-z0-9\\u0900-\\u097F]"), "")
+        .replace(BOOK_NORM_CLEAN_REGEX, "")
         .trim()
     val mapped = BOOK_SCRIPT_ALIASES[core] ?: core
     return mapped.take(36).ifBlank { fallbackSlug.lowercase(Locale.ENGLISH) }
@@ -263,23 +268,14 @@ object DisplayMetaFormatter {
    */
   fun extractBookAuthor(title: String, channelName: String? = null): String {
     val cleaned = sanitizeTitle(title)
-    val byMatch =
-      Regex("""\s+by\s+([^—\-|\(\[\•]+)""", RegexOption.IGNORE_CASE)
-        .find(cleaned)
-        ?.groupValues
-        ?.getOrNull(1)
-        ?.trim()
-        .orEmpty()
+    val byMatch = BOOK_BY_EXTRACT_REGEX.find(cleaned)?.groupValues?.getOrNull(1)?.trim().orEmpty()
     if (byMatch.length >= 3) return byMatch
     val dashTail =
       cleaned
         .substringAfter("—", "")
         .trim()
         .ifBlank { cleaned.substringAfter(" - ", "").trim() }
-        .replace(
-          Regex("""\((?:hindi|english|unabridged|full)[^)]*\)""", RegexOption.IGNORE_CASE),
-          "",
-        )
+        .replace(BOOK_PAREN_LANG_REGEX, "")
         .trim()
     if (
       dashTail.length in 3..42 &&

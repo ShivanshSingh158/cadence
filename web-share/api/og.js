@@ -42,6 +42,29 @@ function parseTimestampLabel(atParam, tParam) {
   return '';
 }
 
+function sanitizeOgImageUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s || s.length > 500) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+      host.includes(':')
+    ) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
 module.exports = async (req, res) => {
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -51,7 +74,7 @@ module.exports = async (req, res) => {
   let title = (reqUrl.searchParams.get('title') || '').trim();
   let creator = (reqUrl.searchParams.get('creator') || '').trim();
   let badge = (reqUrl.searchParams.get('badge') || 'CADENCE').trim();
-  let img = (reqUrl.searchParams.get('img') || '').trim();
+  let img = sanitizeOgImageUrl(reqUrl.searchParams.get('img') || '');
   const tsLabel = parseTimestampLabel(reqUrl.searchParams.get('at'), reqUrl.searchParams.get('t'));
 
   if (code && (!title || !img)) {
@@ -72,7 +95,7 @@ module.exports = async (req, res) => {
         if (row) {
           title = title || row.title || '';
           creator = creator || row.creator || '';
-          img = img || row.image_url || '';
+          img = img || sanitizeOgImageUrl(row.image_url || '');
         }
       }
     } catch {

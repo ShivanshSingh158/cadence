@@ -460,6 +460,18 @@ class YouTubeSpokenClient(
       return MUSIC_BLOCK_TERMS.any { lowerTitle.contains(it) }
     }
 
+    private val EXPIRE_PARAM_REGEX = Regex("[?&]expire=(\\d{9,12})")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val BOOK_BY_REGEX = Regex("\\s+by\\s+.+$", RegexOption.IGNORE_CASE)
+    private val BOOK_PAREN_REGEX =
+      Regex("\\((?:hindi|english|unabridged|full)[^)]*\\)", RegexOption.IGNORE_CASE)
+    private val BOOK_AUDIOBOOK_REGEX =
+      Regex(
+        "\\b(?:full\\s+audiobook|hindi\\s+audiobook|english\\s+audiobook|audiobook|unabridged)\\b",
+        RegexOption.IGNORE_CASE,
+      )
+    private val BOOK_NORM_REGEX = Regex("[^a-z0-9\\u0900-\\u097F|:]")
+
     private val HINGLISH_HINT_REGEX =
       Regex(
         """\b(hindi|hai|hain|kya|kyu|kyon|kaise|kahan|aur|samvad|charcha|parichay|jivan|jeevan|kahani|katha|geeta|gita|suno|bharat|chanakya|acharya|vivekananda|premchand|shamani|ranveer|allahbadia|lallantop|dostcast|sansad|sahitya)\b""",
@@ -1660,6 +1672,14 @@ class YouTubeSpokenClient(
       .toMap()
   }
 
+  fun prepareForQuickRefresh() {
+    forceRefreshRecsUntilMs = 0L
+    kioskTrendingCache = null
+    podcastHubCache = null
+    trendingPodcastCache.clear()
+    discourseYtCache.clear()
+  }
+
   fun clearRecommendationCaches() {
     forceRefreshRecsUntilMs = System.currentTimeMillis() + 60_000L
     trendingPodcastCache.clear()
@@ -2697,7 +2717,7 @@ class YouTubeSpokenClient(
 
       if (ranked.isNotEmpty()) {
         trendingPodcastCache[cacheKey] = ranked to now
-        diskCache?.put("trend_pod:$cacheKey", ranked)
+        diskCache?.put("trend_pod_v2:$cacheKey", ranked)
       }
       ranked
     }
@@ -3496,18 +3516,9 @@ class YouTubeSpokenClient(
           com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(book.title)
             .substringBefore("—")
             .substringBefore(" - ")
-            .replace(Regex("\\s+by\\s+.+$", RegexOption.IGNORE_CASE), "")
-            .replace(
-              Regex("\\((?:hindi|english|unabridged|full)[^)]*\\)", RegexOption.IGNORE_CASE),
-              "",
-            )
-            .replace(
-              Regex(
-                "\\b(?:full\\s+audiobook|hindi\\s+audiobook|english\\s+audiobook|audiobook|unabridged)\\b",
-                RegexOption.IGNORE_CASE,
-              ),
-              "",
-            )
+            .replace(BOOK_BY_REGEX, "")
+            .replace(BOOK_PAREN_REGEX, "")
+            .replace(BOOK_AUDIOBOOK_REGEX, "")
             .trim()
         val cleanAuthor =
           com.oshostream.app.ui.util.DisplayMetaFormatter.extractBookAuthor(
@@ -3517,7 +3528,7 @@ class YouTubeSpokenClient(
         if (cleanTitle.isBlank()) return@map book
         val normKey =
           "ol3:${cleanTitle.lowercase()}|${cleanAuthor.lowercase()}"
-            .replace(Regex("[^a-z0-9\\u0900-\\u097F|:]"), "")
+            .replace(BOOK_NORM_REGEX, "")
             .take(64)
 
         val cached = runCatching { dao?.getBookCoverOverride(normKey) }.getOrNull()
@@ -6404,30 +6415,45 @@ class YouTubeSpokenClient(
 
   suspend fun resolveMuxedVideoStreamUrl(videoIdOrSlug: String): String? =
     withContext(Dispatchers.IO) {
-      val videoId =
-        extractVideoId(videoIdOrSlug)
-          ?: videoIdOrSlug
-            .removePrefix("ytv_t:")
-            .removePrefix("ytv_orig:")
-            .removePrefix("ytv:")
-            .removePrefix("ytc_ep:")
-            .substringBefore(":")
-      val info =
-        runCatching { fetchStreamInfoSingleFlight(videoId) }.getOrNull() ?: return@withContext null
-      info.videoStreams
-        .orEmpty()
-        .filter { !it.content.isNullOrBlank() && it.height in 240..1080 }
-        .sortedByDescending { it.height }
-        .firstOrNull { vs ->
-          val fmt = vs.format?.suffix?.lowercase()
-          fmt == "mp4" || fmt == "m4v" || vs.codec?.contains("avc", true) == true
-        }
-        ?.content
-        ?: info.videoStreams
+      val videoId = resolveCleanVideoId(videoIdOrSlug)
+      val info = runCatching { fetchStreamInfoSingleFlight(videoId) }.getOrNull()
+      val newPipeMuxed =
+        info
+          ?.videoStreams
           .orEmpty()
           .filter { !it.content.isNullOrBlank() && it.height in 240..1080 }
-          .maxByOrNull { it.height }
+          .sortedByDescending { it.height }
+          .firstOrNull { vs ->
+            val fmt = vs.format?.suffix?.lowercase()
+            fmt == "mp4" || fmt == "m4v" || vs.codec?.contains("avc", true) == true
+          }
           ?.content
+          ?: info
+            ?.videoStreams
+            .orEmpty()
+            .filter { !it.content.isNullOrBlank() && it.height in 240..1080 }
+            .maxByOrNull { it.height }
+            ?.content
+      if (!newPipeMuxed.isNullOrBlank()) return@withContext newPipeMuxed
+      // Fallback to multi-client InnerTube video/muxed streams if NewPipe returns none
+      val useAuth = sessionManager.isAccountLinked() && (prefs?.youtubeSyncReadEnabled != false)
+      val res =
+        runCatching {
+            innerTube.fetchPlayerWithFallback(videoId = videoId, useAuthCookies = useAuth)
+          }
+          .getOrNull()
+      res
+        ?.videoTracks
+        ?.filter { it.streamUrl.startsWith("http", ignoreCase = true) && it.height in 240..1080 }
+        ?.maxByOrNull { it.height }
+        ?.streamUrl
+        ?: res
+          ?.audioTracks
+          ?.firstOrNull {
+            it.mimeType.startsWith("video/", ignoreCase = true) &&
+              it.streamUrl.startsWith("http", ignoreCase = true)
+          }
+          ?.streamUrl
     }
 
   suspend fun resolveAudioStreamUrl(
@@ -6448,9 +6474,12 @@ class YouTubeSpokenClient(
     }
 
   private fun extractExpireAtMs(url: String): Long? {
-    val m = Regex("[?&]expire=(\\d{9,12})").find(url) ?: return null
+    val m = EXPIRE_PARAM_REGEX.find(url) ?: return null
     val epochSec = m.groupValues[1].toLongOrNull() ?: return null
-    return (epochSec * 1000L - 10 * 60_000L).coerceAtLeast(System.currentTimeMillis() + 60_000L)
+    val rawExpiryMs = epochSec * 1000L
+    val now = System.currentTimeMillis()
+    if (rawExpiryMs <= now + 60_000L) return rawExpiryMs - 60_000L
+    return (rawExpiryMs - 10 * 60_000L).coerceAtLeast(now + 60_000L)
   }
 
   private fun selectBestAudioUrl(info: StreamInfo, dataSaver: Boolean = false): String? {
@@ -6963,7 +6992,7 @@ class YouTubeSpokenClient(
     )
   }
 
-  private fun sampleSubtitleKeywordsAndUpgrade(
+  private suspend fun sampleSubtitleKeywordsAndUpgrade(
     videoId: String,
     epSlug: String,
     info: StreamInfo,
@@ -6995,7 +7024,7 @@ class YouTubeSpokenClient(
           }
           .take(55)
           .joinToString(" ")
-          .replace(Regex("<[^>]+>"), " ")
+          .replace(HTML_TAG_REGEX, " ")
           .take(1800)
       if (spokenSample.length < 120) return
       val reClass =
@@ -7007,32 +7036,30 @@ class YouTubeSpokenClient(
           creatorName = info.uploaderName.orEmpty(),
           durationMs = info.duration.coerceAtLeast(0L) * 1000L,
         )
-      kotlinx.coroutines.runBlocking {
-        val existing = safeDao.getEpisodeCacheBySlug(epSlug)
-        if (existing != null && reClass.primaryL2Id != fallbackGenreId) {
-          safeDao.upsertEpisodes(
-            listOf(
-              existing.copy(
-                primaryGenreId = reClass.primaryL2Id,
-                subGenresCsv = reClass.orderedSubGenres.joinToString(","),
-              )
+      val existing = safeDao.getEpisodeCacheBySlug(epSlug)
+      if (existing != null && reClass.primaryL2Id != fallbackGenreId) {
+        safeDao.upsertEpisodes(
+          listOf(
+            existing.copy(
+              primaryGenreId = reClass.primaryL2Id,
+              subGenresCsv = reClass.orderedSubGenres.joinToString(","),
             )
           )
-        }
-        if (reClass.extractedEntities.isNotEmpty()) {
-          safeDao.upsertEntityEdges(
-            reClass.extractedEntities.map { ent ->
-              EntityEdgeEntity(
-                edgeKey = "${epSlug}::${ent.key}",
-                itemKey = epSlug,
-                entityKey = ent.key,
-                entityLabel = ent.label,
-                entityType = ent.entityType,
-                confidence = ent.confidence * 0.9f,
-              )
-            }
-          )
-        }
+        )
+      }
+      if (reClass.extractedEntities.isNotEmpty()) {
+        safeDao.upsertEntityEdges(
+          reClass.extractedEntities.map { ent ->
+            EntityEdgeEntity(
+              edgeKey = "${epSlug}::${ent.key}",
+              itemKey = epSlug,
+              entityKey = ent.key,
+              entityLabel = ent.label,
+              entityType = ent.entityType,
+              confidence = ent.confidence * 0.9f,
+            )
+          }
+        )
       }
     }
   }
@@ -7598,9 +7625,8 @@ class YouTubeSpokenClient(
       val baseMeta =
         existingMeta
           ?: run {
-            fetchStreamInfoSingleFlight(videoId)
-            videoAboutCache[videoId]
-              ?: cacheAboutFromStreamInfo(videoId, fetchStreamInfoSingleFlight(videoId))
+            val streamInfo = fetchStreamInfoSingleFlight(videoId)
+            videoAboutCache[videoId] ?: cacheAboutFromStreamInfo(videoId, streamInfo)
           }
 
       val chHandle = baseMeta.channelId

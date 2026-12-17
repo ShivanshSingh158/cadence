@@ -28,10 +28,14 @@ object SelfLearningBanditEngine {
    */
   fun windowEpoch12h(nowMs: Long = System.currentTimeMillis()): Long {
     val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-    val dayIndex = nowMs / 86_400_000L
+    val year = cal.get(Calendar.YEAR).toLong()
+    val dayOfYear = cal.get(Calendar.DAY_OF_YEAR).toLong()
     val hour = cal.get(Calendar.HOUR_OF_DAY)
+    // Shift pre-05:00 night hours onto the previous calendar day's night window so 23:00 and 02:00
+    // stay together.
+    val shiftedDay = if (hour < 5) (year * 366L + dayOfYear - 1L) else (year * 366L + dayOfYear)
     val isNight = if (hour >= 17 || hour < 5) 1L else 0L
-    return (dayIndex * 2L) + isNight
+    return (shiftedDay * 2L) + isNight
   }
 
   fun isNightWindow(nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -45,17 +49,20 @@ object SelfLearningBanditEngine {
    * Guarantees consistent ordering during a 12h session while balancing exploration & exploitation.
    */
   fun sampleThompsonScore(alpha: Float, beta: Float, itemKey: String, windowEpoch12h: Long): Float {
-    val a = alpha.coerceIn(0.5f, 40f).toDouble()
-    val b = beta.coerceIn(0.5f, 40f).toDouble()
+    val safeAlpha = if (alpha.isFinite()) alpha else 2.0f
+    val safeBeta = if (beta.isFinite()) beta else 1.0f
+    val a = safeAlpha.coerceIn(0.5f, 40f).toDouble()
+    val b = safeBeta.coerceIn(0.5f, 40f).toDouble()
     val seed = (itemKey.hashCode().toLong() * 31L) xor (windowEpoch12h * 1_000_003L)
     val rng = Random(seed)
     val gx = sampleGamma(a, rng)
     val gy = sampleGamma(b, rng)
     val sum = gx + gy
-    return if (sum > 0.0) (gx / sum).toFloat().coerceIn(0.05f, 0.99f) else 0.5f
+    return if (sum.isFinite() && sum > 0.0) (gx / sum).toFloat().coerceIn(0.05f, 0.99f) else 0.5f
   }
 
   private fun sampleGamma(shape: Double, rng: Random): Double {
+    if (!shape.isFinite() || shape <= 0.0) return 1.0
     if (shape < 1.0) {
       val u = rng.nextDouble().coerceAtLeast(1e-9)
       return sampleGamma(shape + 1.0, rng) * Math.pow(u, 1.0 / shape)

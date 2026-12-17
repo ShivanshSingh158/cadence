@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -216,105 +217,108 @@ fun DiscourseArtwork(
       ContentSource.OSHO_WORLD -> OSHO_ART_BRUSH
     }
   val artShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) }
-  BoxWithConstraints(
-    modifier = modifier.clip(artShape).background(bgBrush),
-    contentAlignment = Alignment.Center,
-  ) {
-    val boxWidth = this.maxWidth
-    val showFallbackArtwork = effectiveUrl == null || isErrorImage
-    val showClothJacket =
-      showFallbackArtwork &&
-        sourceType != ContentSource.OSHO_WORLD &&
-        sourceType != ContentSource.YOUTUBE_CHANNEL &&
-        !fallbackTitle.isNullOrBlank() &&
-        boxWidth >= 72.dp
-    if (showClothJacket) {
-      val cleanTitle = cleanEditorialTitle(fallbackTitle.orEmpty())
-      val parts =
-        cleanTitle.split(" — ", " | ", " by ").map { it.trim() }.filter { it.isNotBlank() }
-      val jacketTitle = parts.firstOrNull().orEmpty().ifBlank { cleanTitle }
-      val jacketSub = parts.getOrNull(1)
-      val spineHue =
-        remember(jacketTitle) {
-          listOf(Color(0xFF1C2D33), Color(0xFF282334), Color(0xFF2B2620), Color(0xFF1A2923))[
-            abs(jacketTitle.hashCode()) % 4]
-        }
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .background(
-              Brush.linearGradient(colors = listOf(spineHue, Color(0xFF111318), Color(0xFF0B0C10)))
+  val showFallbackArtwork = effectiveUrl == null || isErrorImage
+  Box(modifier = modifier.clip(artShape).background(bgBrush), contentAlignment = Alignment.Center) {
+    if (showFallbackArtwork) {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val boxWidth = this.maxWidth
+        val showClothJacket =
+          sourceType != ContentSource.OSHO_WORLD &&
+            sourceType != ContentSource.YOUTUBE_CHANNEL &&
+            !fallbackTitle.isNullOrBlank() &&
+            boxWidth >= 72.dp
+        if (showClothJacket) {
+          val cleanTitle = cleanEditorialTitle(fallbackTitle.orEmpty())
+          val parts =
+            cleanTitle.split(" — ", " | ", " by ").map { it.trim() }.filter { it.isNotBlank() }
+          val jacketTitle = parts.firstOrNull().orEmpty().ifBlank { cleanTitle }
+          val jacketSub = parts.getOrNull(1)
+          val spineHue =
+            remember(jacketTitle) {
+              listOf(Color(0xFF1C2D33), Color(0xFF282334), Color(0xFF2B2620), Color(0xFF1A2923))[
+                abs(jacketTitle.hashCode()) % 4]
+            }
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .background(
+                  Brush.linearGradient(
+                    colors = listOf(spineHue, Color(0xFF111318), Color(0xFF0B0C10))
+                  )
+                )
+          ) {
+            Box(
+              modifier =
+                Modifier.align(Alignment.CenterStart)
+                  .fillMaxHeight()
+                  .width(4.dp)
+                  .background(Color.White.copy(alpha = 0.14f))
             )
-      ) {
-        Box(
-          modifier =
-            Modifier.align(Alignment.CenterStart)
-              .fillMaxHeight()
-              .width(4.dp)
-              .background(Color.White.copy(alpha = 0.14f))
-        )
-        Box(
-          modifier =
-            Modifier.fillMaxSize()
-              .padding(6.dp)
-              .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-        )
-        Column(
-          modifier =
-            Modifier.fillMaxSize().padding(start = 11.dp, end = 9.dp, top = 10.dp, bottom = 10.dp),
-          verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = if (sourceType == ContentSource.YOUTUBE_PLAYLIST) "BOOK" else "EDITION",
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-            maxLines = 1,
-          )
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = jacketTitle,
-              color = GlacierWhite.copy(alpha = 0.94f),
-              fontSize = if (boxWidth >= 120.dp) 12.5.sp else 10.5.sp,
-              fontWeight = FontWeight.Bold,
-              lineHeight = if (boxWidth >= 120.dp) 15.5.sp else 13.sp,
-              maxLines = 3,
-              overflow = TextOverflow.Ellipsis,
+            Box(
+              modifier =
+                Modifier.fillMaxSize()
+                  .padding(6.dp)
+                  .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
             )
-            if (!jacketSub.isNullOrBlank() && boxWidth >= 110.dp) {
+            Column(
+              modifier =
+                Modifier.fillMaxSize()
+                  .padding(start = 11.dp, end = 9.dp, top = 10.dp, bottom = 10.dp),
+              verticalArrangement = Arrangement.SpaceBetween,
+            ) {
               Text(
-                text = jacketSub,
-                color = GlacierIce,
-                fontSize = 9.5.sp,
+                text = if (sourceType == ContentSource.YOUTUBE_PLAYLIST) "BOOK" else "EDITION",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = jacketTitle,
+                  color = GlacierWhite.copy(alpha = 0.94f),
+                  fontSize = if (boxWidth >= 120.dp) 12.5.sp else 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  lineHeight = if (boxWidth >= 120.dp) 15.5.sp else 13.sp,
+                  maxLines = 3,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (!jacketSub.isNullOrBlank() && boxWidth >= 110.dp) {
+                  Text(
+                    text = jacketSub,
+                    color = GlacierIce,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              Box(
+                modifier =
+                  Modifier.width(18.dp)
+                    .height(1.5.dp)
+                    .background(CadenceTheme.colors.accent.copy(alpha = 0.65f))
               )
             }
           }
-          Box(
-            modifier =
-              Modifier.width(18.dp)
-                .height(1.5.dp)
-                .background(CadenceTheme.colors.accent.copy(alpha = 0.65f))
+        } else if (initials.isNotBlank()) {
+          Text(
+            text = initials,
+            color = GlacierWhite.copy(alpha = 0.85f),
+            fontSize = if (boxWidth >= 72.dp) 18.sp else 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+          )
+        } else {
+          Icon(
+            imageVector = placeholderIcon,
+            contentDescription = null,
+            tint = GlacierIce.copy(alpha = 0.72f),
+            modifier = Modifier.fillMaxSize(0.40f),
           )
         }
       }
-    } else if (showFallbackArtwork && initials.isNotBlank()) {
-      Text(
-        text = initials,
-        color = GlacierWhite.copy(alpha = 0.85f),
-        fontSize = if (boxWidth >= 72.dp) 18.sp else 13.5.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp,
-      )
-    } else if (showFallbackArtwork) {
-      Icon(
-        imageVector = placeholderIcon,
-        contentDescription = null,
-        tint = GlacierIce.copy(alpha = 0.72f),
-        modifier = Modifier.fillMaxSize(0.40f),
-      )
     }
     if (effectiveUrl != null) {
       val ctx = LocalContext.current
@@ -1261,6 +1265,7 @@ fun NowPlayingSheet(
     onAddBookmark(note)
   },
   isSheetExpanded: Boolean = true,
+  isSheetVisible: Boolean = isSheetExpanded,
   isSheetSettled: Boolean = true,
 ) {
   val ep = state.currentEpisode ?: return
@@ -1356,9 +1361,16 @@ fun NowPlayingSheet(
   val dismissThresholdPx = with(density) { 120.dp.toPx() }
   val sheetDragY = remember { Animatable(0f) }
   val listState = rememberLazyListState()
-  LaunchedEffect(isSheetExpanded) {
-    if (isSheetExpanded && sheetDragY.value != 0f) {
+  LaunchedEffect(isSheetExpanded, isSheetVisible) {
+    if (!isSheetVisible && sheetDragY.value != 0f) {
       sheetDragY.snapTo(0f)
+    } else if (isSheetExpanded && sheetDragY.value != 0f) {
+      sheetDragY.snapTo(0f)
+    } else if (!isSheetExpanded && isSheetVisible && sheetDragY.value > 0f) {
+      sheetDragY.animateTo(
+        0f,
+        tween(durationMillis = 220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+      )
     }
   }
 
@@ -1615,10 +1627,10 @@ fun NowPlayingSheet(
             }
           }
 
-          // Pinned Sticky Video Stage (synchronized 220ms CrispEase height/alpha with hero artwork
-          // stage)
+          // Pinned Sticky Video Stage (keep video box stable during Full <-> Mini sheet slide;
+          // only expand/shrink height when user toggles Audio <-> Video inside the sheet)
           AnimatedVisibility(
-            visible = isSpotifyVideoMode && (isSheetExpanded || isInPipMode),
+            visible = isSpotifyVideoMode,
             enter =
               if (reducedMotion) fadeIn(tween(0))
               else expandVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeIn(tween(200)),
@@ -1632,27 +1644,31 @@ fun NowPlayingSheet(
                   .fillMaxWidth(),
               contentAlignment = Alignment.Center,
             ) {
-              PortraitVideoStageWithCaptions(
-                state = state,
-                matchingTranscript = matchingTranscript,
-                fallbackPositionMs = state.positionMs,
-                videoSubtitlesEnabled = videoSubtitlesEnabled,
-                subtitleTextSizeSp = subtitleTextSizeSp,
-                pipEnabled = pipEnabled,
-                playbackTicks = playbackTicks,
-                onTogglePlay = onTogglePlay,
-                onSkipBack = onSkipBack,
-                onSkipForward = onSkipForward,
-                onToggleFullscreen = onToggleFullscreen,
-                onEnterPip = onEnterPip,
-                onOpenQualitySheet = { showVideoQualitySheet = true },
-                onToggleSubtitles = {
-                  onToggleVideoSubtitles()
-                  if (!videoSubtitlesEnabled) onRequestTranscript()
-                },
-                onOpenVideoSettings = { showVideoSettingsSheet = true },
-                onHoldSpeedActive = onHoldSpeedActive,
-              )
+              if (isSheetVisible || isInPipMode) {
+                PortraitVideoStageWithCaptions(
+                  state = state,
+                  matchingTranscript = matchingTranscript,
+                  fallbackPositionMs = state.positionMs,
+                  videoSubtitlesEnabled = videoSubtitlesEnabled,
+                  subtitleTextSizeSp = subtitleTextSizeSp,
+                  pipEnabled = pipEnabled,
+                  playbackTicks = playbackTicks,
+                  onTogglePlay = onTogglePlay,
+                  onSkipBack = onSkipBack,
+                  onSkipForward = onSkipForward,
+                  onToggleFullscreen = onToggleFullscreen,
+                  onEnterPip = onEnterPip,
+                  onOpenQualitySheet = { showVideoQualitySheet = true },
+                  onToggleSubtitles = {
+                    onToggleVideoSubtitles()
+                    if (!videoSubtitlesEnabled) onRequestTranscript()
+                  },
+                  onOpenVideoSettings = { showVideoSettingsSheet = true },
+                  onHoldSpeedActive = onHoldSpeedActive,
+                )
+              } else {
+                Spacer(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+              }
             }
           }
         }
@@ -5438,13 +5454,17 @@ fun FocusModeOverlay(
       0.10f
     }
   var bellIntervalMin by remember { mutableIntStateOf(0) }
-  LaunchedEffect(bellIntervalMin, state.isPlaying) {
-    if (bellIntervalMin > 0 && state.isPlaying) {
+  val bellToneGenerator = remember {
+    runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 38) }
+      .getOrNull()
+  }
+  DisposableEffect(bellToneGenerator) { onDispose { runCatching { bellToneGenerator?.release() } } }
+  LaunchedEffect(bellIntervalMin, state.isPlaying, bellToneGenerator) {
+    if (bellIntervalMin > 0 && state.isPlaying && bellToneGenerator != null) {
       while (true) {
         kotlinx.coroutines.delay(bellIntervalMin * 60_000L)
         runCatching {
-          val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 38)
-          tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260)
+          bellToneGenerator.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260)
         }
       }
     }
@@ -5514,8 +5534,7 @@ fun FocusModeOverlay(
     )
     if (state.isPlaying && !reducedMotion) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        var auraSizePx by remember { mutableStateOf(androidx.compose.ui.unit.IntSize(800, 1200)) }
-        val shaderTime by
+        val shaderTimeState =
           rememberInfiniteTransition(label = "agsl_time")
             .animateFloat(
               initialValue = 0f,
@@ -5548,29 +5567,25 @@ fun FocusModeOverlay(
             }
             .getOrNull()
         }
-        if (fluidShader != null) {
+        val fluidBrush = remember(fluidShader) { fluidShader?.let(::ShaderBrush) }
+        if (fluidShader != null && fluidBrush != null) {
           Box(
             modifier =
-              Modifier.fillMaxSize()
-                .onSizeChanged { auraSizePx = it }
-                .background(
-                  brush =
-                    run {
-                      fluidShader.setFloatUniform(
-                        "uRes",
-                        auraSizePx.width.toFloat().coerceAtLeast(1f),
-                        auraSizePx.height.toFloat().coerceAtLeast(1f),
-                      )
-                      fluidShader.setFloatUniform("uTime", shaderTime)
-                      fluidShader.setFloatUniform(
-                        "uColor",
-                        GlacierSky.red,
-                        GlacierSky.green,
-                        GlacierSky.blue,
-                      )
-                      ShaderBrush(fluidShader)
-                    }
+              Modifier.fillMaxSize().drawBehind {
+                fluidShader.setFloatUniform(
+                  "uRes",
+                  size.width.coerceAtLeast(1f),
+                  size.height.coerceAtLeast(1f),
                 )
+                fluidShader.setFloatUniform("uTime", shaderTimeState.value)
+                fluidShader.setFloatUniform(
+                  "uColor",
+                  GlacierSky.red,
+                  GlacierSky.green,
+                  GlacierSky.blue,
+                )
+                drawRect(brush = fluidBrush)
+              }
           )
         }
       } else {

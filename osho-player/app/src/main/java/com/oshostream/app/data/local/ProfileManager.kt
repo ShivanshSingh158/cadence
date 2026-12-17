@@ -84,14 +84,14 @@ class ProfileManager(context: Context) {
 
   fun setActiveProfile(profileId: String): UserProfile {
     val target = getProfiles().firstOrNull { it.id == profileId } ?: defaultProfile()
-    registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, target.id).commit()
+    registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, target.id).apply()
     return target
   }
 
   fun createProfile(rawName: String, activate: Boolean = true): UserProfile {
     val cleanName = rawName.trim().take(28).ifBlank { "Listener" }
     val existing = getProfiles()
-    val slugBase = sanitizeProfileId(cleanName)
+    val slugBase = sanitizeProfileId(cleanName).take(24)
     var candidateId = "${slugBase}_${UUID.randomUUID().toString().take(6)}"
     while (existing.any { it.id == candidateId }) {
       candidateId = "${slugBase}_${UUID.randomUUID().toString().take(6)}"
@@ -106,7 +106,7 @@ class ProfileManager(context: Context) {
       )
     saveProfiles(existing + profile)
     if (activate) {
-      registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, profile.id).commit()
+      registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, profile.id).apply()
     }
     return profile
   }
@@ -130,12 +130,13 @@ class ProfileManager(context: Context) {
     if (remaining.isEmpty()) return false
     saveProfiles(remaining)
     if (getActiveProfileId() == profileId) {
-      registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, DEFAULT_PROFILE_ID).commit()
+      registryPrefs.edit().putString(KEY_ACTIVE_PROFILE_ID, DEFAULT_PROFILE_ID).apply()
     }
-    // Clean up isolated storage files for removed profile
+    // Clean up isolated storage files for removed profile (LruDiskCache stores in cacheDir)
     OshoDatabase.closeInstance(dbNameForProfile(profileId))
     appContext.deleteDatabase(dbNameForProfile(profileId))
     appContext.deleteSharedPreferences(prefsNameForProfile(profileId))
+    appContext.cacheDir.resolve(diskCacheFolderForProfile(profileId)).deleteRecursively()
     appContext.filesDir.resolve(diskCacheFolderForProfile(profileId)).deleteRecursively()
     return true
   }
@@ -151,7 +152,7 @@ class ProfileManager(context: Context) {
   }
 
   private fun saveProfiles(profiles: List<UserProfile>) {
-    registryPrefs.edit().putString(KEY_PROFILES_JSON, json.encodeToString(profiles)).commit()
+    registryPrefs.edit().putString(KEY_PROFILES_JSON, json.encodeToString(profiles)).apply()
   }
 
   private fun defaultProfile(): UserProfile =
@@ -193,13 +194,16 @@ class ProfileManager(context: Context) {
       }
     }
 
+    private val CLEAN_PROFILE_REGEX = Regex("[^a-z0-9_]+")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     fun sanitizeProfileId(raw: String): String {
-      val cleaned = raw.lowercase().replace(Regex("[^a-z0-9_]+"), "_").trim('_').take(24)
+      val cleaned = raw.lowercase().replace(CLEAN_PROFILE_REGEX, "_").trim('_').take(40)
       return cleaned.ifBlank { "user" }
     }
 
     fun computeInitials(name: String): String {
-      val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+      val parts = name.trim().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
       return when {
         parts.isEmpty() -> "L"
         parts.size == 1 -> parts[0].take(2).uppercase()

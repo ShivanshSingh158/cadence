@@ -123,4 +123,15 @@ class SelfLearningBanditEngineTest {
         HomeScoringRanker.computeWatchAndListenScore(weakStatic, ctx)
     )
   }
+
+  @Test
+  fun thompsonSampling_guardsNaNAndNonPositiveParameters() {
+    val s1 = SelfLearningBanditEngine.sampleThompsonScore(Float.NaN, 0f, "ytv:nan", 123L)
+    val s2 =
+      SelfLearningBanditEngine.sampleThompsonScore(-5f, Float.POSITIVE_INFINITY, "ytv:inf", 123L)
+    assertFalse(s1.isNaN())
+    assertFalse(s2.isNaN())
+    assertTrue(s1 in 0f..1f)
+    assertTrue(s2 in 0f..1f)
+  }
 }

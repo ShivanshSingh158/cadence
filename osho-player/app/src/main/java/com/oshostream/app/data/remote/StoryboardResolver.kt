@@ -88,13 +88,7 @@ object StoryboardResolver {
       val rows = tokens[4].toIntOrNull()?.takeIf { it > 0 } ?: continue
       val intervalMs = tokens[5].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
       val nameTemplate = tokens[6].trim().ifBlank { "M\$M" }
-      val rawSigh = tokens.getOrNull(7)?.trim().orEmpty()
-      val sigh =
-        rawSigh
-          .removePrefix("rs\$")
-          .takeIf { rawSigh.isNotBlank() }
-          ?.let { if (rawSigh.startsWith("rs\$")) rawSigh else rawSigh }
-          .orEmpty()
+      val sigh = tokens.getOrNull(7)?.trim().orEmpty()
 
       out.add(
         StoryboardLevel(
@@ -159,6 +153,7 @@ object StoryboardResolver {
               .build()
           httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
+              if (failedSheets.size > 256) failedSheets.clear()
               failedSheets[sheetUrl] = System.currentTimeMillis()
               return@withContext null
             }
@@ -171,6 +166,7 @@ object StoryboardResolver {
           }
         }
         .getOrElse {
+          if (failedSheets.size > 256) failedSheets.clear()
           failedSheets[sheetUrl] = System.currentTimeMillis()
           null
         }

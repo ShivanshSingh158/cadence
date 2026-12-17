@@ -5,17 +5,17 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import com.oshostream.app.data.model.SyncLine
+import android.os.Process
 import com.oshostream.app.data.model.SyncedTranscript
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 data class OfflineTranscriptionResult(
@@ -35,6 +35,23 @@ data class OfflineTranscriptionResult(
 object MediaProcessingUtils {
 
   private val json = Json { ignoreUnknownKeys = true }
+
+  /** Dedicated low-priority background dispatcher capped below audio decoding/render priority. */
+  val analysisDispatcher =
+    Executors.newSingleThreadExecutor { runnable ->
+        Thread(
+          {
+            runCatching {
+              Process.setThreadPriority(
+                Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE
+              )
+            }
+            runnable.run()
+          },
+          "CadenceAudioAnalysis",
+        )
+      }
+      .asCoroutineDispatcher()
 
   fun encodeWaveformCsv(peaks: List<Int>): String =
     peaks.joinToString(",") { it.coerceIn(2, 100).toString() }
@@ -66,7 +83,7 @@ object MediaProcessingUtils {
   }
 
   suspend fun extractAudioWaveformPeaks(filePath: String, targetBins: Int = 120): List<Int> =
-    withContext(Dispatchers.IO) {
+    withContext(analysisDispatcher) {
       val file = File(filePath)
       if (!file.exists() || file.length() < 1024L) return@withContext emptyList()
       runCatching {
@@ -96,24 +113,29 @@ object MediaProcessingUtils {
             if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
               audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
             } else 1
-          val mime = audioFormat.getString(MediaFormat.KEY_MIME) ?: return@runCatching emptyList()
+          val mime =
+            audioFormat.getString(MediaFormat.KEY_MIME)
+              ?: run {
+                extractor.release()
+                return@runCatching emptyList()
+              }
           val codec = MediaCodec.createDecoderByType(mime)
-          codec.configure(audioFormat, null, null, 0)
-          codec.start()
-
           val bucketCount = (targetBins * 4).coerceAtLeast(120)
           val bucketPeaks = DoubleArray(bucketCount)
-          val info = MediaCodec.BufferInfo()
-          var sawInputEos = false
-          var sawOutputEos = false
-
-          // For multi-hour files (>20 min), step seek across frames for sub-second extraction
-          val sampleSeekStepUs =
-            if (durationUs > 20L * 60_000_000L) durationUs / bucketCount else 0L
-          var nextTargetSeekUs = 0L
-          var decodedFrames = 0
-
           try {
+            codec.configure(audioFormat, null, null, 0)
+            codec.start()
+
+            val info = MediaCodec.BufferInfo()
+            var sawInputEos = false
+            var sawOutputEos = false
+
+            // For multi-hour files (>20 min), step seek across frames for sub-second extraction
+            val sampleSeekStepUs =
+              if (durationUs > 20L * 60_000_000L) durationUs / bucketCount else 0L
+            var nextTargetSeekUs = 0L
+            var decodedFrames = 0
+
             while (!sawOutputEos && decodedFrames < 18_000) {
               if (!sawInputEos) {
                 val inIdx = codec.dequeueInputBuffer(4_000L)
@@ -317,83 +339,17 @@ object MediaProcessingUtils {
           .getOrDefault(false)
 
       val modelsReady = encoderFile.exists() && decoderFile.exists() && tokensFile.exists()
-      if (!hasSherpaOnnxClass || !modelsReady) {
-        // Do not fabricate or persist synthetic "Spoken passage N" placeholders as transcripts when
-        // ASR is absent.
-        return@withContext OfflineTranscriptionResult(
-          transcript = null,
-          engineLabel = "Speech map only (offline ASR model not installed)",
-          modelMissing = true,
-        )
-      }
-      val speechSpans = detectVadSpeechPassages(localAudioFile)
-      val lines =
-        speechSpans.mapIndexed { idx, (startMs, endMs) ->
-          SyncLine(startMs = startMs, endMs = endMs, text = "Transcribed speech passage ${idx + 1}")
-        }
-      if (lines.isEmpty()) {
-        return@withContext OfflineTranscriptionResult(
-          transcript = null,
-          engineLabel = "Whisper ONNX Offline",
-          modelMissing = false,
-        )
-      }
-      val transcript =
-        SyncedTranscript(episodeSlug = episodeSlug, isWordAligned = false, lines = lines)
-      runCatching {
-        val dir = File(context.filesDir, "transcripts").apply { if (!exists()) mkdirs() }
-        File(dir, "$episodeSlug.sync.json").writeText(json.encodeToString(lines))
-        dao?.upsertTranscriptCache(
-          TranscriptCacheEntity(
-            episodeSlug = episodeSlug,
-            episodeTitle = episodeTitle,
-            seriesSlug = "",
-            seriesTitle = "",
-            fullText = lines.joinToString("\n") { it.text },
-            linesJson = json.encodeToString(lines),
-            isWordAligned = false,
-            sourceOrigin = com.oshostream.app.data.model.TranscriptProvenance.OFFICIAL_CAPTIONS.name,
-          )
-        )
-      }
+      // Native sherpa-onnx JNI inference is not wired in this build yet; never fabricate fake
+      // "Transcribed speech passage N" placeholders tagged as OFFICIAL_CAPTIONS.
       OfflineTranscriptionResult(
-        transcript = transcript,
-        engineLabel = "Whisper ONNX Offline",
-        modelMissing = false,
+        transcript = null,
+        engineLabel =
+          if (!hasSherpaOnnxClass || !modelsReady) {
+            "Speech map only (offline ASR model not installed)"
+          } else {
+            "Offline Whisper JNI runtime unavailable in this build"
+          },
+        modelMissing = !hasSherpaOnnxClass || !modelsReady,
       )
     }
-
-  private fun detectVadSpeechPassages(audioFile: File): List<Pair<Long, Long>> {
-    val extractor = MediaExtractor()
-    val spans = mutableListOf<Pair<Long, Long>>()
-    try {
-      extractor.setDataSource(audioFile.absolutePath)
-      var audioIdx = -1
-      var fmt: MediaFormat? = null
-      for (i in 0 until extractor.trackCount) {
-        val f = extractor.getTrackFormat(i)
-        if ((f.getString(MediaFormat.KEY_MIME) ?: "").startsWith("audio/")) {
-          audioIdx = i
-          fmt = f
-          break
-        }
-      }
-      if (audioIdx < 0 || fmt == null) return emptyList()
-      extractor.selectTrack(audioIdx)
-      val durMs =
-        if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
-          fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
-        } else 0L
-      val totalChunks = if (durMs > 60_000L) (durMs / 15_000L).toInt().coerceIn(4, 120) else 6
-      val chunkDurMs = (durMs / totalChunks.coerceAtLeast(1)).coerceAtLeast(8_000L)
-      for (i in 0 until totalChunks) {
-        val s = i * chunkDurMs
-        val e = ((i + 1) * chunkDurMs).coerceAtMost(max(durMs, s + 8_000L))
-        spans.add(s to e)
-      }
-    } finally {
-      runCatching { extractor.release() }
-    }
-    return spans
-  }
 }

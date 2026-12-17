@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS public.share_links (
 CREATE INDEX IF NOT EXISTS idx_share_links_target ON public.share_links (kind, target_slug);
 ALTER TABLE public.share_links ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "public_read_share_links" ON public.share_links FOR SELECT USING (true);
-CREATE POLICY "public_insert_share_links" ON public.share_links
-    FOR INSERT TO anon, authenticated WITH CHECK (char_length(short_code) BETWEEN 6 AND 20 AND kind IN ('e', 's', 'p', 'm'));
+CREATE POLICY "auth_insert_share_links" ON public.share_links
+    FOR INSERT TO authenticated WITH CHECK (char_length(short_code) BETWEEN 6 AND 20 AND kind IN ('e', 's', 'p', 'm'));
 GRANT SELECT ON public.shared_playlists, public.share_links TO anon, authenticated;
-GRANT INSERT ON public.share_links TO anon, authenticated;
+GRANT INSERT ON public.share_links TO authenticated;

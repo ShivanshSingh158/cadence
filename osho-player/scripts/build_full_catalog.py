@@ -61,15 +61,26 @@ def parse_series_page(session: requests.Session, slug: str) -> dict | None:
             return None
         data = json.loads(next_script.string)
         page_props = data.get("props", {}).get("pageProps", {})
-        cat_data = page_props.get("audioCatData") or page_props.get("seriesData") or {}
-        if not cat_data:
+        page_data = page_props.get("data", {}).get("pageData") or {}
+        cat_data = (
+            page_data.get("categoryData")
+            or page_props.get("audioCatData")
+            or page_props.get("seriesData")
+            or {}
+        )
+        audios = (
+            page_data.get("listData")
+            or cat_data.get("audios")
+            or cat_data.get("posts")
+            or []
+        )
+        if not cat_data and not audios:
             return None
 
-        title = cat_data.get("name") or cat_data.get("title") or slug.replace("-", " ").title()
+        title = cat_data.get("title") or cat_data.get("name") or slug.replace("-", " ").title()
         lang_raw = (cat_data.get("language") or "").lower()
         language = "english" if "eng" in lang_raw else "hindi"
-        image_url = cat_data.get("image") or cat_data.get("thumbnail")
-        audios = cat_data.get("audios") or cat_data.get("posts") or []
+        image_url = cat_data.get("image") or cat_data.get("thumbnail") or cat_data.get("imageFile")
 
         episodes = []
         seen_ep_slugs = set()
@@ -78,14 +89,20 @@ def parse_series_page(session: requests.Session, slug: str) -> dict | None:
             if ep_slug in seen_ep_slugs:
                 ep_slug = f"{ep_slug}-{idx}"
             seen_ep_slugs.add(ep_slug)
+            ep_img = ep.get("imageFile") or ep.get("image") or image_url
+            if ep_img and not ep_img.startswith("http"):
+                ep_img = f"{BASE_URL}/{ep_img.lstrip('/')}"
+            raw_audio = ep.get("file") or ep.get("audio_file") or ep.get("mp3_url") or ""
             episodes.append({
                 "slug": ep_slug,
                 "title": ep.get("title") or ep_slug,
-                "index": idx,
+                "index": ep.get("audio_index") or idx,
                 "durationText": ep.get("duration") or "",
-                "audioUrl": ep.get("audio_file") or ep.get("mp3_url") or "",
-                "imageUrl": ep.get("image") or image_url,
+                "audioUrl": raw_audio,
+                "imageUrl": ep_img,
             })
+            if not image_url and ep_img and "no_image" not in ep_img:
+                image_url = ep_img
 
         return {
             "slug": slug,

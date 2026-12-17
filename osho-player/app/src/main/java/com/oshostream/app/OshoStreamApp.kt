@@ -37,12 +37,6 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-enum class NetworkStatus {
-  NOT_CONNECTED,
-  METERED,
-  UNMETERED,
-}
-
 class OshoStreamApp : Application(), ImageLoaderFactory {
 
   inner class ProfileSession(val profile: UserProfile) {
@@ -59,7 +53,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       )
     }
     val oshoClient: OshoWorldClient by lazy {
-      OshoWorldClient(this@OshoStreamApp, database.oshoDao())
+      OshoWorldClient(this@OshoStreamApp, database.oshoDao(), imageHttpClient)
     }
     val youtubeClient: YouTubeSpokenClient by lazy {
       YouTubeSpokenClient(
@@ -86,7 +80,17 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       )
     }
     val discoveryRepository: DiscoveryCandidateRepository by lazy {
-      DiscoveryCandidateRepository(oshoClient.httpClient, diskCache, preferences)
+      DiscoveryCandidateRepository(
+        httpClient = oshoClient.httpClient,
+        diskCache = diskCache,
+        prefs = preferences,
+        bundledSeedJsonProvider = {
+          runCatching {
+              assets.open("discovery_seed_v2.json").bufferedReader().use { it.readText() }
+            }
+            .getOrNull()
+        },
+      )
     }
     val recommendationEngine: RecommendationEngine by lazy {
       RecommendationEngine(
@@ -233,7 +237,14 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
     }
     // Preconnect DNS + HTTP/2 sockets to thumbnail CDNs & cloud backend so lookups start warm
     appInitScope.launch(Dispatchers.IO) {
-      listOf("i.ytimg.com", "yt3.ggpht.com", "rjehzqrubwrenyctfjcf.supabase.co").forEach { host ->
+      listOf(
+          "raw.githubusercontent.com",
+          "i.ytimg.com",
+          "yt3.ggpht.com",
+          "www.youtube.com",
+          "rjehzqrubwrenyctfjcf.supabase.co",
+        )
+        .forEach { host ->
         runCatching { com.oshostream.app.data.remote.ResilientDns.lookup(host) }
         if (host != "rjehzqrubwrenyctfjcf.supabase.co") {
           runCatching {

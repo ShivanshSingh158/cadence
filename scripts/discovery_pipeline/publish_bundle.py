@@ -1,5 +1,6 @@
 """Publishes Supabase catalog/vectors and builds Vercel CDN static latest_v2.json bundle."""
 
+from datetime import datetime, timezone
 import gzip
 import json
 import os
@@ -101,34 +102,42 @@ def upsert_supabase_catalog(
             **({"embedding": vec} if vec else {}),
             "similar_slugs": similar_map.get(slug, []),
         })
+    catalog_slugs = {row["slug"] for row in catalog_rows}
     if catalog_rows:
-        requests.post(
+        resp = requests.post(
             f"{base}/rest/v1/discovery_catalog",
             headers=headers,
             json=catalog_rows,
             timeout=25,
         )
+        resp.raise_for_status()
 
+    fallback_published = collected.get("generated_at") or datetime.now(timezone.utc).isoformat()
     ep_rows = []
     for ep in collected.get("episodes", [])[:150]:
+        series_slug = ep.get("series_slug", "")
+        if not series_slug or series_slug not in catalog_slugs:
+            continue
+        published_at = ep.get("published_at") or fallback_published
         ep_rows.append({
             "slug": ep["slug"],
-            "series_slug": ep["series_slug"],
+            "series_slug": series_slug,
             "role": ep["role"],
             "language": ep["language"],
             "title": ep["title"],
-            "creator_name": ep["series_title"],
-            "duration_ms": ep.get("duration_ms", 0),
-            "view_count": ep.get("view_count", 0),
-            "published_at": ep["published_at"],
-            "velocity_score": ep.get("velocity_score", 0.0),
-            "thumbnail_url": ep.get("thumbnail_url", ""),
-            "is_hero_eligible": ep.get("is_hero_eligible", False),
+            "creator_name": ep.get("series_title") or "",
+            "duration_ms": int(ep.get("duration_ms", 0) or 0),
+            "view_count": int(ep.get("view_count", 0) or 0),
+            "published_at": published_at,
+            "velocity_score": float(ep.get("velocity_score", 0.0) or 0.0),
+            "thumbnail_url": ep.get("thumbnail_url", "") or "",
+            "is_hero_eligible": bool(ep.get("is_hero_eligible", False)),
         })
     if ep_rows:
-        requests.post(
+        resp = requests.post(
             f"{base}/rest/v1/discovery_episodes",
             headers=headers,
             json=ep_rows,
             timeout=25,
         )
+        resp.raise_for_status()

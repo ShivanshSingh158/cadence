@@ -32,6 +32,14 @@ private val SHORT_MONTH_DAY_FORMATTERS: List<DateTimeFormatter> =
     DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH),
   )
 
+private val LIVE_BADGE_REGEX = Regex("""(?i)^(live|upcoming|new)$""")
+private val DURATION_HOURS_REGEX = Regex("""(?i)(\d+)\s*(?:h|hr|hour|hours)""")
+private val DURATION_MINUTES_REGEX = Regex("""(?i)(\d+)\s*(?:m|min|minute|minutes)""")
+private val ISO_DATE_ONLY_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
+private val LEADING_ZERO_DATE_REGEX = Regex("^0+(?=\\d)")
+private val COLLAPSE_NEWLINES_REGEX = Regex("""\n{3,}""")
+private val COLLAPSE_SPACES_REGEX = Regex("""[ \t]{2,}""")
+
 private val RELATIVE_AGO_REGEX =
   Regex("""(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago""")
 
@@ -75,7 +83,7 @@ fun formatMediaDuration(durationText: String = "", durationMs: Long = 0L): Strin
   if (resolvedMs <= 0L) {
     return durationText
       .trim()
-      .takeIf { it.matches(Regex("""(?i)^(live|upcoming|new)$""")) }
+      .takeIf { it.matches(LIVE_BADGE_REGEX) }
       ?.replaceFirstChar { it.titlecase() }
       .orEmpty()
   }
@@ -102,8 +110,8 @@ private fun parseDurationTextToMs(raw: String): Long {
       return totalSeconds * 1000L
     }
   }
-  val hourMatch = Regex("""(?i)(\d+)\s*(?:h|hr|hour|hours)""").find(value)
-  val minuteMatch = Regex("""(?i)(\d+)\s*(?:m|min|minute|minutes)""").find(value)
+  val hourMatch = DURATION_HOURS_REGEX.find(value)
+  val minuteMatch = DURATION_MINUTES_REGEX.find(value)
   val hours = hourMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
   val minutes = minuteMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
   if (hours > 0L || minutes > 0L) return (hours * 60L + minutes) * 60_000L
@@ -127,7 +135,7 @@ fun formatSmartEpisodeDate(rawDate: String, currentYear: Int = LocalDate.now().y
   val parsed =
     runCatching {
         when {
-          Regex("""^\d{4}-\d{2}-\d{2}$""").matches(trimmed) ->
+          ISO_DATE_ONLY_REGEX.matches(trimmed) ->
             LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE)
           trimmed.contains('T') ->
             runCatching {
@@ -336,7 +344,7 @@ fun cleanEpisodeNotes(raw: String): String {
     text = rebuilt.toString()
   }
 
-  return text.replace(Regex("""\n{3,}"""), "\n\n").replace(Regex("""[ \t]{2,}"""), " ").trim()
+  return text.replace(COLLAPSE_NEWLINES_REGEX, "\n\n").replace(COLLAPSE_SPACES_REGEX, " ").trim()
 }
 
 private fun normalizeComparisonKey(raw: String): String =

@@ -468,19 +468,7 @@ class CloudSyncEngine(
 
   suspend fun wipeLocalAccountDataForReplace() =
     withContext(Dispatchers.IO) {
-      dao.getAllProgressList().forEach { dao.deleteProgress(it.episodeSlug) }
-      dao.getSavedSeriesList().forEach { dao.unsaveSeries(it.seriesSlug) }
-      dao.getFollowedChannelsList().forEach { dao.unfollowChannel(it.channelId) }
-      dao.getAllBookmarksList().forEach { dao.deleteBookmark(it.id) }
-      dao.getAllPlaylistsList().forEach { pl ->
-        dao.deletePlaylistTracks(pl.playlistId)
-        dao.deletePlaylist(pl.playlistId)
-      }
-      dao.getPinnedItemsList().forEach { dao.unpinItem(it.itemKey) }
-      dao.getUserGenreWeightsList().forEach { dao.deleteUserGenreWeight(it.genreId) }
-      dao.clearDislikedRecommendations()
-      dao.clearSearchHistory()
-      dao.clearOutbox()
+      dao.wipeLocalUserLibrary()
       prefs.savedQueueJson = ""
       prefs.savedManualQueueSlugsCsv = ""
       authSessionManager.lastSyncWatermarkMs = 0L
@@ -1441,9 +1429,7 @@ class CloudSyncEngine(
         val pid = obj["playlist_id"]?.jsonPrimitive?.content ?: return@forEach
         val deleted = obj["deleted"]?.jsonPrimitive?.booleanOrNull == true
         if (deleted) {
-          dao.deletePlaylistTracks(pid)
-          dao.deletePlaylist(pid)
-          dao.unpinItem("pl:$pid")
+          dao.deletePlaylistWithTracks(pid)
           totalPulled++
         } else {
           val payloadEl = obj["payload"] ?: return@forEach
@@ -1466,28 +1452,25 @@ class CloudSyncEngine(
                 createdAt = remote.createdAt,
                 updatedAt = remote.updatedAt,
               )
-            dao.deletePlaylistTracks(pid)
-            if (remote.tracks.isNotEmpty()) {
-              dao.insertPlaylistTracks(
-                remote.tracks.map { t ->
-                  PlaylistTrackEntity(
-                    playlistId = remote.playlistId,
-                    episodeSlug = t.episodeSlug,
-                    seriesSlug = t.seriesSlug,
-                    seriesTitle = t.seriesTitle,
-                    episodeTitle = t.episodeTitle,
-                    durationText = t.durationText,
-                    durationMs = t.durationMs,
-                    audioUrl = t.audioUrl,
-                    imageUrl = t.imageUrl,
-                    language = t.language,
-                    sourceType = t.sourceType,
-                    creatorName = t.creatorName,
-                    positionOrder = t.positionOrder,
-                  )
-                }
-              )
-            }
+            val newTracks =
+              remote.tracks.map { t ->
+                PlaylistTrackEntity(
+                  playlistId = remote.playlistId,
+                  episodeSlug = t.episodeSlug,
+                  seriesSlug = t.seriesSlug,
+                  seriesTitle = t.seriesTitle,
+                  episodeTitle = t.episodeTitle,
+                  durationText = t.durationText,
+                  durationMs = t.durationMs,
+                  audioUrl = t.audioUrl,
+                  imageUrl = t.imageUrl,
+                  language = t.language,
+                  sourceType = t.sourceType,
+                  creatorName = t.creatorName,
+                  positionOrder = t.positionOrder,
+                )
+              }
+            dao.replacePlaylistTracks(pid, newTracks)
             totalPulled++
           }
         }
@@ -1686,8 +1669,20 @@ class CloudSyncEngine(
     fun bookmarkKey(episodeSlug: String, timestampMs: Long): String =
       "${episodeSlug}::${timestampMs}"
 
-    fun eventUid(recordedAt: Long, episodeSlug: String): String =
-      "${recordedAt}_${episodeSlug.hashCode().toUInt().toString(16)}"
+    fun eventUid(recordedAt: Long, episodeSlug: String): String {
+      val digest =
+        java.security.MessageDigest.getInstance("SHA-256")
+          .digest(episodeSlug.toByteArray(Charsets.UTF_8))
+      val hexPrefix =
+        buildString(16) {
+          for (i in 0 until 8) {
+            val b = digest[i].toInt() and 0xFF
+            append("0123456789abcdef"[b ushr 4])
+            append("0123456789abcdef"[b and 0x0F])
+          }
+        }
+      return "${recordedAt}_$hexPrefix"
+    }
 
     internal fun deduplicateListeningEventsForUpsert(
       events: List<ListeningEventEntity>,

@@ -7,22 +7,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.log10
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
-
-enum class TrimSilenceMode(
-  val label: String,
-  val description: String,
-  val hangoverMs: Int,
-  val skipStride: Int,
-  val thresholdDb: Double,
-) {
-  OFF("Off", "Preserve all original pauses verbatim", 0, 1, -90.0),
-  GENTLE("Gentle", "Keep mindful breath pauses; softly trim >0.5s dead air", 500, 2, -45.0),
-  BALANCED("Balanced", "Natural podcast pacing with smooth pause compression", 280, 3, -40.0),
-  FAST("Fast", "Aggressive dead-air trim for dense lectures & reviews", 160, 4, -36.0),
-}
 
 /**
  * Adaptive Pocket-Casts-inspired silence compressor [BaseAudioProcessor]:
@@ -50,6 +35,24 @@ class TrimSilenceAudioProcessor : BaseAudioProcessor() {
   private var wasSkippingSilence = false
   private var wakeRampRemaining = 0
   private var wakeRampTotal = 1
+  private var inFloats = FloatArray(0)
+  private var outFloats = FloatArray(0)
+  private var inShorts = ShortArray(0)
+  private var outShorts = ShortArray(0)
+
+  private fun ensureFloatScratch(count: Int) {
+    if (inFloats.size < count) {
+      inFloats = FloatArray(count)
+      outFloats = FloatArray(count)
+    }
+  }
+
+  private fun ensureShortScratch(count: Int) {
+    if (inShorts.size < count) {
+      inShorts = ShortArray(count)
+      outShorts = ShortArray(count)
+    }
+  }
 
   fun isEnabled(): Boolean = trimMode != TrimSilenceMode.OFF && !suspendForVideo
 
@@ -104,144 +107,149 @@ class TrimSilenceAudioProcessor : BaseAudioProcessor() {
     val sr = currentSampleRate.coerceAtLeast(8_000)
     val hangoverFrames = (sr.toLong() * mode.hangoverMs) / 1000L
     val blockFrames = (sr * 15 / 1000).coerceAtLeast(1).coerceAtMost(frameCount)
+    val channels = currentChannels
+    val totalSamples = frameCount * channels
     val out = replaceOutputBuffer(frameCount * frameBytes)
     val startPos = inputBuffer.position()
     val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+    var outSamples = 0
 
-    var cursor = 0
-    while (cursor < frameCount) {
-      val blockEnd = (cursor + blockFrames).coerceAtMost(frameCount)
-      val len = blockEnd - cursor
-      val rmsDb = measureBlockRmsDb(inputBuffer, startPos, cursor, len, currentChannels, isFloat)
-
-      val isSilence = rmsDb < mode.thresholdDb
-      if (isSilence) {
-        consecutiveSilentFrames += len
-        val inTrimZone = consecutiveSilentFrames > hangoverFrames
-        if (inTrimZone) {
-          wasSkippingSilence = true
-          var emitted = 0
-          for (f in cursor until blockEnd) {
-            if (silentStridePhase == 0) {
-              copyFrame(
-                inputBuffer,
-                out,
-                startPos + f * frameBytes,
-                currentChannels,
-                isFloat,
-                gain = 1f,
-              )
-              emitted++
+    if (isFloat) {
+      ensureFloatScratch(totalSamples)
+      inputBuffer.asFloatBuffer().get(inFloats, 0, totalSamples)
+      var cursor = 0
+      while (cursor < frameCount) {
+        val blockEnd = (cursor + blockFrames).coerceAtMost(frameCount)
+        val len = blockEnd - cursor
+        val avgPower = measureBlockPowerFloat(inFloats, cursor * channels, len * channels)
+        if (avgPower < mode.thresholdLinearSq) {
+          consecutiveSilentFrames += len
+          if (consecutiveSilentFrames > hangoverFrames) {
+            wasSkippingSilence = true
+            var emitted = 0
+            for (f in cursor until blockEnd) {
+              if (silentStridePhase == 0) {
+                val base = f * channels
+                outFloats[outSamples++] = inFloats[base]
+                if (channels == 2) outFloats[outSamples++] = inFloats[base + 1]
+                emitted++
+              }
+              silentStridePhase = (silentStridePhase + 1) % mode.skipStride
             }
-            silentStridePhase = (silentStridePhase + 1) % mode.skipStride
+            totalTrimmedFrames.addAndGet((len - emitted).toLong().coerceAtLeast(0L))
+          } else {
+            val copyCount = len * channels
+            System.arraycopy(inFloats, cursor * channels, outFloats, outSamples, copyCount)
+            outSamples += copyCount
           }
-          totalTrimmedFrames.addAndGet((len - emitted).toLong().coerceAtLeast(0L))
         } else {
+          if (wasSkippingSilence) {
+            wakeRampRemaining = wakeRampTotal
+            wasSkippingSilence = false
+          }
+          consecutiveSilentFrames = 0L
+          silentStridePhase = 0
           for (f in cursor until blockEnd) {
-            copyFrame(
-              inputBuffer,
-              out,
-              startPos + f * frameBytes,
-              currentChannels,
-              isFloat,
-              gain = 1f,
-            )
+            val gain =
+              if (wakeRampRemaining > 0) {
+                val elapsed = wakeRampTotal - wakeRampRemaining
+                wakeRampRemaining--
+                (elapsed.toFloat() / wakeRampTotal.toFloat()).coerceIn(0f, 1f)
+              } else 1f
+            val base = f * channels
+            outFloats[outSamples++] = inFloats[base] * gain
+            if (channels == 2) outFloats[outSamples++] = inFloats[base + 1] * gain
           }
         }
-      } else {
-        if (wasSkippingSilence) {
-          wakeRampRemaining = wakeRampTotal
-          wasSkippingSilence = false
-        }
-        consecutiveSilentFrames = 0L
-        silentStridePhase = 0
-        for (f in cursor until blockEnd) {
-          val gain =
-            if (wakeRampRemaining > 0) {
-              val elapsed = wakeRampTotal - wakeRampRemaining
-              wakeRampRemaining--
-              (elapsed.toFloat() / wakeRampTotal.toFloat()).coerceIn(0f, 1f)
-            } else 1f
-          copyFrame(
-            inputBuffer,
-            out,
-            startPos + f * frameBytes,
-            currentChannels,
-            isFloat,
-            gain = gain,
-          )
-        }
+        cursor = blockEnd
       }
-      cursor = blockEnd
+      out.asFloatBuffer().put(outFloats, 0, outSamples)
+      out.position(outSamples * 4)
+    } else {
+      ensureShortScratch(totalSamples)
+      inputBuffer.asShortBuffer().get(inShorts, 0, totalSamples)
+      var cursor = 0
+      while (cursor < frameCount) {
+        val blockEnd = (cursor + blockFrames).coerceAtMost(frameCount)
+        val len = blockEnd - cursor
+        val avgPower = measureBlockPowerShort(inShorts, cursor * channels, len * channels)
+        if (avgPower < mode.thresholdLinearSq) {
+          consecutiveSilentFrames += len
+          if (consecutiveSilentFrames > hangoverFrames) {
+            wasSkippingSilence = true
+            var emitted = 0
+            for (f in cursor until blockEnd) {
+              if (silentStridePhase == 0) {
+                val base = f * channels
+                outShorts[outSamples++] = inShorts[base]
+                if (channels == 2) outShorts[outSamples++] = inShorts[base + 1]
+                emitted++
+              }
+              silentStridePhase = (silentStridePhase + 1) % mode.skipStride
+            }
+            totalTrimmedFrames.addAndGet((len - emitted).toLong().coerceAtLeast(0L))
+          } else {
+            val copyCount = len * channels
+            System.arraycopy(inShorts, cursor * channels, outShorts, outSamples, copyCount)
+            outSamples += copyCount
+          }
+        } else {
+          if (wasSkippingSilence) {
+            wakeRampRemaining = wakeRampTotal
+            wasSkippingSilence = false
+          }
+          consecutiveSilentFrames = 0L
+          silentStridePhase = 0
+          for (f in cursor until blockEnd) {
+            val gain =
+              if (wakeRampRemaining > 0) {
+                val elapsed = wakeRampTotal - wakeRampRemaining
+                wakeRampRemaining--
+                (elapsed.toFloat() / wakeRampTotal.toFloat()).coerceIn(0f, 1f)
+              } else 1f
+            val base = f * channels
+            outShorts[outSamples++] =
+              (inShorts[base] * gain)
+                .roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+            if (channels == 2) {
+              outShorts[outSamples++] =
+                (inShorts[base + 1] * gain)
+                  .roundToInt()
+                  .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                  .toShort()
+            }
+          }
+        }
+        cursor = blockEnd
+      }
+      out.asShortBuffer().put(outShorts, 0, outSamples)
+      out.position(outSamples * 2)
     }
 
     inputBuffer.position(startPos + frameCount * frameBytes)
     out.flip()
   }
 
-  private fun measureBlockRmsDb(
-    buf: ByteBuffer,
-    basePos: Int,
-    startFrame: Int,
-    lenFrames: Int,
-    channels: Int,
-    isFloat: Boolean,
-  ): Double {
+  private fun measureBlockPowerFloat(samples: FloatArray, startIdx: Int, count: Int): Double {
     var sumSq = 0.0
-    val count = lenFrames * channels
-    val stride = bytesPerSample * channels
-    for (f in startFrame until startFrame + lenFrames) {
-      val framePos = basePos + f * stride
-      if (isFloat) {
-        val l = buf.getFloat(framePos).toDouble()
-        sumSq += l * l
-        if (channels == 2) {
-          val r = buf.getFloat(framePos + 4).toDouble()
-          sumSq += r * r
-        }
-      } else {
-        val l = buf.getShort(framePos).toDouble() / 32768.0
-        sumSq += l * l
-        if (channels == 2) {
-          val r = buf.getShort(framePos + 2).toDouble() / 32768.0
-          sumSq += r * r
-        }
-      }
+    val end = startIdx + count
+    for (i in startIdx until end) {
+      val s = samples[i].toDouble()
+      sumSq += s * s
     }
-    val rms = sqrt((sumSq / count.coerceAtLeast(1)).coerceAtLeast(1e-12))
-    return 20.0 * log10(rms)
+    return sumSq / count.coerceAtLeast(1)
   }
 
-  private fun copyFrame(
-    src: ByteBuffer,
-    dst: ByteBuffer,
-    frameOffset: Int,
-    channels: Int,
-    isFloat: Boolean,
-    gain: Float,
-  ) {
-    if (isFloat) {
-      val l = src.getFloat(frameOffset) * gain
-      dst.putFloat(l)
-      if (channels == 2) {
-        val r = src.getFloat(frameOffset + 4) * gain
-        dst.putFloat(r)
-      }
-    } else {
-      val l =
-        (src.getShort(frameOffset) * gain)
-          .roundToInt()
-          .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-          .toShort()
-      dst.putShort(l)
-      if (channels == 2) {
-        val r =
-          (src.getShort(frameOffset + 2) * gain)
-            .roundToInt()
-            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            .toShort()
-        dst.putShort(r)
-      }
+  private fun measureBlockPowerShort(samples: ShortArray, startIdx: Int, count: Int): Double {
+    var sumSq = 0.0
+    val invShort = 1.0 / 32768.0
+    val end = startIdx + count
+    for (i in startIdx until end) {
+      val s = samples[i] * invShort
+      sumSq += s * s
     }
+    return sumSq / count.coerceAtLeast(1)
   }
 }

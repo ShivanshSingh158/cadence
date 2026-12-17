@@ -42,7 +42,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) :
 
     runCatching { setForeground(createForegroundInfo(title)) }
 
-    val app = applicationContext as OshoStreamApp
+    val app = applicationContext as? OshoStreamApp ?: return Result.failure()
     val outcome = app.downloadHelper.performDownloadSync(episode)
     return when (outcome) {
       DownloadHelper.DownloadOutcome.SUCCESS -> Result.success()

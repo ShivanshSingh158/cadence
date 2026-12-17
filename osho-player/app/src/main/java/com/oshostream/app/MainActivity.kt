@@ -657,7 +657,7 @@ fun CadenceRoot(
     } else {
       playerSheetProgress.animateTo(
         target,
-        tween(CadenceMotion.PlayerCloseMs, easing = CadenceMotion.ExitEase),
+        tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing),
       )
     }
   }
@@ -866,13 +866,22 @@ fun CadenceRoot(
                     modifier =
                       Modifier.graphicsLayer {
                         val p = playerSheetProgress.value
-                        alpha = (1f - p * 1.85f).coerceIn(0f, 1f)
-                        translationY = p * 32f
+                        alpha = ((0.65f - p) / 0.65f).coerceIn(0f, 1f)
+                        translationY = p * 22f
                       }
                   ) {
+                    val allowMiniVideoSurface by
+                      remember(isInPipMode) {
+                        derivedStateOf {
+                          !showNowPlaying &&
+                            !isInPipMode &&
+                            !showFocusMode &&
+                            playerSheetProgress.value <= 0.04f
+                        }
+                      }
                     MiniPlayerRoute(
                       vm = vm,
-                      allowVideoSurface = false,
+                      allowVideoSurface = allowMiniVideoSurface,
                       largerVideoPreview = largerMiniPlayerVideo,
                       onExpand = { showNowPlaying = true },
                     )
@@ -920,8 +929,12 @@ fun CadenceRoot(
                     ) {
                       180f * predictiveBackProgress.coerceIn(0f, 1f)
                     } else 0f
+                  val subtleScale = 0.96f + (0.04f * sheetOpenFrac)
                   translationY = ((1f - sheetOpenFrac) * fullHeightPx) + dragBack
-                  alpha = (sheetOpenFrac * 1.18f).coerceIn(0f, 1f)
+                  scaleX = subtleScale
+                  scaleY = subtleScale
+                  transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                  alpha = (sheetOpenFrac / 0.25f).coerceIn(0f, 1f)
                 }
               }
           ) {
@@ -929,6 +942,7 @@ fun CadenceRoot(
               vm = vm,
               isInPipMode = isInPipMode,
               isSheetExpanded = showNowPlaying,
+              isSheetVisible = isSheetVisible,
               isSheetSettled = isSheetSettled,
               onEnterPip = onEnterPip,
               onDismiss = { showNowPlaying = false },
@@ -1848,62 +1862,83 @@ private fun PlaylistDetailRoute(
           vm.sortPlaylistTracks(raw, playlist?.sortOrderMode ?: "custom")
         }
     }
-  val recommendedForPlaylist =
-    remember(orderedTracks, recommendations) { vm.recommendTracksForPlaylist(orderedTracks) }
-  val recentEpisodes =
-    remember(continueListening) {
-      continueListening
-        .sortedByDescending { it.lastPlayedAt }
-        .take(20)
-        .map { p ->
-          val src =
-            when {
-              p.episodeSlug.startsWith("rss_ep:") || p.seriesSlug.startsWith("rss:") ->
-                com.oshostream.app.data.model.ContentSource.YOUTUBE_CHANNEL
-              com.oshostream.app.data.remote.YouTubeSpokenClient.isYouTubeSlug(p.episodeSlug) ||
-                p.audioUrl.startsWith("ytv:") ->
-                com.oshostream.app.data.model.ContentSource.YOUTUBE_VIDEO
-              else -> com.oshostream.app.data.model.ContentSource.OSHO_WORLD
-            }
-          com.oshostream.app.data.model.DiscourseEpisode(
-            slug = p.episodeSlug,
-            seriesSlug = p.seriesSlug,
-            seriesTitle = p.seriesTitle,
-            title = p.episodeTitle,
-            index = 1,
-            durationText = "",
-            durationMs = p.durationMs,
-            audioUrl = p.audioUrl,
-            imageUrl = p.imageUrl,
-            sourceType = src,
-          )
+  val recommendedForPlaylist by
+    produceState(
+      initialValue = emptyList<com.oshostream.app.data.model.DiscourseEpisode>(),
+      orderedTracks,
+      recommendations,
+    ) {
+      value =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+          vm.recommendTracksForPlaylist(orderedTracks)
         }
     }
-  val savedOfflineEpisodes =
-    remember(downloads) {
-      downloads.map { d ->
-        val src =
-          when {
-            d.episodeSlug.startsWith("rss_ep:") || d.seriesSlug.startsWith("rss:") ->
-              com.oshostream.app.data.model.ContentSource.YOUTUBE_CHANNEL
-            com.oshostream.app.data.remote.YouTubeSpokenClient.isYouTubeSlug(d.episodeSlug) ||
-              d.audioUrl.startsWith("ytv:") ->
-              com.oshostream.app.data.model.ContentSource.YOUTUBE_VIDEO
-            else -> com.oshostream.app.data.model.ContentSource.OSHO_WORLD
+  val recentEpisodes by
+    produceState(
+      initialValue = emptyList<com.oshostream.app.data.model.DiscourseEpisode>(),
+      continueListening,
+    ) {
+      value =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+          continueListening
+            .sortedByDescending { it.lastPlayedAt }
+            .take(20)
+            .map { p ->
+              val src =
+                when {
+                  p.episodeSlug.startsWith("rss_ep:") || p.seriesSlug.startsWith("rss:") ->
+                    com.oshostream.app.data.model.ContentSource.YOUTUBE_CHANNEL
+                  com.oshostream.app.data.remote.YouTubeSpokenClient.isYouTubeSlug(p.episodeSlug) ||
+                    p.audioUrl.startsWith("ytv:") ->
+                    com.oshostream.app.data.model.ContentSource.YOUTUBE_VIDEO
+                  else -> com.oshostream.app.data.model.ContentSource.OSHO_WORLD
+                }
+              com.oshostream.app.data.model.DiscourseEpisode(
+                slug = p.episodeSlug,
+                seriesSlug = p.seriesSlug,
+                seriesTitle = p.seriesTitle,
+                title = p.episodeTitle,
+                index = 1,
+                durationText = "",
+                durationMs = p.durationMs,
+                audioUrl = p.audioUrl,
+                imageUrl = p.imageUrl,
+                sourceType = src,
+              )
+            }
+        }
+    }
+  val savedOfflineEpisodes by
+    produceState(
+      initialValue = emptyList<com.oshostream.app.data.model.DiscourseEpisode>(),
+      downloads,
+    ) {
+      value =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+          downloads.map { d ->
+            val src =
+              when {
+                d.episodeSlug.startsWith("rss_ep:") || d.seriesSlug.startsWith("rss:") ->
+                  com.oshostream.app.data.model.ContentSource.YOUTUBE_CHANNEL
+                com.oshostream.app.data.remote.YouTubeSpokenClient.isYouTubeSlug(d.episodeSlug) ||
+                  d.audioUrl.startsWith("ytv:") ->
+                  com.oshostream.app.data.model.ContentSource.YOUTUBE_VIDEO
+                else -> com.oshostream.app.data.model.ContentSource.OSHO_WORLD
+              }
+            com.oshostream.app.data.model.DiscourseEpisode(
+              slug = d.episodeSlug,
+              seriesSlug = d.seriesSlug,
+              seriesTitle = d.seriesTitle,
+              title = d.episodeTitle,
+              index = 1,
+              durationText = "",
+              durationMs = d.durationMs,
+              audioUrl = d.audioUrl,
+              imageUrl = d.imageUrl,
+              sourceType = src,
+            )
           }
-        com.oshostream.app.data.model.DiscourseEpisode(
-          slug = d.episodeSlug,
-          seriesSlug = d.seriesSlug,
-          seriesTitle = d.seriesTitle,
-          title = d.episodeTitle,
-          index = 1,
-          durationText = "",
-          durationMs = d.durationMs,
-          audioUrl = d.audioUrl,
-          imageUrl = d.imageUrl,
-          sourceType = src,
-        )
-      }
+        }
     }
   val oshoArchiveEpisodes =
     remember(recommendations) { recommendations.standoutOshoEpisodes.take(24) }
@@ -2026,6 +2061,7 @@ private fun NowPlayingSheetRoute(
   vm: MainViewModel,
   isInPipMode: Boolean = false,
   isSheetExpanded: Boolean = true,
+  isSheetVisible: Boolean = true,
   isSheetSettled: Boolean = true,
   onEnterPip: () -> Unit = {},
   onDismiss: () -> Unit,
@@ -2235,6 +2271,7 @@ private fun NowPlayingSheetRoute(
     transcriptError = transcriptError,
     openTranscriptRequestTick = openTranscriptRequestTick,
     openTranscriptTargetSlug = openTranscriptTargetSlug,
+    isSheetVisible = isSheetVisible,
   )
 }
 

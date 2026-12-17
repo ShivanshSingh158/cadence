@@ -299,4 +299,23 @@ class PacketStreamingTest {
       )
     )
   }
+
+  @Test
+  fun userAgentForStreamUrl_andInvalidateVideoHeads_coverEmbeddedAndCleanup() {
+    val embeddedUa =
+      ExoCacheProvider.userAgentForStreamUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=248&c=WEB_EMBEDDED_PLAYER"
+      )
+    assertEquals(
+      com.oshostream.app.data.remote.InnerTubeSessionManager.DEFAULT_WEB_USER_AGENT,
+      embeddedUa,
+    )
+
+    val vidUrl = "https://rr1.googlevideo.com/videoplayback?itag=248&c=ANDROID_VR"
+    ExoCacheProvider.registerUncachedVideoUrl(vidUrl)
+    ExoCacheProvider.registerVideoEpisodeKey(vidUrl, "ytv:testVid123")
+    assertTrue(ExoCacheProvider.isUncachedVideoUrl(vidUrl))
+    ExoCacheProvider.invalidateVideoHeadsForEpisode("ytv:testVid123")
+    assertFalse(ExoCacheProvider.isUncachedVideoUrl(vidUrl))
+  }
 }

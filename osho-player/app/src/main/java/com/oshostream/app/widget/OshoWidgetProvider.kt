@@ -43,10 +43,12 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.oshostream.app.MainActivity
 import com.oshostream.app.OshoStreamApp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val WidgetCanvas = Color(0xFF0B0B0D)
 private val WidgetTextPrimary = Color(0xFFFFFFFF)
@@ -83,14 +85,16 @@ class OshoGlanceWidget : GlanceAppWidget() {
         ?.takeIf { it.isNotBlank() }
         ?.let { url ->
           withContext(Dispatchers.IO) {
-            runCatching {
-                val loader = Coil.imageLoader(context)
-                val req =
-                  ImageRequest.Builder(context).data(url).size(160).allowHardware(false).build()
-                val res = loader.execute(req)
-                (res as? SuccessResult)?.drawable?.toBitmap(width = 160, height = 160)
-              }
-              .getOrNull()
+            withTimeoutOrNull(5_000L) {
+              runCatching {
+                  val loader = Coil.imageLoader(context)
+                  val req =
+                    ImageRequest.Builder(context).data(url).size(160).allowHardware(false).build()
+                  val res = loader.execute(req)
+                  (res as? SuccessResult)?.drawable?.toBitmap(width = 160, height = 160)
+                }
+                .getOrNull()
+            }
           }
         }
 
@@ -272,8 +276,10 @@ class OshoWidgetProvider : GlanceAppWidgetReceiver() {
   override val glanceAppWidget: GlanceAppWidget = OshoGlanceWidget()
 
   companion object {
+    private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     fun requestUpdate(context: Context) {
-      MainScope().launch {
+      widgetScope.launch {
         runCatching {
           val manager = GlanceAppWidgetManager(context)
           val ids = manager.getGlanceIds(OshoGlanceWidget::class.java)
