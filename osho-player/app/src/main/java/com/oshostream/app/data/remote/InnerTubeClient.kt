@@ -9,6 +9,7 @@ import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.EpisodeHeatmapPoint
 import com.oshostream.app.data.model.YouTubePodcastCategoryChip
 import com.oshostream.app.data.model.YouTubePodcastHubResult
+import com.oshostream.app.data.model.YouTubePodcastShelf
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
@@ -392,8 +393,8 @@ class InnerTubeClient(
             profile = profile,
             endpoint = "player",
             useAuthCookies = allowAuthForClient,
-            explicitVisitorData = if (isHtml5Client) visitorForAttempt else null,
-            includeVisitorData = isHtml5Client,
+            explicitVisitorData = visitorForAttempt,
+            includeVisitorData = true,
             onHttpError = { code -> httpStatusFailure = code },
           ) {
             put("videoId", videoId)
@@ -951,6 +952,33 @@ class InnerTubeClient(
     val seenShows = HashSet<String>()
     val seenEps = HashSet<String>()
     val seenCats = HashSet<String>()
+    data class MutableShelf(
+      val title: String,
+      var params: String = "",
+      var browseId: String = "FEmusic_podcasts",
+      val episodes: MutableList<DiscourseEpisode> = mutableListOf(),
+      val shows: MutableList<DiscourseSeries> = mutableListOf(),
+      val seenEpSlugs: HashSet<String> = HashSet(),
+      val seenShowSlugs: HashSet<String> = HashSet(),
+    )
+    val shelfMap = LinkedHashMap<String, MutableShelf>()
+    fun getOrCreateShelf(
+      title: String,
+      browseId: String = "FEmusic_podcasts",
+      params: String = "",
+    ): MutableShelf {
+      val existing = shelfMap[title]
+      if (existing != null) {
+        if (params.isNotBlank() && existing.params.isBlank()) {
+          existing.params = params
+          existing.browseId = browseId
+        }
+        return existing
+      }
+      return MutableShelf(title = title, params = params, browseId = browseId).also {
+        shelfMap[title] = it
+      }
+    }
 
     fun parseMultiRowEpisode(row: JsonObject, shelfTag: String): DiscourseEpisode? {
       val title = extractRunsText(row["title"])
@@ -1071,6 +1099,7 @@ class InnerTubeClient(
               val chipBrowseId = moreId.ifBlank { "FEmusic_podcasts" }
               val chipParams = moreParams.ifBlank { "shelf:$shelfTitle" }
               val chipKey = "$chipBrowseId|$chipParams"
+              getOrCreateShelf(shelfTitle, browseId = chipBrowseId, params = chipParams)
               if (seenCats.add(chipKey)) {
                 categories.add(
                   YouTubePodcastCategoryChip(
@@ -1081,6 +1110,8 @@ class InnerTubeClient(
                   )
                 )
               }
+            } else if (shelfTitle.isNotBlank()) {
+              getOrCreateShelf(shelfTitle)
             }
             walk(shelf["contents"], activeShelf = shelfTitle.ifBlank { activeShelf })
             return
@@ -1110,6 +1141,10 @@ class InnerTubeClient(
           el["musicMultiRowListItemRenderer"]?.jsonObject?.let { row ->
             parseMultiRowEpisode(row, activeShelf)?.let { ep ->
               if (seenEps.add(ep.slug)) episodes.add(ep)
+              if (activeShelf.isNotBlank()) {
+                val shelf = getOrCreateShelf(activeShelf)
+                if (shelf.seenEpSlugs.add(ep.slug)) shelf.episodes.add(ep)
+              }
             }
           }
 
@@ -1133,7 +1168,7 @@ class InnerTubeClient(
               val cleanId = browseId.removePrefix("VL")
               val slug = if (cleanId.startsWith("UC")) "ytch:$cleanId" else "ytp:$cleanId"
               if (seenShows.add(slug)) {
-                shows.add(
+                val show =
                   DiscourseSeries(
                     slug = slug,
                     title = title,
@@ -1146,13 +1181,22 @@ class InnerTubeClient(
                     channelName = subtitle.ifBlank { "YouTube Podcasts" },
                     spokenFormat = "podcast_show",
                   )
-                )
+                shows.add(show)
+                if (activeShelf.isNotBlank()) {
+                  val shelf = getOrCreateShelf(activeShelf)
+                  if (shelf.seenShowSlugs.add(slug)) shelf.shows.add(show)
+                }
+              } else if (activeShelf.isNotBlank()) {
+                shows.firstOrNull { it.slug == slug }?.let { existingShow ->
+                  val shelf = getOrCreateShelf(activeShelf)
+                  if (shelf.seenShowSlugs.add(slug)) shelf.shows.add(existingShow)
+                }
               }
             } else if (title.isNotBlank() && !watchVid.isNullOrBlank()) {
               val slug = "ytv:$watchVid"
               val parsedDurMs = parseHumanSubtitleDurationMs(subtitle)
               if (seenEps.add(slug) && (parsedDurMs == 0L || parsedDurMs > 60_000L)) {
-                episodes.add(
+                val ep =
                   DiscourseEpisode(
                     slug = slug,
                     seriesSlug = "ytp:FEmusic_podcasts",
@@ -1167,7 +1211,16 @@ class InnerTubeClient(
                     tags = if (activeShelf.isNotBlank()) listOf(activeShelf) else emptyList(),
                     spokenFormat = "podcast",
                   )
-                )
+                episodes.add(ep)
+                if (activeShelf.isNotBlank()) {
+                  val shelf = getOrCreateShelf(activeShelf)
+                  if (shelf.seenEpSlugs.add(slug)) shelf.episodes.add(ep)
+                }
+              } else if (activeShelf.isNotBlank()) {
+                episodes.firstOrNull { it.slug == slug }?.let { existingEp ->
+                  val shelf = getOrCreateShelf(activeShelf)
+                  if (shelf.seenEpSlugs.add(slug)) shelf.episodes.add(existingEp)
+                }
               }
             }
           }
@@ -1183,11 +1236,24 @@ class InnerTubeClient(
       }
     }
     walk(root)
+    val builtShelves =
+      shelfMap.values
+        .map {
+          YouTubePodcastShelf(
+            title = it.title,
+            params = it.params,
+            browseId = it.browseId,
+            episodes = it.episodes,
+            shows = it.shows,
+          )
+        }
+        .filter { it.episodes.isNotEmpty() || it.shows.isNotEmpty() }
     return YouTubePodcastHubResult(
       shows = shows,
       episodes = episodes,
       categories = categories,
       continuationToken = continuationToken,
+      shelves = builtShelves,
     )
   }
 

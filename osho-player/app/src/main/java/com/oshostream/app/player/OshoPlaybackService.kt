@@ -87,9 +87,12 @@ class OshoPlaybackService : MediaLibraryService() {
   private val trimSilenceProcessor = TrimSilenceAudioProcessor()
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var retryJob: Job? = null
+  private var retryResetJob: Job? = null
   private var retryCount = 0
   private var lastRetryMediaId: String? = null
   private var lastRetryAtMs = 0L
+  private var lastRecoveredMediaId: String? = null
+  private var lastRecoveredAudioUrl: String? = null
   private var audioManager: AudioManager? = null
   private var audioDeviceCallback: AudioDeviceCallback? = null
   private var currentRouteKey: String = "speaker"
@@ -189,6 +192,8 @@ class OshoPlaybackService : MediaLibraryService() {
     const val EXTRA_VIDEO_HEIGHT = "video_height"
     const val EXTRA_VIDEO_FALLBACK = "video_fallback"
     const val EXTRA_RECOVERING = "stream_recovering"
+    const val EXTRA_RECOVERED_MEDIA_ID = "recovered_media_id"
+    const val EXTRA_RECOVERED_AUDIO_URL = "recovered_audio_url"
     const val EXTRA_DSP_TRIM_SAVED_MS = "dsp_trim_saved_ms"
     const val EXTRA_TRIM_MODE = "dsp_trim_mode"
 
@@ -636,13 +641,29 @@ class OshoPlaybackService : MediaLibraryService() {
               isRecoveringStream = false
               publishDspExtras()
             }
-            if (
-              retryCount > 0 &&
-                lastRetryAtMs > 0L &&
-                System.currentTimeMillis() - lastRetryAtMs >= 15_000L
-            ) {
-              retryCount = 0
+            if (retryCount > 0 && lastRetryAtMs > 0L) {
+              val elapsed = System.currentTimeMillis() - lastRetryAtMs
+              if (elapsed >= 15_000L) {
+                retryCount = 0
+                retryResetJob?.cancel()
+              } else {
+                val targetMediaId = lastRetryMediaId
+                retryResetJob?.cancel()
+                retryResetJob =
+                  serviceScope.launch {
+                    delay(15_000L - elapsed)
+                    if (
+                      activeExoPlayer === player &&
+                        player.playbackState == Player.STATE_READY &&
+                        player.currentMediaItem?.mediaId == targetMediaId
+                    ) {
+                      retryCount = 0
+                    }
+                  }
+              }
             }
+          } else if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+            retryResetJob?.cancel()
           }
         }
 
@@ -673,6 +694,8 @@ class OshoPlaybackService : MediaLibraryService() {
           if (newId != lastRetryMediaId) {
             retryJob?.cancel()
             retryJob = null
+            retryResetJob?.cancel()
+            retryResetJob = null
             lastRetryMediaId = newId
             retryCount = 0
             lastVideoErrorFallback = false
@@ -703,6 +726,7 @@ class OshoPlaybackService : MediaLibraryService() {
           lastRetryAtMs = System.currentTimeMillis()
           isRecoveringStream = true
           publishDspExtras()
+          retryResetJob?.cancel()
           retryJob?.cancel()
           retryJob =
             serviceScope.launch {
@@ -716,8 +740,17 @@ class OshoPlaybackService : MediaLibraryService() {
               if (attempt == 1) {
                 ExoCacheProvider.invalidateVideoHeadsForEpisode(mediaId)
               }
+              val isHttpExpirationOrNetworkError =
+                generateSequence<Throwable>(error) { it.cause }
+                  .take(8)
+                  .any {
+                    it is HttpDataSource.InvalidResponseCodeException && it.responseCode != 416 ||
+                      it is HttpDataSource.HttpDataSourceException
+                  }
               if (
                 attempt == 1 &&
+                  !isVideoModeActive &&
+                  !isHttpExpirationOrNetworkError &&
                   !curCacheKey.isNullOrBlank() &&
                   curUri != null &&
                   !curUri.startsWith("file:")
@@ -736,14 +769,14 @@ class OshoPlaybackService : MediaLibraryService() {
                   if (curCacheKey?.startsWith("ytv_t:") == true) {
                     curCacheKey.removePrefix("ytv_t:").substringAfter(":", "").ifBlank { null }
                   } else null
-                // Try direct multi-client InnerTube (ANDROID_VR/IOS/TVHTML5) first on attempt 1,
-                // then alternate to NewPipe on attempt 2 if needed.
+                // Prioritize unthrottled NewPipe/ciphered extraction (VISIONOS/WEB) first on
+                // attempt 1 so PoToken-gated 403s heal cleanly, alternating on attempt 2.
                 val bundle =
                   app.youtubeClient.resolveFreshPlaybackBundle(
                     videoIdOrSlug = mediaId,
                     dataSaver = useFallbackSaver,
                     preferredTrackKey = curTrackKey,
-                    preferWebCipher = (attempt % 2 == 0),
+                    preferWebCipher = (attempt % 2 == 1),
                   )
                 if (player.currentMediaItem?.mediaId != mediaId) return@launch
 
@@ -758,8 +791,12 @@ class OshoPlaybackService : MediaLibraryService() {
                 val resolvedCacheKey =
                   curCacheKey ?: freshAudio?.trackKey?.let { "ytv_t:$ytId:$it" }
 
-                if (freshAudio != null && !resolvedCacheKey.isNullOrBlank()) {
-                  ExoCacheProvider.registerStreamCacheKey(freshAudio.streamUrl, resolvedCacheKey)
+                if (freshAudio != null) {
+                  lastRecoveredMediaId = mediaId
+                  lastRecoveredAudioUrl = freshAudio.streamUrl
+                  if (!resolvedCacheKey.isNullOrBlank()) {
+                    ExoCacheProvider.registerStreamCacheKey(freshAudio.streamUrl, resolvedCacheKey)
+                  }
                 }
 
                 // On attempts 1-2, preserve Video Mode cleanly using fresh matching audio+video
@@ -811,6 +848,7 @@ class OshoPlaybackService : MediaLibraryService() {
                     player.setMediaItem(refreshed, resumePos)
                     player.prepare()
                     player.play()
+                    publishDspExtras()
                     return@launch
                   }
                   if (sepVideoUri != null) {
@@ -839,6 +877,7 @@ class OshoPlaybackService : MediaLibraryService() {
                     player.setMediaItem(refreshed, resumePos)
                     player.prepare()
                     player.play()
+                    publishDspExtras()
                     return@launch
                   }
                 }
@@ -883,6 +922,7 @@ class OshoPlaybackService : MediaLibraryService() {
                     player.setMediaItem(refreshed, resumePos)
                     player.prepare()
                     player.play()
+                    publishDspExtras()
                     return@launch
                   }
                 }
@@ -916,6 +956,7 @@ class OshoPlaybackService : MediaLibraryService() {
                   player.setMediaItem(refreshed, resumePos)
                   player.prepare()
                   player.play()
+                  publishDspExtras()
                   return@launch
                 }
               }
@@ -1087,6 +1128,7 @@ class OshoPlaybackService : MediaLibraryService() {
                 capHeight = capH,
                 reopenOffload = reopenOffload,
                 pinExactResolution = pinExact,
+                resetRetryState = true,
               )
               return Futures.immediateFuture(
                 SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
@@ -1549,10 +1591,18 @@ class OshoPlaybackService : MediaLibraryService() {
     capHeight: Int,
     reopenOffload: Boolean,
     pinExactResolution: Boolean = false,
+    resetRetryState: Boolean = false,
   ) {
     val wasEnabled = isVideoModeActive
     isVideoModeActive = enabled
     isVideoLoadProfileActive = enabled
+    if (resetRetryState) {
+      retryJob?.cancel()
+      retryJob = null
+      retryResetJob?.cancel()
+      retryResetJob = null
+      retryCount = 0
+    }
     if (enabled) lastVideoErrorFallback = false
     trimSilenceProcessor.suspendForVideo = enabled
     maxVideoHeight = capHeight.coerceAtLeast(0)
@@ -1670,6 +1720,10 @@ class OshoPlaybackService : MediaLibraryService() {
       putInt(EXTRA_VIDEO_HEIGHT, currentVideoHeight)
       putBoolean(EXTRA_VIDEO_FALLBACK, lastVideoErrorFallback)
       putBoolean(EXTRA_RECOVERING, isRecoveringStream)
+      if (!lastRecoveredMediaId.isNullOrBlank() && !lastRecoveredAudioUrl.isNullOrBlank()) {
+        putString(EXTRA_RECOVERED_MEDIA_ID, lastRecoveredMediaId)
+        putString(EXTRA_RECOVERED_AUDIO_URL, lastRecoveredAudioUrl)
+      }
       putLong(EXTRA_DSP_TRIM_SAVED_MS, trimSilenceProcessor.getTotalTrimmedMs())
       putString(EXTRA_TRIM_MODE, trimSilenceProcessor.trimMode.name)
     }
@@ -1778,6 +1832,7 @@ class OshoPlaybackService : MediaLibraryService() {
     audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
     broadcastAudioSessionClose(lastBroadcastAudioSessionId)
     retryJob?.cancel()
+    retryResetJob?.cancel()
     serviceScope.cancel()
     mediaSession?.run {
       player.release()

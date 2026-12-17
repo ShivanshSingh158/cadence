@@ -3374,6 +3374,96 @@ fun HomeScreen(
             }
 
             if (
+              formatFilter == "channels" &&
+                selectedPodcastCategory == null &&
+                recommendations.podcastShelves.isNotEmpty()
+            ) {
+              items(
+                items = recommendations.podcastShelves,
+                key = { shelf -> "ytm_podcast_shelf_${shelf.title}" },
+                contentType = { "ytm_podcast_shelf" },
+              ) { shelf ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  HomeJournalSectionHeader(
+                    title = shelf.title,
+                    modifier = Modifier.padding(horizontal = screenMargin),
+                    actionLabel = if (shelf.params.isNotBlank()) "See all" else null,
+                    onActionClick =
+                      if (shelf.params.isNotBlank()) {
+                        {
+                          onSelectPodcastCategory(
+                            com.oshostream.app.data.model.YouTubePodcastCategoryChip(
+                              id = "${shelf.browseId}|${shelf.params}",
+                              label = shelf.title,
+                              params = shelf.params,
+                              browseId = shelf.browseId,
+                            )
+                          )
+                          coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+                        }
+                      } else {
+                        {}
+                      },
+                  )
+                  LazyRow(
+                    contentPadding = PaddingValues(horizontal = screenMargin),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                  ) {
+                    if (shelf.episodes.isNotEmpty()) {
+                      items(
+                        items = shelf.episodes,
+                        key = { ep -> "ytm_shelf_${shelf.title}_ep_${ep.slug}" },
+                      ) { episode ->
+                        val isCurrent = episode.slug == activeEpisodeSlug
+                        HomeJournalVideoCard(
+                          title = episode.title,
+                          subtitle = formatHomeEpisodeMetadata(episode),
+                          imageUrl = episode.imageUrl,
+                          sourceType = resolveEpisodeFrameSource(episode),
+                          isPlaying = isCurrent && isPlayerPlaying,
+                          onClick = {
+                            if (isCurrent && isPlayerPlaying) onTogglePlayPause()
+                            else onPlayEpisodeDirect(episode)
+                          },
+                        )
+                      }
+                    } else {
+                      items(
+                        items = shelf.shows,
+                        key = { show -> "ytm_shelf_${shelf.title}_show_${show.slug}" },
+                      ) { show ->
+                        val isCurrent =
+                          isSeriesMatchActive(show, activeEpisodeSlug, activeSeriesSlug)
+                        val showMeta =
+                          listOfNotNull(
+                              show.channelName?.takeIf { it.isNotBlank() },
+                              if (show.episodeCount > 0) "${show.episodeCount} episodes" else null,
+                            )
+                            .joinToString("  ·  ")
+                            .ifBlank { "Podcast" }
+                        CadenceShelfCard(
+                          title =
+                            com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(show.title),
+                          metadata = showMeta,
+                          imageUrl = show.imageUrl,
+                          sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                          width = 220.dp,
+                          aspectRatio = 16f / 9f,
+                          isCurrent = isCurrent,
+                          isPlaying = isCurrent && isPlayerPlaying,
+                          preserveArtworkAspect = false,
+                          artworkSlug = show.slug,
+                          onClick = { onOpenSeries(show) },
+                          onMoreClick = { quickActionSeries = show },
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            if (
               journalChannels.isNotEmpty() &&
                 (formatFilter == "channels" || formatFilter == "all") &&
                 !hiddenHomeShelves.contains("channels")

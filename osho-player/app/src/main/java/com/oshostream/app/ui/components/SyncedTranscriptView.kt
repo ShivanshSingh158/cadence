@@ -366,7 +366,7 @@ fun SyncedTranscriptView(
           ) {
             val prov = transcript.provenance
             Surface(
-              color = (if (prov.isVerified) SpotifyGreen else AccentAmber).copy(alpha = 0.16f),
+              color = (if (prov.isVerified) SuccessMint else AccentAmber).copy(alpha = 0.16f),
               shape = RoundedCornerShape(14.dp),
               modifier = Modifier.weight(1f, fill = false),
             ) {
@@ -380,7 +380,7 @@ fun SyncedTranscriptView(
                     com.oshostream.app.data.model.TranscriptProvenance.GENERATED_NOTES ->
                       prov.badgeLabel
                   },
-                color = if (prov.isVerified) SpotifyGreen else AccentAmber,
+                color = if (prov.isVerified) SuccessMint else AccentAmber,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

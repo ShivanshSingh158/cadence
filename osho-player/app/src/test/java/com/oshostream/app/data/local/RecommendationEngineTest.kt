@@ -1271,9 +1271,12 @@ class RecommendationEngineTest {
         manualQueueSlugs = emptySet(),
         sourceSlug = "gita-darshan",
       )
-    assertEquals(15, oshoQueue.size)
+    assertEquals(com.oshostream.app.player.QueueShaper.MAX_TOTAL_QUEUE_SIZE, oshoQueue.size)
     assertEquals("gita-10", oshoQueue.first().slug)
-    assertEquals("gita-24", oshoQueue.last().slug)
+    assertEquals(
+      "gita-${9 + com.oshostream.app.player.QueueShaper.MAX_TOTAL_QUEUE_SIZE}",
+      oshoQueue.last().slug,
+    )
 
     // Standalone tap drops stale non-manual items from a prior 300-item queue
     val standaloneQueue =

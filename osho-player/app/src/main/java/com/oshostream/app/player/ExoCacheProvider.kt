@@ -106,6 +106,7 @@ object ExoCacheProvider {
       "WEB_REMIX",
       "WEB_EMBEDDED_PLAYER" -> InnerTubeSessionManager.DEFAULT_WEB_USER_AGENT
       "MWEB" -> InnerTubeClientProfile.MWEB.userAgent
+      "VISIONOS" -> STREAM_USER_AGENT
       else -> STREAM_USER_AGENT
     }
   }

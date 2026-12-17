@@ -6,6 +6,21 @@ package com.oshostream.app.data.remote
  */
 object YouTubeStreamResolver {
 
+  private val POT_PARAM_REGEX = Regex("""(?:[?&])pot=([^&#]+)""", RegexOption.IGNORE_CASE)
+  private val CLIENT_PARAM_REGEX = Regex("""(?:[?&])c=([^&#]+)""", RegexOption.IGNORE_CASE)
+
+  /**
+   * Returns `true` when [streamUrl] originates from a native client (`IOS` or `ANDROID_VR`)
+   * without a BotGuard `pot` token — YouTube CDN serves only the initial ~1–2% head of these
+   * URLs before returning `HTTP 403 Forbidden` further into playback.
+   */
+  fun isPoTokenGatedClientUrl(streamUrl: String): Boolean {
+    if (streamUrl.isBlank()) return false
+    if (POT_PARAM_REGEX.containsMatchIn(streamUrl)) return false
+    val cParam = CLIENT_PARAM_REGEX.find(streamUrl)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
+    return cParam == "IOS" || cParam == "ANDROID_VR"
+  }
+
   fun prioritizeOriginalAudioTracks(tracks: List<AudioTrackOption>): List<AudioTrackOption> {
     if (tracks.size <= 1) return tracks
     return tracks.sortedWith(

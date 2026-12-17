@@ -48,10 +48,12 @@ import com.oshostream.app.data.remote.SponsorBlockClient
 import com.oshostream.app.data.remote.SponsorSegment
 import com.oshostream.app.data.remote.VideoTrackOption
 import com.oshostream.app.data.remote.YouTubeSpokenClient
+import com.oshostream.app.data.remote.YouTubeStreamResolver
 import com.oshostream.app.widget.OshoWidgetProvider
 import java.io.File
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -174,8 +176,8 @@ data class PlayerUiState(
 )
 
 object QueueShaper {
-  const val MAX_UPCOMING_QUEUE_SIZE = 14
-  const val MAX_TOTAL_QUEUE_SIZE = 15
+  const val MAX_UPCOMING_QUEUE_SIZE = 24
+  const val MAX_TOTAL_QUEUE_SIZE = 25
 
   fun isOrderedCollectionContext(episode: DiscourseEpisode, sourceSlug: String?): Boolean {
     val effectiveSlug = sourceSlug?.takeIf { it.isNotBlank() } ?: episode.seriesSlug
@@ -749,6 +751,31 @@ class PlayerController(
     val videoActive =
       extras.getBoolean(OshoPlaybackService.EXTRA_VIDEO_ACTIVE, _uiState.value.isVideoMode)
     val videoFallback = extras.getBoolean(OshoPlaybackService.EXTRA_VIDEO_FALLBACK, false)
+    val recoveredMediaId = extras.getString(OshoPlaybackService.EXTRA_RECOVERED_MEDIA_ID).orEmpty()
+    val recoveredAudioUrl = extras.getString(OshoPlaybackService.EXTRA_RECOVERED_AUDIO_URL).orEmpty()
+    if (recoveredMediaId.isNotBlank() && recoveredAudioUrl.isNotBlank()) {
+      val prevUrl = streamUrlByEpisode[recoveredMediaId]
+      if (prevUrl != recoveredAudioUrl) {
+        streamUrlByEpisode[recoveredMediaId] = recoveredAudioUrl
+        activeTrackByEpisode[recoveredMediaId]?.let { prevTrack ->
+          activeTrackByEpisode[recoveredMediaId] = prevTrack.copy(streamUrl = recoveredAudioUrl)
+        }
+      }
+      if (videoActive) {
+        val refreshedVids = youtubeClient.getCachedVideoTracks(recoveredMediaId)
+        if (refreshedVids.isNotEmpty()) {
+          videoTracksByEpisode[recoveredMediaId] = refreshedVids
+        }
+      } else {
+        dualMpdLoadedSlugs.remove(recoveredMediaId)
+        videoTracksByEpisode.remove(recoveredMediaId)
+      }
+    } else if (videoFallback && !videoActive) {
+      _uiState.value.currentEpisode?.slug?.let { curSlug ->
+        dualMpdLoadedSlugs.remove(curSlug)
+        videoTracksByEpisode.remove(curSlug)
+      }
+    }
     serviceRecoveringStream = extras.getBoolean(OshoPlaybackService.EXTRA_RECOVERING, false)
     val videoHeight =
       extras.getInt(
@@ -4348,6 +4375,47 @@ class PlayerController(
     }
   }
 
+  private suspend fun probeStreamRangePlayable(
+    streamUrl: String,
+    offsetBytes: Long,
+  ): Boolean =
+    withContext(Dispatchers.IO) {
+      if (streamUrl.isBlank()) return@withContext false
+      val parsedUri = Uri.parse(streamUrl)
+      val clen = parsedUri.getQueryParameter("clen")?.toLongOrNull()
+      val clampedOffset =
+        if (clen != null && clen > 2048L) offsetBytes.coerceAtMost(clen - 2048L) else offsetBytes
+      val start = clampedOffset.coerceAtLeast(0L)
+      val end = start + 1023L
+      val ua = ExoCacheProvider.userAgentForStreamUrl(streamUrl)
+      val cParam = Regex("""(?:[?&])c=([^&#]+)""", RegexOption.IGNORE_CASE)
+        .find(streamUrl)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.uppercase()
+      val reqBuilder =
+        okhttp3.Request.Builder()
+          .url(streamUrl)
+          .header("User-Agent", ua)
+          .header("Range", "bytes=$start-$end")
+      if (cParam == "WEB" || cParam == "MWEB" || cParam == "WEB_REMIX" || cParam == "WEB_EMBEDDED_PLAYER") {
+        reqBuilder.header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
+      }
+      runCatching {
+          val probeClient =
+            client.httpClient
+              .newBuilder()
+              .connectTimeout(2500, TimeUnit.MILLISECONDS)
+              .readTimeout(2500, TimeUnit.MILLISECONDS)
+              .callTimeout(3000, TimeUnit.MILLISECONDS)
+              .build()
+          probeClient.newCall(reqBuilder.build()).execute().use { resp ->
+            resp.code == 200 || resp.code == 206 || resp.code == 416
+          }
+        }
+        .getOrDefault(false)
+    }
+
   @OptIn(UnstableApi::class)
   fun setVideoModeEnabled(enabled: Boolean) {
     val ep = _uiState.value.currentEpisode ?: return
@@ -4364,7 +4432,9 @@ class PlayerController(
       return
     }
 
-    val existingVideoUrl = videoTracksByEpisode[ep.slug]?.firstOrNull()?.streamUrl
+    val existingAudioUrl = activeTrackByEpisode[ep.slug]?.streamUrl ?: streamUrlByEpisode[ep.slug].orEmpty()
+    val existingVideoList = videoTracksByEpisode[ep.slug].orEmpty()
+    val existingVideoUrl = existingVideoList.firstOrNull()?.streamUrl
     val existingVideoExpSec =
       existingVideoUrl?.let { u ->
         runCatching { Uri.parse(u).getQueryParameter("expire")?.toLongOrNull() }.getOrNull()
@@ -4372,13 +4442,21 @@ class PlayerController(
     val videoUrlNearExpiry =
       existingVideoExpSec != null &&
         (System.currentTimeMillis() / 1000L) >= existingVideoExpSec - 180L
+    val hasPoTokenRestrictedCachedUrl =
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(existingAudioUrl) ||
+        existingVideoList.any { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
     val playerHasVideoTrack =
       OshoPlaybackService.activeExoPlayer
         ?.takeIf { it.currentMediaItem?.mediaId == ep.slug }
         ?.currentTracks
         ?.groups
         ?.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO } == true
-    if (!videoUrlNearExpiry && dualMpdLoadedSlugs.contains(ep.slug) && playerHasVideoTrack) {
+    if (
+      !videoUrlNearExpiry &&
+        !hasPoTokenRestrictedCachedUrl &&
+        dualMpdLoadedSlugs.contains(ep.slug) &&
+        playerHasVideoTrack
+    ) {
       _uiState.update { it.copy(isVideoMode = true) }
       sendVideoModeCommand(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
       return
@@ -4386,7 +4464,9 @@ class PlayerController(
     dualMpdLoadedSlugs.remove(ep.slug)
 
     _uiState.update { it.copy(isVideoMode = true, isBuffering = false) }
-    scheduleDelayedBuffering(250L)
+    if (controller?.isPlaying != true) {
+      scheduleDelayedBuffering(250L)
+    }
     videoSwitchJob =
       scope.launch {
         try {
@@ -4431,33 +4511,91 @@ class PlayerController(
 
           val ytRef = ep.audioUrl.ifBlank { ep.slug }
           val cachedVid =
-            if (videoUrlNearExpiry) null
+            if (videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) null
             else videoTracksByEpisode[ep.slug]?.takeIf { it.isNotEmpty() }
           var vidTracks =
             cachedVid
               ?: withContext(Dispatchers.IO) {
-                youtubeClient.resolveVideoTracks(ytRef, forceRefresh = videoUrlNearExpiry)
+                youtubeClient.resolveVideoTracks(
+                  ytRef,
+                  forceRefresh = videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl,
+                  preferLegacyFallbackFirst = hasPoTokenRestrictedCachedUrl,
+                )
               }
           if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
-          var audioTrack = if (videoUrlNearExpiry) null else activeTrackByEpisode[ep.slug]
-          if (vidTracks.isEmpty() || audioTrack == null) {
+          var audioTrack =
+            if (videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) null
+            else activeTrackByEpisode[ep.slug]
+          if (
+            vidTracks.isEmpty() ||
+              audioTrack == null ||
+              YouTubeStreamResolver.isPoTokenGatedClientUrl(audioTrack.streamUrl) ||
+              vidTracks.any { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
+          ) {
             val freshBundle =
               withContext(Dispatchers.IO) {
                 youtubeClient.resolveFreshPlaybackBundle(
                   videoIdOrSlug = ytRef,
                   dataSaver = shouldUseDataSaver(),
                   preferredTrackKey = activeTrackByEpisode[ep.slug]?.trackKey,
-                  preferWebCipher = false,
+                  preferWebCipher = true,
                 )
               }
             if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
-            if (vidTracks.isEmpty() && freshBundle.videoTracks.isNotEmpty()) {
+            if (freshBundle.videoTracks.isNotEmpty()) {
               vidTracks = freshBundle.videoTracks
             }
-            if (audioTrack == null && freshBundle.audioTrack != null) {
+            if (freshBundle.audioTrack != null) {
               audioTrack = freshBundle.audioTrack
-              activeTrackByEpisode[ep.slug] = audioTrack
             }
+          }
+
+          // Preflight verify candidate video & audio byte range at the active resume position
+          // while Audio continues playing uninterrupted; if 403/expired, refresh via cipher path.
+          val probePosMs = maxOf(controller?.currentPosition ?: 0L, currentPositionMs)
+          val probeVidCandidate =
+            vidTracks.firstOrNull { effectiveCap == 0 || it.height <= effectiveCap }
+              ?: vidTracks.firstOrNull()
+          val probeAudCandidate = audioTrack
+          val probeOffsetV =
+            if (probePosMs > 5_000L && probeVidCandidate != null) {
+              ((probePosMs / 1000L) * (probeVidCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
+            } else 0L
+          val probeOffsetA =
+            if (probePosMs > 5_000L && probeAudCandidate != null) {
+              ((probePosMs / 1000L) * (probeAudCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
+            } else 0L
+          val probeOk =
+            if (probeVidCandidate != null && probeAudCandidate != null) {
+              coroutineScope {
+                val vidOkDeferred = async {
+                  probeStreamRangePlayable(probeVidCandidate.streamUrl, probeOffsetV)
+                }
+                val audOkDeferred = async {
+                  probeStreamRangePlayable(probeAudCandidate.streamUrl, probeOffsetA)
+                }
+                vidOkDeferred.await() && audOkDeferred.await()
+              }
+            } else false
+
+          if (!probeOk && audioTrack != null) {
+            val forcedBundle =
+              withContext(Dispatchers.IO) {
+                youtubeClient.resolveFreshPlaybackBundle(
+                  videoIdOrSlug = ytRef,
+                  dataSaver = shouldUseDataSaver(),
+                  preferredTrackKey = audioTrack?.trackKey,
+                  preferWebCipher = true,
+                )
+              }
+            if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+            if (forcedBundle.videoTracks.isNotEmpty()) vidTracks = forcedBundle.videoTracks
+            if (forcedBundle.audioTrack != null) audioTrack = forcedBundle.audioTrack
+          }
+
+          if (audioTrack != null) {
+            activeTrackByEpisode[ep.slug] = audioTrack
+            streamUrlByEpisode[ep.slug] = audioTrack.streamUrl
           }
           if (vidTracks.isNotEmpty()) {
             videoTracksByEpisode[ep.slug] = vidTracks
@@ -4511,8 +4649,14 @@ class PlayerController(
           if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
 
           if (dualUri == null && sepVideoUri == null && muxedFallbackUrl.isNullOrBlank()) {
+            userWantsVideoMode = false
+            prefs.preferVideoMode = false
             _uiState.update {
-              it.copy(isVideoMode = false, isBuffering = false, hasVideoStreams = false)
+              it.copy(
+                isVideoMode = false,
+                isBuffering = false,
+                hasVideoStreams = false,
+              )
             }
             return@launch
           }

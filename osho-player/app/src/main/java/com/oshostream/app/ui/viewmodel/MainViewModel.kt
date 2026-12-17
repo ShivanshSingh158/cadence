@@ -1490,6 +1490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               shows = cleanShows,
               episodes = cleanEps,
               categories = rawHub?.categories.orEmpty().ifEmpty { recSnapshot.podcastCategories },
+              shelves = rawHub?.shelves.orEmpty(),
             )
         }
       } finally {

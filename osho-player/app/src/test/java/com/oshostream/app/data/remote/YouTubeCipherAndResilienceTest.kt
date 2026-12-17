@@ -150,4 +150,33 @@ class YouTubeCipherAndResilienceTest {
     client.resetClientHealthForTesting()
     assertFalse(client.isClientInCooldown(InnerTubeClientProfile.WEB, false))
   }
+
+  @Test
+  fun streamResolver_detectsPoTokenGatedUrlsWithoutBlockingVisionOsOrPotUrls() {
+    assertTrue(
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=251&c=IOS&clen=72245541"
+      )
+    )
+    assertTrue(
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=244&c=ANDROID_VR&clen=185699182"
+      )
+    )
+    assertFalse(
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=251&c=IOS&pot=minted_token_123"
+      )
+    )
+    assertFalse(
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=248&c=VISIONOS&clen=699850950"
+      )
+    )
+    assertFalse(
+      YouTubeStreamResolver.isPoTokenGatedClientUrl(
+        "https://rr1.googlevideo.com/videoplayback?itag=251&c=WEB&sig=abc"
+      )
+    )
+  }
 }

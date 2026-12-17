@@ -6227,24 +6227,27 @@ class YouTubeSpokenClient(
       val now = System.currentTimeMillis()
       val modeSuffix = if (dataSaver) "ds" else "hq"
       val cacheKey = "${videoId}_tracks_$modeSuffix"
+      val hasUnthrottledDirect =
+        sessionManager.isAccountLinked() || !sessionManager.getCachedPoToken(videoId).isNullOrBlank()
       if (forceRefresh) {
         audioTracksCache.remove("${videoId}_tracks_hq")
         audioTracksCache.remove("${videoId}_tracks_ds")
         videoTracksCache.remove(videoId)
         inFlightStreamInfo.remove(videoId)
         diskCache?.let { dc ->
-          graphIoScope.launch {
-            runCatching {
-              dc.remove("stream_bundle:${videoId}_hq")
-              dc.remove("stream_bundle:${videoId}_ds")
-            }
+          runCatching {
+            dc.remove("stream_bundle:${videoId}_hq")
+            dc.remove("stream_bundle:${videoId}_ds")
           }
         }
       } else {
         val cached = audioTracksCache[cacheKey]
         val validCached =
           cached?.first?.filter { it.streamUrl.startsWith("http", ignoreCase = true) }.orEmpty()
-        if (cached != null && now < cached.second && validCached.isNotEmpty()) {
+        val cachedPoTGatedOnly =
+          validCached.isNotEmpty() &&
+            validCached.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
+        if (cached != null && now < cached.second && validCached.isNotEmpty() && !cachedPoTGatedOnly) {
           return@withContext validCached
         }
         diskCache
@@ -6254,7 +6257,10 @@ class YouTubeSpokenClient(
           )
           ?.takeIf { bundle ->
             now < bundle.expiresAtMs &&
-              bundle.tracks.any { it.streamUrl.startsWith("http", ignoreCase = true) }
+              bundle.tracks.any {
+                it.streamUrl.startsWith("http", ignoreCase = true) &&
+                  !YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl)
+              }
           }
           ?.let { diskBundle ->
             val validDisk =
@@ -6268,7 +6274,8 @@ class YouTubeSpokenClient(
       }
       var innerTubeErr: Throwable? = null
       var legacyErr: Throwable? = null
-      if (preferLegacyFallbackFirst) {
+      val tryNewPipeFirst = preferLegacyFallbackFirst || !hasUnthrottledDirect
+      if (tryNewPipeFirst) {
         runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
           .onFailure { legacyErr = it }
         if (audioTracksCache[cacheKey]?.first.isNullOrEmpty()) {
@@ -6338,17 +6345,33 @@ class YouTubeSpokenClient(
     withContext(Dispatchers.IO) {
       val videoId = resolveCleanVideoId(videoIdOrSlug)
       val now = System.currentTimeMillis()
+      val hasUnthrottledDirect =
+        sessionManager.isAccountLinked() || !sessionManager.getCachedPoToken(videoId).isNullOrBlank()
       if (forceRefresh) {
         videoTracksCache.remove(videoId)
+        audioTracksCache.remove("${videoId}_tracks_hq")
+        audioTracksCache.remove("${videoId}_tracks_ds")
         inFlightStreamInfo.remove(videoId)
+        diskCache?.let { dc ->
+          runCatching {
+            dc.remove("stream_bundle:${videoId}_hq")
+            dc.remove("stream_bundle:${videoId}_ds")
+          }
+        }
       } else {
         val cached = videoTracksCache[videoId]
-        if (cached != null && now < cached.second && cached.first.isNotEmpty()) {
+        val cachedPoTGatedOnly =
+          cached?.first?.isNotEmpty() == true &&
+            cached.first.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
+        if (cached != null && now < cached.second && cached.first.isNotEmpty() && !cachedPoTGatedOnly) {
           return@withContext cached.first
         }
         diskCache
           ?.getIfFresh<CachedExtractedStreams>("stream_bundle:${videoId}_hq", STREAM_CACHE_TTL_MS)
-          ?.takeIf { it.videoTracks.isNotEmpty() && now < it.expiresAtMs }
+          ?.takeIf { bundle ->
+            bundle.videoTracks.any { !YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) } &&
+              now < bundle.expiresAtMs
+          }
           ?.let { diskBundle ->
             videoTracksCache[videoId] = diskBundle.videoTracks to diskBundle.expiresAtMs
             if (diskBundle.tracks.isNotEmpty()) {
@@ -6357,7 +6380,8 @@ class YouTubeSpokenClient(
             return@withContext diskBundle.videoTracks
           }
       }
-      if (preferLegacyFallbackFirst) {
+      val tryNewPipeFirst = preferLegacyFallbackFirst || !hasUnthrottledDirect
+      if (tryNewPipeFirst) {
         runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
         if (videoTracksCache[videoId]?.first.isNullOrEmpty()) {
           runCatching { fetchAndWarmViaMultiClientInnerTube(videoId) }
@@ -6373,8 +6397,8 @@ class YouTubeSpokenClient(
 
   /**
    * Atomically refreshes BOTH fresh audio & video streams for fast error recovery in <1s,
-   * alternating between [InnerTubeClient] (`ANDROID_VR`/`IOS`/`WEB`) and NewPipe (`WEB` JS cipher)
-   * so a failing CDN client is never retried blindly.
+   * prioritizing unthrottled ciphered streams (NewPipe `VISIONOS`/`WEB`) when PoToken is absent so
+   * mid-stream seeks and Audio -> Video switches never hit 403 past the initial byte window.
    */
   suspend fun resolveFreshPlaybackBundle(
     videoIdOrSlug: String,
@@ -6383,13 +6407,17 @@ class YouTubeSpokenClient(
     preferWebCipher: Boolean = false,
   ): PlaybackStreamBundle =
     withContext(Dispatchers.IO) {
+      val videoId = resolveCleanVideoId(videoIdOrSlug)
+      val effectivePreferCipher =
+        preferWebCipher ||
+          (!sessionManager.isAccountLinked() && sessionManager.getCachedPoToken(videoId).isNullOrBlank())
       val tracks =
         runCatching {
             resolveAudioTracks(
               videoIdOrSlug = videoIdOrSlug,
               dataSaver = dataSaver,
               forceRefresh = true,
-              preferLegacyFallbackFirst = preferWebCipher,
+              preferLegacyFallbackFirst = effectivePreferCipher,
             )
           }
           .getOrDefault(emptyList())
@@ -6399,13 +6427,19 @@ class YouTubeSpokenClient(
         } else {
           tracks.firstOrNull()
         }
+      val warmedVideos = getCachedVideoTracks(videoIdOrSlug)
+      val warmedNeedRefresh =
+        warmedVideos.isEmpty() ||
+          warmedVideos.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
       val videos =
-        getCachedVideoTracks(videoIdOrSlug).ifEmpty {
+        if (!warmedNeedRefresh) {
+          warmedVideos
+        } else {
           runCatching {
               resolveVideoTracks(
                 videoIdOrSlug = videoIdOrSlug,
-                forceRefresh = false,
-                preferLegacyFallbackFirst = preferWebCipher,
+                forceRefresh = true,
+                preferLegacyFallbackFirst = effectivePreferCipher,
               )
             }
             .getOrDefault(emptyList())
@@ -8015,12 +8049,32 @@ class YouTubeSpokenClient(
           }
           .distinctBy { it.slug }
 
+      val cleanShelves =
+        raw.shelves
+          .map { shelf ->
+            shelf.copy(
+              episodes =
+                shelf.episodes
+                  .filter { ep -> !looksLikeMusic(ep.title, ep.seriesTitle) }
+                  .distinctBy { it.slug },
+              shows =
+                shelf.shows
+                  .filter { s ->
+                    !looksLikeMusic(s.title, s.channelName ?: "") &&
+                      !isSlopOrClickbaitFiltered(s.title, s.channelName ?: "")
+                  }
+                  .distinctBy { it.slug },
+            )
+          }
+          .filter { it.episodes.isNotEmpty() || it.shows.isNotEmpty() }
+
       val cleaned =
         YouTubePodcastHubResult(
           shows = cleanShows,
           episodes = cleanEps,
           categories = raw.categories,
           continuationToken = raw.continuationToken,
+          shelves = cleanShelves,
         )
       if (isDefaultHub && !loadMore && (cleanShows.isNotEmpty() || cleanEps.isNotEmpty())) {
         podcastHubCache = cleaned to now
@@ -8087,12 +8141,19 @@ class YouTubeSpokenClient(
       nextWatchCursors[cacheKey] = res.continuationToken
 
       val filtered =
-        res.items.filter { ep ->
-          !looksLikeMusic(ep.title, ep.seriesTitle) &&
-            !isSlopOrClickbaitFiltered(ep.title, ep.seriesTitle) &&
-            !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(ep.title, ep.description) &&
-            (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
-        }
+        res.items
+          .filter { ep ->
+            !looksLikeMusic(ep.title, ep.seriesTitle) &&
+              !isSlopOrClickbaitFiltered(ep.title, ep.seriesTitle) &&
+              (preferMusicRadio ||
+                !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(ep.title, ep.description)) &&
+              (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
+          }
+          .ifEmpty {
+            res.items.filter { ep ->
+              ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L
+            }
+          }
 
       // Persist as related edges so offline transitions know what YouTube `/next` connected
       dao?.let { safeDao ->

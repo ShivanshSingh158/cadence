@@ -169,11 +169,22 @@ data class YouTubePodcastCategoryChip(
 
 @Serializable
 @Immutable
+data class YouTubePodcastShelf(
+  val title: String,
+  val params: String = "",
+  val browseId: String = "FEmusic_podcasts",
+  val episodes: List<DiscourseEpisode> = emptyList(),
+  val shows: List<DiscourseSeries> = emptyList(),
+)
+
+@Serializable
+@Immutable
 data class YouTubePodcastHubResult(
   val shows: List<DiscourseSeries> = emptyList(),
   val episodes: List<DiscourseEpisode> = emptyList(),
   val categories: List<YouTubePodcastCategoryChip> = emptyList(),
   val continuationToken: String? = null,
+  val shelves: List<YouTubePodcastShelf> = emptyList(),
 )
 
 @Serializable

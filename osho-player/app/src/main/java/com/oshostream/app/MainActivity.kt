@@ -1136,6 +1136,7 @@ private fun HomeTabRoute(
           ytmPodcastShows = hub.shows,
           discoveredShows = hub.shows.ifEmpty { recommendations.discoveredShows },
           podcastCategories = hub.categories.ifEmpty { recommendations.podcastCategories },
+          podcastShelves = hub.shelves.ifEmpty { recommendations.podcastShelves },
         )
       } else {
         recommendations

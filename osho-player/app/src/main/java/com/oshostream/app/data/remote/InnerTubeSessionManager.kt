@@ -523,9 +523,14 @@ class InnerTubeSessionManager(
                   window.__cadencePotHooked = true;
                   function inspect(body) {
                     try {
-                      if (!body || typeof body !== 'string') return;
-                      if (body.indexOf('poToken') === -1) return;
-                      var obj = JSON.parse(body);
+                      var bodyText = null;
+                      if (typeof body === 'string') {
+                        bodyText = body;
+                      } else if (body && body.byteLength) {
+                        bodyText = new TextDecoder().decode(body);
+                      }
+                      if (!bodyText || bodyText.indexOf('poToken') === -1) return;
+                      var obj = JSON.parse(bodyText);
                       var tok = obj && obj.serviceIntegrityDimensions && obj.serviceIntegrityDimensions.poToken;
                       if (tok && tok.length > 15 && window.CadencePotBridge) {
                         window.CadencePotBridge.onPoToken(tok);
@@ -535,7 +540,13 @@ class InnerTubeSessionManager(
                   var origFetch = window.fetch;
                   if (origFetch) {
                     window.fetch = function(input, init) {
-                      try { if (init && init.body) inspect(init.body); } catch (e) {}
+                      try {
+                        if (init && init.body) {
+                          inspect(init.body);
+                        } else if (input && typeof input.clone === 'function') {
+                          input.clone().text().then(inspect).catch(function(){});
+                        }
+                      } catch (e) {}
                       return origFetch.apply(this, arguments);
                     };
                   }
@@ -555,7 +566,7 @@ class InnerTubeSessionManager(
                 settings.domStorageEnabled = true
                 settings.loadsImagesAutomatically = false
                 settings.blockNetworkImage = true
-                settings.mediaPlaybackRequiresUserGesture = true
+                settings.mediaPlaybackRequiresUserGesture = false
                 settings.userAgentString = DEFAULT_WEB_USER_AGENT
                 addJavascriptInterface(
                   object {
@@ -615,7 +626,7 @@ class InnerTubeSessionManager(
                   }
               }
             webViewRef = wv
-            wv.loadUrl("https://www.youtube.com/embed/$safeVid?autoplay=0")
+            wv.loadUrl("https://www.youtube.com/embed/$safeVid?autoplay=1&mute=1")
           }
           .onFailure {
             poTokenCooldownUntilMs = System.currentTimeMillis() + PO_TOKEN_FAILURE_COOLDOWN_MS
