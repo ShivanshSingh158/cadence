@@ -9,6 +9,8 @@
 
 # Local IDE & environment files
 **/local.properties
+**/.idea/workspace.xml
+**/.idea/caches/
 **/.idea/
 *.iml
 **/.DS_Store
@@ -25,8 +27,9 @@ Thumbs.db
 **/__pycache__/
 *.pyc
 **/*.exe
-osho-player/audio_master/mastered/
-osho-player/audio_master/raw_downloads/
+osho-player/audio_master/
+tools/audio_master/mastered/
+tools/audio_master/raw_downloads/
 
 # Web & Node artifacts
 **/node_modules/

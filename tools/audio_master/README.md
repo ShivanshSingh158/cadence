@@ -6,7 +6,13 @@ Cleans 1970s/80s tape hiss and room hum from Osho World MP3s and masters them to
 ```powershell
 pip install -r requirements.txt
 ```
-*(Requires `ffmpeg` in PATH — already installed on this machine.)*
+*(Requires `ffmpeg` in PATH. For DeepFilterNet, place `deep-filter.exe` locally or install `deepfilternet`; RNNoise uses the bundled `sh.rnnn` weights.)*
+
+Other utilities in this folder:
+- `align_osho.py`: CUDA forced alignment (`stable-ts` + `torch`) generating `.sync.json` transcripts.
+- `build_catalog.py`: Generates `osho-player/app/src/main/assets/osho_catalog.json` from OshoWorld `_next/data`.
+
+> **Note:** Raw/mastered `.mp3` files (`raw_downloads/`, `mastered/`) and `deep-filter.exe` are excluded from the Android repository to keep workspace size clean.
 
 ## Usage
 

@@ -9,71 +9,71 @@ import androidx.media3.common.Player
 import androidx.media3.common.Player.PlaybackSuppressionReason
 
 /**
- * Echo-derived transient audio focus loss workaround (androidx/media#1716):
- * re-acquires delayed audio focus gracefully after phone calls or assistant interruptions.
+ * Echo-derived transient audio focus loss workaround (androidx/media#1716): re-acquires delayed
+ * audio focus gracefully after phone calls or assistant interruptions.
  */
-class OshoAudioFocusListener(
-    context: Context,
-    private val player: Player
-) : Player.Listener {
+class OshoAudioFocusListener(context: Context, private val player: Player) : Player.Listener {
 
-    private val handler = Handler(context.mainLooper)
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  private val handler = Handler(context.mainLooper)
+  private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
-    @Volatile
-    private var pausedByTransientLoss = false
+  @Volatile private var pausedByTransientLoss = false
 
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-            val shouldResume = pausedByTransientLoss
-            pausedByTransientLoss = false
-            player.apply {
-                setAudioAttributes(audioAttributes, true)
-                if (shouldResume && !playWhenReady && mediaItemCount > 0) {
-                    play()
-                }
-            }
-            abandonRequest()
+  private val audioFocusChangeListener =
+    AudioManager.OnAudioFocusChangeListener { focusChange ->
+      if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+        val shouldResume = pausedByTransientLoss
+        pausedByTransientLoss = false
+        player.apply {
+          setAudioAttributes(audioAttributes, true)
+          if (shouldResume && !playWhenReady && mediaItemCount > 0) {
+            play()
+          }
         }
+        abandonRequest()
+      }
     }
 
-    private val focusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).run {
-        setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-        )
-        setAcceptsDelayedFocusGain(true)
-        setOnAudioFocusChangeListener(audioFocusChangeListener, handler)
-        build()
+  private val focusRequest: AudioFocusRequest =
+    AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).run {
+      setAudioAttributes(
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_MEDIA)
+          .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+          .build()
+      )
+      setAcceptsDelayedFocusGain(true)
+      setOnAudioFocusChangeListener(audioFocusChangeListener, handler)
+      build()
     }
 
-    private fun requestFocus() {
-        audioManager?.requestAudioFocus(focusRequest)
-    }
+  private fun requestFocus() {
+    audioManager?.requestAudioFocus(focusRequest)
+  }
 
-    private fun abandonRequest() {
-        audioManager?.abandonAudioFocusRequest(focusRequest)
-    }
+  private fun abandonRequest() {
+    audioManager?.abandonAudioFocusRequest(focusRequest)
+  }
 
-    override fun onPlaybackSuppressionReasonChanged(
-        playbackSuppressionReason: @PlaybackSuppressionReason Int
+  override fun onPlaybackSuppressionReasonChanged(
+    playbackSuppressionReason: @PlaybackSuppressionReason Int
+  ) {
+    if (
+      playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
     ) {
-        if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
-            pausedByTransientLoss = player.playWhenReady
-            player.apply {
-                setAudioAttributes(audioAttributes, false)
-                playWhenReady = false
-            }
-            requestFocus()
-        }
+      pausedByTransientLoss = player.playWhenReady
+      player.apply {
+        setAudioAttributes(audioAttributes, false)
+        playWhenReady = false
+      }
+      requestFocus()
     }
+  }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
-            pausedByTransientLoss = false
-            abandonRequest()
-        }
+  override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+      pausedByTransientLoss = false
+      abandonRequest()
     }
+  }
 }

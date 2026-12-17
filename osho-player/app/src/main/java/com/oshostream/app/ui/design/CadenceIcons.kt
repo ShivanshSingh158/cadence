@@ -14,21 +14,20 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.oshostream.app.data.model.ContentSource
 
-/**
- * Shared icon family and source-specific iconography helpers.
- */
+/** Shared icon family and source-specific iconography helpers. */
 @Immutable
 object CadenceIcons {
-    val Back: ImageVector = Icons.AutoMirrored.Filled.ArrowBack
-    val Close: ImageVector = Icons.Default.Close
-    val More: ImageVector = Icons.Default.MoreVert
-    val Play: ImageVector = Icons.Default.PlayArrow
-    val Pause: ImageVector = Icons.Default.Pause
+  val Back: ImageVector = Icons.AutoMirrored.Filled.ArrowBack
+  val Close: ImageVector = Icons.Default.Close
+  val More: ImageVector = Icons.Default.MoreVert
+  val Play: ImageVector = Icons.Default.PlayArrow
+  val Pause: ImageVector = Icons.Default.Pause
 
-    fun forSource(sourceType: ContentSource, isBook: Boolean = false): ImageVector = when {
-        isBook -> Icons.Default.Book
-        sourceType == ContentSource.YOUTUBE_VIDEO -> Icons.Default.SmartDisplay
-        sourceType == ContentSource.YOUTUBE_CHANNEL -> Icons.Default.Podcasts
-        else -> Icons.Default.GraphicEq
+  fun forSource(sourceType: ContentSource, isBook: Boolean = false): ImageVector =
+    when {
+      isBook -> Icons.Default.Book
+      sourceType == ContentSource.YOUTUBE_VIDEO -> Icons.Default.SmartDisplay
+      sourceType == ContentSource.YOUTUBE_CHANNEL -> Icons.Default.Podcasts
+      else -> Icons.Default.GraphicEq
     }
 }

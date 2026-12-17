@@ -26,74 +26,71 @@ import androidx.compose.ui.unit.dp
 import com.oshostream.app.ui.design.CadenceTheme
 
 /**
- * Canonical frontmost feedback banner with opaque Surface2, polite live region,
- * and 48 dp Undo/Action target.
+ * Canonical frontmost feedback banner with opaque Surface2, polite live region, and 48 dp
+ * Undo/Action target.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CadenceFeedbackBanner(
-    message: String,
-    actionLabel: String?,
-    onAction: (() -> Unit)?,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+  message: String,
+  actionLabel: String?,
+  onAction: (() -> Unit)?,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-    val colors = CadenceTheme.colors
-    val spacing = CadenceTheme.spacing
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) {
-                onDismiss()
-                true
-            } else {
-                false
-            }
+  val colors = CadenceTheme.colors
+  val spacing = CadenceTheme.spacing
+  val dismissState =
+    rememberSwipeToDismissBoxState(
+      confirmValueChange = { value ->
+        if (value != SwipeToDismissBoxValue.Settled) {
+          onDismiss()
+          true
+        } else {
+          false
         }
+      }
     )
 
-    SwipeToDismissBox(
-        state = dismissState,
-        modifier = modifier,
-        backgroundContent = {}
+  SwipeToDismissBox(state = dismissState, modifier = modifier, backgroundContent = {}) {
+    Surface(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = spacing.gutterPhone, vertical = spacing.space8)
+          .semantics { liveRegion = LiveRegionMode.Polite }
+          .clickable(onClick = onDismiss),
+      shape = CadenceTheme.shapes.control,
+      color = colors.surface2,
+      border = BorderStroke(0.75.dp, colors.divider),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.gutterPhone, vertical = spacing.space8)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .clickable(onClick = onDismiss),
-            shape = CadenceTheme.shapes.control,
-            color = colors.surface2,
-            border = BorderStroke(0.75.dp, colors.divider)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .padding(start = spacing.space16, end = spacing.space8, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = message,
-                    style = CadenceTheme.typography.body,
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!actionLabel.isNullOrBlank() && onAction != null) {
-                    Spacer(modifier = Modifier.width(spacing.space8))
-                    CadenceTextButton(
-                        label = actionLabel,
-                        color = colors.accent,
-                        onClick = {
-                            onAction()
-                            onDismiss()
-                        }
-                    )
-                }
-            }
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(start = spacing.space16, end = spacing.space8, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = message,
+          style = CadenceTheme.typography.body,
+          color = colors.textPrimary,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+          Spacer(modifier = Modifier.width(spacing.space8))
+          CadenceTextButton(
+            label = actionLabel,
+            color = colors.accent,
+            onClick = {
+              onAction()
+              onDismiss()
+            },
+          )
         }
+      }
     }
+  }
 }

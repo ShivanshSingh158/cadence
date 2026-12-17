@@ -19,9 +19,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
-import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -45,8 +45,6 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -63,7 +61,9 @@ import com.oshostream.app.MainActivity
 import com.oshostream.app.OshoStreamApp
 import com.oshostream.app.data.local.HomeRecommendations
 import com.oshostream.app.data.remote.YouTubeSpokenClient
-import kotlinx.serialization.json.Json
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,1420 +76,1576 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import java.lang.ref.WeakReference
+import kotlinx.serialization.json.Json
 
 class OshoPlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaLibrarySession? = null
-    private val audioProcessor = MonoCenterAudioProcessor()
-    private val trimSilenceProcessor = TrimSilenceAudioProcessor()
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var retryJob: Job? = null
-    private var retryCount = 0
-    private var lastRetryMediaId: String? = null
-    private var lastRetryAtMs = 0L
-    private var audioManager: AudioManager? = null
-    private var audioDeviceCallback: AudioDeviceCallback? = null
-    private var currentRouteKey: String = "speaker"
-    private var currentDeviceName: String = "Phone Speaker"
-    private var currentClarityPreset: ClarityPreset = ClarityPreset.OFF
-    private var lastBroadcastAudioSessionId: Int = 0
-    private var lastAllowOffload: Boolean = false
-    private var lastPcmProcessingActive: Boolean = false
-    private var isVideoModeActive: Boolean = false
-    private var maxVideoHeight: Int = 1080
-    private var currentVideoHeight: Int = 0
-    private var lastVideoErrorFallback: Boolean = false
-    private var isRecoveringStream: Boolean = false
-    private var liveCapsuleController: LiveCapsuleOverlayController? = null
-    private var preloadManager: DefaultPreloadManager? = null
-    private var videoCapReleaseJob: Job? = null
+  private var mediaSession: MediaLibrarySession? = null
+  private val audioProcessor = MonoCenterAudioProcessor()
+  private val trimSilenceProcessor = TrimSilenceAudioProcessor()
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  private var retryJob: Job? = null
+  private var retryCount = 0
+  private var lastRetryMediaId: String? = null
+  private var lastRetryAtMs = 0L
+  private var audioManager: AudioManager? = null
+  private var audioDeviceCallback: AudioDeviceCallback? = null
+  private var currentRouteKey: String = "speaker"
+  private var currentDeviceName: String = "Phone Speaker"
+  private var currentClarityPreset: ClarityPreset = ClarityPreset.OFF
+  private var lastBroadcastAudioSessionId: Int = 0
+  private var lastAllowOffload: Boolean = false
+  private var lastPcmProcessingActive: Boolean = false
+  private var isVideoModeActive: Boolean = false
+  private var maxVideoHeight: Int = 1080
+  private var currentVideoHeight: Int = 0
+  private var lastVideoErrorFallback: Boolean = false
+  private var isRecoveringStream: Boolean = false
+  private var liveCapsuleController: LiveCapsuleOverlayController? = null
+  private var preloadManager: DefaultPreloadManager? = null
+  private var videoCapReleaseJob: Job? = null
+  @Volatile private var isVideoLoadProfileActive: Boolean = false
+  @Volatile private var isLocalOrCachedActive: Boolean = false
+
+  companion object {
     @Volatile
-    private var isVideoLoadProfileActive: Boolean = false
-    @Volatile
-    private var isLocalOrCachedActive: Boolean = false
+    var activeExoPlayer: ExoPlayer? = null
+      private set
 
-    companion object {
-        @Volatile
-        var activeExoPlayer: ExoPlayer? = null
-            private set
+    @Volatile private var activePreloadManager: DefaultPreloadManager? = null
 
-        @Volatile
-        private var activePreloadManager: DefaultPreloadManager? = null
+    private val preloadedMediaItemById = ConcurrentHashMap<String, MediaItem>()
+    private val creatingForPreload = ThreadLocal<Boolean>()
 
-        private val preloadedMediaItemById = ConcurrentHashMap<String, MediaItem>()
+    @Volatile var lastFrozenVideoFrame: Pair<String?, android.graphics.Bitmap>? = null
 
-        @Volatile
-        var lastFrozenVideoFrame: Pair<String?, android.graphics.Bitmap>? = null
+    private val _activePlayerFlow = MutableStateFlow<ExoPlayer?>(null)
+    val activePlayerFlow: StateFlow<ExoPlayer?> = _activePlayerFlow.asStateFlow()
 
-        private val _activePlayerFlow = MutableStateFlow<ExoPlayer?>(null)
-        val activePlayerFlow: StateFlow<ExoPlayer?> = _activePlayerFlow.asStateFlow()
+    @Volatile var activePlayerViewRef: WeakReference<androidx.media3.ui.PlayerView>? = null
 
-        @Volatile
-        var activePlayerViewRef: WeakReference<androidx.media3.ui.PlayerView>? = null
+    const val EXTRA_SEPARATE_VIDEO_MPD_URI = "cadence_separate_video_mpd_uri"
+    const val EXTRA_MUXED_VIDEO_FALLBACK_URL = "cadence_muxed_video_fallback_url"
 
-        const val EXTRA_SEPARATE_VIDEO_MPD_URI = "cadence_separate_video_mpd_uri"
-        const val EXTRA_MUXED_VIDEO_FALLBACK_URL = "cadence_muxed_video_fallback_url"
-
-        fun preloadNextItems(items: List<Pair<MediaItem, Long>>) {
-            val mgr = activePreloadManager ?: return
-            if (items.isEmpty()) return
-            runCatching {
-                preloadedMediaItemById.clear()
-                mgr.reset()
-                items.take(2).forEachIndexed { idx, (item, _) ->
-                    if (item.localConfiguration != null) {
-                        preloadedMediaItemById[item.mediaId] = item
-                        mgr.add(item, idx)
-                    }
-                }
-                mgr.setCurrentPlayingIndex(-1)
-                mgr.invalidate()
+    fun preloadNextItems(items: List<Pair<MediaItem, Long>>) {
+      val mgr = activePreloadManager ?: return
+      if (items.isEmpty()) return
+      runCatching {
+        preloadedMediaItemById.clear()
+        mgr.reset()
+        items.take(2).forEachIndexed { idx, (item, _) ->
+          if (item.localConfiguration != null) {
+            preloadedMediaItemById[item.mediaId] = item
+            creatingForPreload.set(true)
+            try {
+              mgr.add(item, idx)
+            } finally {
+              creatingForPreload.set(false)
             }
+          }
         }
-
-        const val CMD_SET_CLARITY_PRESET = "com.oshostream.app.SET_CLARITY_PRESET"
-        const val ARG_PRESET = "preset"
-        const val CMD_SET_SKIP_SILENCE = "com.oshostream.app.SET_SKIP_SILENCE"
-        const val CMD_SET_CENTERED_MONO = "com.oshostream.app.SET_CENTERED_MONO"
-        const val CMD_SET_EQ_BANDS = "com.oshostream.app.SET_EQ_BANDS"
-        const val CMD_SET_LOUDNESS_MODE = "com.oshostream.app.SET_LOUDNESS_MODE"
-        const val CMD_GET_DSP_TELEMETRY = "com.oshostream.app.GET_DSP_TELEMETRY"
-        const val CMD_SET_VIDEO_MODE = "com.oshostream.app.SET_VIDEO_MODE"
-        const val CMD_SET_VIDEO_QUALITY = "com.oshostream.app.SET_VIDEO_QUALITY"
-        const val CMD_SET_TRIM_SILENCE_MODE = "com.oshostream.app.SET_TRIM_SILENCE_MODE"
-        const val ARG_ENABLED = "enabled"
-        const val ARG_REOPEN_OFFLOAD = "reopen_offload"
-        const val ARG_PIN_EXACT_VIDEO = "pin_exact_video"
-        const val ARG_TRIM_MODE = "trim_mode"
-        const val ARG_VIDEO_HEIGHT = "video_height"
-        const val ARG_EQ_BANDS = "eq_bands"
-        const val ARG_EQ_PRESET = "eq_preset"
-        const val ARG_LOUDNESS_MODE = "loudness_mode"
-
-        const val EXTRA_ACTIVE_PRESET = "active_preset"
-        const val EXTRA_ROUTE_KEY = "route_key"
-        const val EXTRA_ROUTE_LABEL = "route_label"
-        const val EXTRA_BT_DEVICE_NAME = "bt_device_name"
-        const val EXTRA_LOUDNESS_MODE = "loudness_mode"
-        const val EXTRA_DSP_SAMPLE_RATE = "dsp_sample_rate"
-        const val EXTRA_DSP_CHANNELS = "dsp_channels"
-        const val EXTRA_DSP_FLOAT = "dsp_float"
-        const val EXTRA_DSP_GR_DB = "dsp_gr_db"
-        const val EXTRA_DSP_LEVEL_DB = "dsp_level_db"
-        const val EXTRA_DSP_FRAMES = "dsp_frames"
-        const val EXTRA_OFFLOAD_MODE = "dsp_offload_mode"
-        const val EXTRA_VIDEO_ACTIVE = "video_active"
-        const val EXTRA_VIDEO_HEIGHT = "video_height"
-        const val EXTRA_VIDEO_FALLBACK = "video_fallback"
-        const val EXTRA_RECOVERING = "stream_recovering"
-        const val EXTRA_DSP_TRIM_SAVED_MS = "dsp_trim_saved_ms"
-        const val EXTRA_TRIM_MODE = "dsp_trim_mode"
-
-        private const val BROWSE_ROOT = "osho_root"
-        private const val BROWSE_CONTINUE = "dir_continue"
-        private const val BROWSE_RECOMMENDED = "dir_recommended"
-        private const val BROWSE_MIXES = "dir_mixes"
-        private const val BROWSE_DOWNLOADS = "dir_downloads"
-        private const val BROWSE_PLAYLISTS = "dir_playlists"
-        private const val BROWSE_SAVED = "dir_saved"
-        private val browseJson = Json { ignoreUnknownKeys = true }
+        mgr.setCurrentPlayingIndex(-1)
+        mgr.invalidate()
+      }
     }
 
-    @OptIn(UnstableApi::class)
-    override fun onCreate() {
-        super.onCreate()
-        val app = application as OshoStreamApp
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        currentRouteKey = detectRouteKey(audioManager)
-        currentDeviceName = detectRouteDeviceName(audioManager, currentRouteKey)
-        currentClarityPreset = if (app.preferences.outputAwareClarityEnabled) {
-            app.preferences.getPresetForRoute(currentRouteKey)
-        } else {
-            app.preferences.lastClarityPreset
+    const val CMD_SET_CLARITY_PRESET = "com.oshostream.app.SET_CLARITY_PRESET"
+    const val ARG_PRESET = "preset"
+    const val CMD_SET_SKIP_SILENCE = "com.oshostream.app.SET_SKIP_SILENCE"
+    const val CMD_SET_CENTERED_MONO = "com.oshostream.app.SET_CENTERED_MONO"
+    const val CMD_SET_EQ_BANDS = "com.oshostream.app.SET_EQ_BANDS"
+    const val CMD_SET_LOUDNESS_MODE = "com.oshostream.app.SET_LOUDNESS_MODE"
+    const val CMD_GET_DSP_TELEMETRY = "com.oshostream.app.GET_DSP_TELEMETRY"
+    const val CMD_SET_VIDEO_MODE = "com.oshostream.app.SET_VIDEO_MODE"
+    const val CMD_SET_VIDEO_QUALITY = "com.oshostream.app.SET_VIDEO_QUALITY"
+    const val CMD_SET_TRIM_SILENCE_MODE = "com.oshostream.app.SET_TRIM_SILENCE_MODE"
+    const val ARG_ENABLED = "enabled"
+    const val ARG_REOPEN_OFFLOAD = "reopen_offload"
+    const val ARG_PIN_EXACT_VIDEO = "pin_exact_video"
+    const val ARG_TRIM_MODE = "trim_mode"
+    const val ARG_VIDEO_HEIGHT = "video_height"
+    const val ARG_EQ_BANDS = "eq_bands"
+    const val ARG_EQ_PRESET = "eq_preset"
+    const val ARG_LOUDNESS_MODE = "loudness_mode"
+
+    const val EXTRA_ACTIVE_PRESET = "active_preset"
+    const val EXTRA_ROUTE_KEY = "route_key"
+    const val EXTRA_ROUTE_LABEL = "route_label"
+    const val EXTRA_BT_DEVICE_NAME = "bt_device_name"
+    const val EXTRA_LOUDNESS_MODE = "loudness_mode"
+    const val EXTRA_DSP_SAMPLE_RATE = "dsp_sample_rate"
+    const val EXTRA_DSP_CHANNELS = "dsp_channels"
+    const val EXTRA_DSP_FLOAT = "dsp_float"
+    const val EXTRA_DSP_GR_DB = "dsp_gr_db"
+    const val EXTRA_DSP_LEVEL_DB = "dsp_level_db"
+    const val EXTRA_DSP_FRAMES = "dsp_frames"
+    const val EXTRA_OFFLOAD_MODE = "dsp_offload_mode"
+    const val EXTRA_VIDEO_ACTIVE = "video_active"
+    const val EXTRA_VIDEO_HEIGHT = "video_height"
+    const val EXTRA_VIDEO_FALLBACK = "video_fallback"
+    const val EXTRA_RECOVERING = "stream_recovering"
+    const val EXTRA_DSP_TRIM_SAVED_MS = "dsp_trim_saved_ms"
+    const val EXTRA_TRIM_MODE = "dsp_trim_mode"
+
+    private const val BROWSE_ROOT = "osho_root"
+    private const val BROWSE_CONTINUE = "dir_continue"
+    private const val BROWSE_RECOMMENDED = "dir_recommended"
+    private const val BROWSE_MIXES = "dir_mixes"
+    private const val BROWSE_DOWNLOADS = "dir_downloads"
+    private const val BROWSE_PLAYLISTS = "dir_playlists"
+    private const val BROWSE_SAVED = "dir_saved"
+    private val browseJson = Json { ignoreUnknownKeys = true }
+  }
+
+  @OptIn(UnstableApi::class)
+  override fun onCreate() {
+    super.onCreate()
+    val app = application as OshoStreamApp
+    audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    currentRouteKey = detectRouteKey(audioManager)
+    currentDeviceName = detectRouteDeviceName(audioManager, currentRouteKey)
+    currentClarityPreset =
+      if (app.preferences.outputAwareClarityEnabled) {
+        app.preferences.getPresetForRoute(currentRouteKey)
+      } else {
+        app.preferences.lastClarityPreset
+      }
+    audioProcessor.monoEnabled = app.preferences.centeredMonoEnabled
+    audioProcessor.clarityPreset = currentClarityPreset
+    audioProcessor.eqBandsDb = app.preferences.eqBandsDb10
+    audioProcessor.loudnessMode =
+      runCatching { LoudnessMode.valueOf(app.preferences.loudnessMode.uppercase()) }
+        .getOrDefault(LoudnessMode.OFF)
+    trimSilenceProcessor.trimMode =
+      runCatching { TrimSilenceMode.valueOf(app.preferences.trimSilenceMode.uppercase()) }
+        .getOrDefault(TrimSilenceMode.OFF)
+
+    val audioAttributes =
+      AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
+
+    ExoCacheProvider.setSaverPacketMode(app.preferences.streamQualityMode == "saver")
+
+    val sharedAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
+    val audioLoadControl =
+      DefaultLoadControl.Builder()
+        .setAllocator(sharedAllocator)
+        .setBufferDurationsMs(20_000, 45_000, 150, 800)
+        .setBackBuffer(30_000, false)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
+    val videoLoadControl =
+      DefaultLoadControl.Builder()
+        .setAllocator(sharedAllocator)
+        .setBufferDurationsMs(10_000, 25_000, 300, 1_100)
+        .setTargetBufferBytes(16 * 1024 * 1024)
+        .setBackBuffer(15_000, false)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+    val loadControl =
+      object : LoadControl {
+        private fun activeDelegate(): DefaultLoadControl =
+          if (isVideoLoadProfileActive) videoLoadControl else audioLoadControl
+
+        override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+          audioLoadControl.onPrepared(playerId)
+          videoLoadControl.onPrepared(playerId)
         }
-        audioProcessor.monoEnabled = app.preferences.centeredMonoEnabled
-        audioProcessor.clarityPreset = currentClarityPreset
-        audioProcessor.eqBandsDb = app.preferences.eqBandsDb10
-        audioProcessor.loudnessMode = runCatching {
-            LoudnessMode.valueOf(app.preferences.loudnessMode.uppercase())
-        }.getOrDefault(LoudnessMode.OFF)
-        trimSilenceProcessor.trimMode = runCatching {
-            TrimSilenceMode.valueOf(app.preferences.trimSilenceMode.uppercase())
-        }.getOrDefault(TrimSilenceMode.OFF)
 
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-
-        ExoCacheProvider.setSaverPacketMode(app.preferences.streamQualityMode == "saver")
-
-        val sharedAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
-        val audioLoadControl = DefaultLoadControl.Builder()
-            .setAllocator(sharedAllocator)
-            .setBufferDurationsMs(20_000, 45_000, 150, 800)
-            .setBackBuffer(30_000, false)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        val videoLoadControl = DefaultLoadControl.Builder()
-            .setAllocator(sharedAllocator)
-            .setBufferDurationsMs(10_000, 25_000, 300, 1_100)
-            .setTargetBufferBytes(16 * 1024 * 1024)
-            .setBackBuffer(15_000, false)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
-        val loadControl = object : LoadControl {
-            private fun activeDelegate(): DefaultLoadControl =
-                if (isVideoLoadProfileActive) videoLoadControl else audioLoadControl
-
-            override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
-                audioLoadControl.onPrepared(playerId)
-                videoLoadControl.onPrepared(playerId)
-            }
-
-            override fun onTracksSelected(
-                parameters: LoadControl.Parameters,
-                trackGroups: TrackGroupArray,
-                trackSelections: Array<out ExoTrackSelection?>
-            ) {
-                activeDelegate().onTracksSelected(parameters, trackGroups, trackSelections)
-            }
-
-            override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
-                audioLoadControl.onStopped(playerId)
-                videoLoadControl.onStopped(playerId)
-            }
-
-            override fun onReleased(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
-                audioLoadControl.onReleased(playerId)
-                videoLoadControl.onReleased(playerId)
-            }
-
-            override fun getAllocator(): Allocator = sharedAllocator
-
-            override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long =
-                activeDelegate().getBackBufferDurationUs(playerId)
-
-            override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean =
-                activeDelegate().retainBackBufferFromKeyframe(playerId)
-
-            override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
-                activeDelegate().shouldContinueLoading(parameters)
-
-            override fun shouldContinuePreloading(
-                timeline: androidx.media3.common.Timeline,
-                mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
-                bufferedDurationUs: Long
-            ): Boolean = bufferedDurationUs < 2_000_000L
-
-            override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-                // Spotify-inspired fast-start for local/cached audio without starving streaming video
-                if (!isVideoLoadProfileActive && isLocalOrCachedActive && !parameters.rebuffering) {
-                    val minCachedStartUs = 80_000L
-                    val effectiveBufferedUs = (parameters.bufferedDurationUs / parameters.playbackSpeed).toLong()
-                    if (effectiveBufferedUs >= minCachedStartUs) return true
-                }
-                return activeDelegate().shouldStartPlayback(parameters)
-            }
+        override fun onTracksSelected(
+          parameters: LoadControl.Parameters,
+          trackGroups: TrackGroupArray,
+          trackSelections: Array<out ExoTrackSelection?>,
+        ) {
+          activeDelegate().onTracksSelected(parameters, trackGroups, trackSelections)
         }
 
-        val playbackHttpClient = app.oshoClient.httpClient.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
-            .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
-            .build()
+        override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+          audioLoadControl.onStopped(playerId)
+          videoLoadControl.onStopped(playerId)
+        }
 
-        val cacheDataSourceFactory = ExoCacheProvider.buildDataSourceFactory(
-            context = this,
-            okHttpClient = playbackHttpClient,
-            uriResolver = { spec ->
-                val uriStr = spec.uri.toString()
-                val cacheKey = spec.key ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
-                val nowSec = System.currentTimeMillis() / 1000L
-                if (cacheKey != null &&
-                    (cacheKey.startsWith("ytv_t:") || cacheKey.startsWith("ytv:") || cacheKey.startsWith("ytv_orig:")) &&
-                    !uriStr.startsWith("file:") &&
-                    !uriStr.startsWith("data:") &&
-                    !uriStr.startsWith("${DashManifestBuilder.MPD_SCHEME}:")
-                ) {
-                    val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
-                    if (expSec != null && nowSec >= expSec - 120L) {
-                        val (ytTarget, trackKey) = if (cacheKey.startsWith("ytv_t:")) {
-                            val parts = cacheKey.removePrefix("ytv_t:").split(":", limit = 2)
-                            "ytv:${parts[0]}" to parts.getOrNull(1)
-                        } else {
-                            cacheKey to null
-                        }
-                        val fresh = runCatching {
-                            runBlocking {
-                                app.youtubeClient.resolveAudioStreamUrl(
-                                    videoIdOrSlug = ytTarget,
-                                    dataSaver = app.preferences.streamQualityMode == "saver",
-                                    forceRefresh = true,
-                                    preferredTrackKey = trackKey
-                                )
-                            }
-                        }.getOrNull()
-                        if (!fresh.isNullOrBlank()) {
-                            ExoCacheProvider.registerStreamCacheKey(fresh, cacheKey)
-                            return@buildDataSourceFactory spec.buildUpon()
-                                .setUri(Uri.parse(fresh))
-                                .setKey(cacheKey)
-                                .build()
-                        }
-                    }
-                } else if (ExoCacheProvider.isUncachedVideoUrl(uriStr)) {
-                    val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
-                    val epSlug = ExoCacheProvider.lookupVideoEpisodeKey(uriStr)
-                    if (expSec != null && nowSec >= expSec - 120L && !epSlug.isNullOrBlank()) {
-                        val reqItag = spec.uri.getQueryParameter("itag")?.toIntOrNull()
-                        val freshVid = runCatching {
-                            runBlocking {
-                                app.youtubeClient.resolveVideoTracks(epSlug, forceRefresh = true)
-                            }
-                        }.getOrNull()
-                        val picked = freshVid?.firstOrNull { reqItag == null || it.itag == reqItag }
-                            ?: freshVid?.firstOrNull()
-                        if (picked != null && picked.streamUrl.isNotBlank()) {
-                            ExoCacheProvider.registerUncachedVideoUrl(picked.streamUrl)
-                            ExoCacheProvider.registerVideoEpisodeKey(picked.streamUrl, epSlug)
-                            return@buildDataSourceFactory spec.buildUpon()
-                                .setUri(Uri.parse(picked.streamUrl))
-                                .build()
-                        }
-                    }
+        override fun onReleased(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+          audioLoadControl.onReleased(playerId)
+          videoLoadControl.onReleased(playerId)
+        }
+
+        override fun getAllocator(): Allocator = sharedAllocator
+
+        override fun getBackBufferDurationUs(
+          playerId: androidx.media3.exoplayer.analytics.PlayerId
+        ): Long = activeDelegate().getBackBufferDurationUs(playerId)
+
+        override fun retainBackBufferFromKeyframe(
+          playerId: androidx.media3.exoplayer.analytics.PlayerId
+        ): Boolean = activeDelegate().retainBackBufferFromKeyframe(playerId)
+
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+          activeDelegate().shouldContinueLoading(parameters)
+
+        override fun shouldContinuePreloading(
+          timeline: androidx.media3.common.Timeline,
+          mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+          bufferedDurationUs: Long,
+        ): Boolean = bufferedDurationUs < 2_000_000L
+
+        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+          // Spotify-inspired fast-start for local/cached audio without starving streaming video
+          if (!isVideoLoadProfileActive && isLocalOrCachedActive && !parameters.rebuffering) {
+            val minCachedStartUs = 80_000L
+            val effectiveBufferedUs =
+              (parameters.bufferedDurationUs / parameters.playbackSpeed).toLong()
+            if (effectiveBufferedUs >= minCachedStartUs) return true
+          }
+          return activeDelegate().shouldStartPlayback(parameters)
+        }
+      }
+
+    val playbackHttpClient =
+      app.oshoClient.httpClient
+        .newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
+        .build()
+
+    val cacheDataSourceFactory =
+      ExoCacheProvider.buildDataSourceFactory(
+        context = this,
+        okHttpClient = playbackHttpClient,
+        uriResolver = { spec ->
+          val uriStr = spec.uri.toString()
+          val cacheKey = spec.key ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
+          val nowSec = System.currentTimeMillis() / 1000L
+          if (
+            cacheKey != null &&
+              (cacheKey.startsWith("ytv_t:") ||
+                cacheKey.startsWith("ytv:") ||
+                cacheKey.startsWith("ytv_orig:")) &&
+              !uriStr.startsWith("file:") &&
+              !uriStr.startsWith("data:") &&
+              !uriStr.startsWith("${DashManifestBuilder.MPD_SCHEME}:")
+          ) {
+            val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
+            if (expSec != null && nowSec >= expSec - 120L) {
+              val (ytTarget, trackKey) =
+                if (cacheKey.startsWith("ytv_t:")) {
+                  val parts = cacheKey.removePrefix("ytv_t:").split(":", limit = 2)
+                  "ytv:${parts[0]}" to parts.getOrNull(1)
+                } else {
+                  cacheKey to null
                 }
-                spec
+              val fresh =
+                runCatching {
+                    runBlocking {
+                      app.youtubeClient.resolveAudioStreamUrl(
+                        videoIdOrSlug = ytTarget,
+                        dataSaver = app.preferences.streamQualityMode == "saver",
+                        forceRefresh = true,
+                        preferredTrackKey = trackKey,
+                      )
+                    }
+                  }
+                  .getOrNull()
+              if (!fresh.isNullOrBlank()) {
+                ExoCacheProvider.registerStreamCacheKey(fresh, cacheKey)
+                return@buildDataSourceFactory spec
+                  .buildUpon()
+                  .setUri(Uri.parse(fresh))
+                  .setKey(cacheKey)
+                  .build()
+              }
             }
-        )
-        val extractorsFactory = DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
-            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+          } else if (ExoCacheProvider.isUncachedVideoUrl(uriStr)) {
+            val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
+            val epSlug = ExoCacheProvider.lookupVideoEpisodeKey(uriStr)
+            if (expSec != null && nowSec >= expSec - 120L && !epSlug.isNullOrBlank()) {
+              val reqItag = spec.uri.getQueryParameter("itag")?.toIntOrNull()
+              val freshVid =
+                runCatching {
+                    runBlocking {
+                      app.youtubeClient.resolveVideoTracks(epSlug, forceRefresh = true)
+                    }
+                  }
+                  .getOrNull()
+              val picked =
+                freshVid?.firstOrNull { reqItag == null || it.itag == reqItag }
+                  ?: freshVid?.firstOrNull()
+              if (picked != null && picked.streamUrl.isNotBlank()) {
+                ExoCacheProvider.registerUncachedVideoUrl(picked.streamUrl)
+                ExoCacheProvider.registerVideoEpisodeKey(picked.streamUrl, epSlug)
+                return@buildDataSourceFactory spec
+                  .buildUpon()
+                  .setUri(Uri.parse(picked.streamUrl))
+                  .build()
+              }
+            }
+          }
+          spec
+        },
+      )
+    val extractorsFactory =
+      DefaultExtractorsFactory()
+        .setConstantBitrateSeekingEnabled(true)
+        .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
 
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(audioProcessor, trimSilenceProcessor))
+    val renderersFactory =
+      object : DefaultRenderersFactory(this) {
+          override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+          ): AudioSink {
+            return DefaultAudioSink.Builder(context)
+              .setEnableFloatOutput(enableFloatOutput)
+              .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+              .setAudioProcessors(arrayOf(audioProcessor, trimSilenceProcessor))
+              .build()
+          }
+        }
+        .setEnableDecoderFallback(true)
+
+    val seekBackMs = (app.preferences.skipBackSec * 1000L).coerceIn(5_000L, 60_000L)
+    val seekFwdMs = (app.preferences.skipForwardSec * 1000L).coerceIn(5_000L, 60_000L)
+    val bandwidthMeter =
+      DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(3_000_000L).build()
+    val adaptiveFactory =
+      AdaptiveTrackSelection.Factory(
+        /* minDurationForQualityIncreaseMs = */ 2_000,
+        /* maxDurationForQualityDecreaseMs = */ 10_000,
+        /* minDurationToRetainAfterDiscardMs = */ 10_000,
+        /* bandwidthFraction = */ 0.80f,
+      )
+
+    val fastFailoverPolicy =
+      object : DefaultLoadErrorHandlingPolicy(2) {
+        override fun getRetryDelayMsFor(
+          loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
+        ): Long {
+          val httpErr = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
+          if (httpErr != null && httpErr.responseCode in setOf(403, 404, 410)) {
+            // Dead/expired signed URL: never waste 6-15s retrying the same rejected CDN token
+            return C.TIME_UNSET
+          }
+          return ((loadErrorInfo.errorCount - 1L).coerceAtLeast(0L) * 350L + 250L).coerceAtMost(
+            1_000L
+          )
+        }
+      }
+
+    val rawMediaSourceFactory =
+      DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory)
+        .setLoadErrorHandlingPolicy(fastFailoverPolicy)
+
+    val preloadAwareMediaSourceFactory =
+      object : MediaSource.Factory {
+        override fun setDrmSessionManagerProvider(
+          drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+        ): MediaSource.Factory {
+          rawMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
+          return this
+        }
+
+        override fun setLoadErrorHandlingPolicy(
+          loadErrorHandlingPolicy: LoadErrorHandlingPolicy
+        ): MediaSource.Factory {
+          rawMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+          return this
+        }
+
+        override fun getSupportedTypes(): IntArray = rawMediaSourceFactory.supportedTypes
+
+        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+          val extras = mediaItem.mediaMetadata.extras
+          val sepVideoMpd =
+            extras?.getString(EXTRA_SEPARATE_VIDEO_MPD_URI)?.takeIf { it.isNotBlank() }
+          if (sepVideoMpd != null) {
+            val cleanAudioItem =
+              mediaItem
+                .buildUpon()
+                .setMediaMetadata(
+                  mediaItem.mediaMetadata
+                    .buildUpon()
+                    .setExtras(Bundle(extras).apply { remove(EXTRA_SEPARATE_VIDEO_MPD_URI) })
                     .build()
+                )
+                .build()
+            val videoOnlyItem =
+              MediaItem.Builder()
+                .setMediaId("${mediaItem.mediaId}_v")
+                .setUri(Uri.parse(sepVideoMpd))
+                .setMimeType(MimeTypes.APPLICATION_MPD)
+                .build()
+            return MergingMediaSource(
+              true,
+              true,
+              rawMediaSourceFactory.createMediaSource(cleanAudioItem),
+              rawMediaSourceFactory.createMediaSource(videoOnlyItem),
+            )
+          }
+          val muxedFallback =
+            extras?.getString(EXTRA_MUXED_VIDEO_FALLBACK_URL)?.takeIf { it.isNotBlank() }
+          if (muxedFallback != null) {
+            val cleanAudioItem =
+              mediaItem
+                .buildUpon()
+                .setMediaMetadata(
+                  mediaItem.mediaMetadata
+                    .buildUpon()
+                    .setExtras(Bundle(extras).apply { remove(EXTRA_MUXED_VIDEO_FALLBACK_URL) })
+                    .build()
+                )
+                .build()
+            val muxedItem =
+              MediaItem.Builder()
+                .setMediaId("${mediaItem.mediaId}_mv")
+                .setUri(Uri.parse(muxedFallback))
+                .build()
+            return MergingMediaSource(
+              true,
+              true,
+              rawMediaSourceFactory.createMediaSource(cleanAudioItem),
+              FilteringMediaSource(
+                rawMediaSourceFactory.createMediaSource(muxedItem),
+                C.TRACK_TYPE_VIDEO,
+              ),
+            )
+          }
+          if (creatingForPreload.get() != true) {
+            val preloaded =
+              preloadManager?.getMediaSource(mediaItem)
+                ?: preloadedMediaItemById[mediaItem.mediaId]
+                  ?.takeIf { it.localConfiguration?.uri == mediaItem.localConfiguration?.uri }
+                  ?.let { preloadManager?.getMediaSource(it) }
+            if (preloaded != null) {
+              return preloaded
             }
-        }.setEnableDecoderFallback(true)
+          }
+          return rawMediaSourceFactory.createMediaSource(mediaItem)
+        }
+      }
 
-        val seekBackMs = (app.preferences.skipBackSec * 1000L).coerceIn(5_000L, 60_000L)
-        val seekFwdMs = (app.preferences.skipForwardSec * 1000L).coerceIn(5_000L, 60_000L)
-        val bandwidthMeter = DefaultBandwidthMeter.Builder(this)
-            .setInitialBitrateEstimate(3_000_000L)
-            .build()
-        val adaptiveFactory = AdaptiveTrackSelection.Factory(
-            /* minDurationForQualityIncreaseMs = */ 2_000,
-            /* maxDurationForQualityDecreaseMs = */ 10_000,
-            /* minDurationToRetainAfterDiscardMs = */ 10_000,
-            /* bandwidthFraction = */ 0.80f
+    val preloadTargetControl =
+      TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> { idx ->
+        when (idx) {
+          0 -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, 2_000L)
+          1 -> DefaultPreloadManager.PreloadStatus.TRACKS_SELECTED
+          else -> null
+        }
+      }
+    val preloadBuilder =
+      DefaultPreloadManager.Builder(this, preloadTargetControl)
+        .setMediaSourceFactory(preloadAwareMediaSourceFactory)
+        .setRenderersFactory(renderersFactory)
+        .setTrackSelectorFactory { ctx -> DefaultTrackSelector(ctx, adaptiveFactory) }
+        .setBandwidthMeter(bandwidthMeter)
+        .setLoadControl(loadControl)
+
+    val exoBuilder =
+      ExoPlayer.Builder(this, renderersFactory)
+        .setAudioAttributes(audioAttributes, true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(seekBackMs)
+        .setSeekForwardIncrementMs(seekFwdMs)
+    val player =
+      preloadBuilder.buildExoPlayer(exoBuilder).also { exo ->
+        activeExoPlayer = exo
+        _activePlayerFlow.value = exo
+        updateVideoTrackSelection(
+          exo,
+          enabled = false,
+          capHeight = maxVideoHeight,
+          reopenOffload = false,
         )
-        val trackSelector = DefaultTrackSelector(this, adaptiveFactory)
+        updateAudioOffload(exo, reopenOnPcmSwitch = false)
+      }
+    preloadManager = preloadBuilder.build().also { activePreloadManager = it }
 
-        val fastFailoverPolicy = object : DefaultLoadErrorHandlingPolicy(2) {
-            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-                val httpErr = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
-                if (httpErr != null && httpErr.responseCode in setOf(403, 404, 410)) {
-                    // Dead/expired signed URL: never waste 6-15s retrying the same rejected CDN token
-                    return C.TIME_UNSET
-                }
-                return ((loadErrorInfo.errorCount - 1L).coerceAtLeast(0L) * 350L + 250L).coerceAtMost(1_000L)
-            }
+    player.addListener(OshoAudioFocusListener(this, player))
+    player.addListener(
+      object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+          broadcastAudioSessionClose(lastBroadcastAudioSessionId)
+          lastBroadcastAudioSessionId = audioSessionId
+          broadcastAudioSessionOpen(audioSessionId)
         }
 
-        val rawMediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory)
-            .setLoadErrorHandlingPolicy(fastFailoverPolicy)
-
-        val creatingForPreload = ThreadLocal<Boolean>()
-        val preloadAwareMediaSourceFactory = object : MediaSource.Factory {
-            override fun setDrmSessionManagerProvider(
-                drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
-            ): MediaSource.Factory {
-                rawMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
-                return this
-            }
-
-            override fun setLoadErrorHandlingPolicy(
-                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
-            ): MediaSource.Factory {
-                rawMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-                return this
-            }
-
-            override fun getSupportedTypes(): IntArray = rawMediaSourceFactory.supportedTypes
-
-            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                val extras = mediaItem.mediaMetadata.extras
-                val sepVideoMpd = extras?.getString(EXTRA_SEPARATE_VIDEO_MPD_URI)?.takeIf { it.isNotBlank() }
-                if (sepVideoMpd != null) {
-                    val cleanAudioItem = mediaItem.buildUpon()
-                        .setMediaMetadata(
-                            mediaItem.mediaMetadata.buildUpon()
-                                .setExtras(Bundle(extras).apply { remove(EXTRA_SEPARATE_VIDEO_MPD_URI) })
-                                .build()
-                        )
-                        .build()
-                    val videoOnlyItem = MediaItem.Builder()
-                        .setMediaId("${mediaItem.mediaId}_v")
-                        .setUri(Uri.parse(sepVideoMpd))
-                        .setMimeType(MimeTypes.APPLICATION_MPD)
-                        .build()
-                    return MergingMediaSource(
-                        true,
-                        true,
-                        rawMediaSourceFactory.createMediaSource(cleanAudioItem),
-                        rawMediaSourceFactory.createMediaSource(videoOnlyItem)
-                    )
-                }
-                val muxedFallback = extras?.getString(EXTRA_MUXED_VIDEO_FALLBACK_URL)?.takeIf { it.isNotBlank() }
-                if (muxedFallback != null) {
-                    val cleanAudioItem = mediaItem.buildUpon()
-                        .setMediaMetadata(
-                            mediaItem.mediaMetadata.buildUpon()
-                                .setExtras(Bundle(extras).apply { remove(EXTRA_MUXED_VIDEO_FALLBACK_URL) })
-                                .build()
-                        )
-                        .build()
-                    val muxedItem = MediaItem.Builder()
-                        .setMediaId("${mediaItem.mediaId}_mv")
-                        .setUri(Uri.parse(muxedFallback))
-                        .build()
-                    return MergingMediaSource(
-                        true,
-                        true,
-                        rawMediaSourceFactory.createMediaSource(cleanAudioItem),
-                        FilteringMediaSource(rawMediaSourceFactory.createMediaSource(muxedItem), C.TRACK_TYPE_VIDEO)
-                    )
-                }
-                if (creatingForPreload.get() != true) {
-                    val preloaded = preloadManager?.getMediaSource(mediaItem)
-                        ?: preloadedMediaItemById[mediaItem.mediaId]
-                            ?.takeIf { it.localConfiguration?.uri == mediaItem.localConfiguration?.uri }
-                            ?.let { preloadManager?.getMediaSource(it) }
-                    if (preloaded != null) {
-                        return preloaded
-                    }
-                }
-                return rawMediaSourceFactory.createMediaSource(mediaItem)
-            }
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+          if (videoSize.height > 0 && currentVideoHeight != videoSize.height) {
+            currentVideoHeight = videoSize.height
+            publishDspExtras()
+          }
         }
 
-        val preloadTargetControl = TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> { idx ->
-            when (idx) {
-                0 -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, 2_000L)
-                1 -> DefaultPreloadManager.PreloadStatus.TRACKS_SELECTED
-                else -> null
-            }
+        override fun onTracksChanged(tracks: Tracks) {
+          val activeHeight =
+            tracks.groups
+              .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+              ?.getTrackFormat(0)
+              ?.height
+              ?.takeIf { it > 0 } ?: 0
+          if (activeHeight != currentVideoHeight) {
+            currentVideoHeight = if (isVideoModeActive) activeHeight else 0
+            publishDspExtras()
+          }
         }
-        val preloadSourceWrapperFactory = object : MediaSource.Factory {
-            override fun setDrmSessionManagerProvider(
-                drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
-            ): MediaSource.Factory = this
-            override fun setLoadErrorHandlingPolicy(
-                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
-            ): MediaSource.Factory = this
-            override fun getSupportedTypes(): IntArray = rawMediaSourceFactory.supportedTypes
-            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                creatingForPreload.set(true)
-                return try {
-                    preloadAwareMediaSourceFactory.createMediaSource(mediaItem)
-                } finally {
-                    creatingForPreload.set(false)
-                }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+          if (playbackState == Player.STATE_READY) {
+            if (isRecoveringStream) {
+              isRecoveringStream = false
+              publishDspExtras()
             }
+            if (
+              retryCount > 0 &&
+                lastRetryAtMs > 0L &&
+                System.currentTimeMillis() - lastRetryAtMs >= 15_000L
+            ) {
+              retryCount = 0
+            }
+          }
         }
-        val preloadBuilder = DefaultPreloadManager.Builder(this, preloadTargetControl)
-            .setMediaSourceFactory(preloadSourceWrapperFactory)
-            .setRenderersFactory(renderersFactory)
-            .setTrackSelectorFactory { trackSelector }
-            .setBandwidthMeter(bandwidthMeter)
-            .setLoadControl(loadControl)
 
-        val exoBuilder = ExoPlayer.Builder(this, renderersFactory)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setSeekBackIncrementMs(seekBackMs)
-            .setSeekForwardIncrementMs(seekFwdMs)
-        val player = preloadBuilder.buildExoPlayer(exoBuilder)
-            .also { exo ->
-                activeExoPlayer = exo
-                _activePlayerFlow.value = exo
-                updateVideoTrackSelection(exo, enabled = false, capHeight = maxVideoHeight, reopenOffload = false)
-                updateAudioOffload(exo, reopenOnPcmSwitch = false)
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+          val newId = mediaItem?.mediaId ?: ""
+          val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+          val cKey =
+            mediaItem?.localConfiguration?.customCacheKey
+              ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
+          isLocalOrCachedActive =
+            uriStr.startsWith("file:") ||
+              uriStr.startsWith("content:") ||
+              (!cKey.isNullOrBlank() &&
+                ExoCacheProvider.hasHeadPacketCached(this@OshoPlaybackService, cKey))
+          if (newId != lastRetryMediaId) {
+            retryJob?.cancel()
+            retryJob = null
+            lastRetryMediaId = newId
+            retryCount = 0
+            lastVideoErrorFallback = false
+            if (isRecoveringStream) {
+              isRecoveringStream = false
+              publishDspExtras()
             }
-        preloadManager = preloadBuilder.build().also { activePreloadManager = it }
+          }
+        }
 
-        player.addListener(OshoAudioFocusListener(this, player))
-        player.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                broadcastAudioSessionClose(lastBroadcastAudioSessionId)
-                lastBroadcastAudioSessionId = audioSessionId
-                broadcastAudioSessionOpen(audioSessionId)
+        override fun onPlayerError(error: PlaybackException) {
+          if (player.mediaItemCount == 0) return
+          val curItem = player.currentMediaItem
+          val mediaId = curItem?.mediaId ?: ""
+          if (mediaId != lastRetryMediaId) {
+            lastRetryMediaId = mediaId
+            retryCount = 0
+          }
+          if (retryCount >= 3) {
+            if (isRecoveringStream) {
+              isRecoveringStream = false
+              publishDspExtras()
             }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.height > 0 && currentVideoHeight != videoSize.height) {
-                    currentVideoHeight = videoSize.height
-                    publishDspExtras()
+            return
+          }
+          val resumePos = player.currentPosition.coerceAtLeast(0L)
+          val attempt = ++retryCount
+          lastRetryAtMs = System.currentTimeMillis()
+          isRecoveringStream = true
+          publishDspExtras()
+          retryJob?.cancel()
+          retryJob =
+            serviceScope.launch {
+              if (attempt == 1) delay(120L) else delay(attempt * 350L)
+              if (player.currentMediaItem?.mediaId != mediaId) return@launch
+              val curUri = curItem?.localConfiguration?.uri?.toString()
+              val curCacheKey =
+                curItem?.localConfiguration?.customCacheKey
+                  ?: curUri?.let { ExoCacheProvider.lookupStreamCacheKey(it) }
+              if (
+                attempt == 1 &&
+                  !curCacheKey.isNullOrBlank() &&
+                  curUri != null &&
+                  !curUri.startsWith("file:")
+              ) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                  ExoCacheProvider.evictCacheKey(this@OshoPlaybackService, curCacheKey)
                 }
-            }
+              }
+              val isYt = YouTubeSpokenClient.isYouTubeSlug(mediaId) || mediaId.startsWith("ytv:")
+              if (isYt && curItem != null) {
+                // Never downgrade audio quality to Data Saver solely because a video track failed
+                val useFallbackSaver =
+                  (app.preferences.streamQualityMode == "saver") ||
+                    (!isVideoModeActive && attempt >= 2)
+                val curTrackKey =
+                  if (curCacheKey?.startsWith("ytv_t:") == true) {
+                    curCacheKey.removePrefix("ytv_t:").substringAfter(":", "").ifBlank { null }
+                  } else null
+                // Alternate extraction clients immediately on recovery so we never loop on the same
+                // failing client
+                val bundle =
+                  app.youtubeClient.resolveFreshPlaybackBundle(
+                    videoIdOrSlug = mediaId,
+                    dataSaver = useFallbackSaver,
+                    preferredTrackKey = curTrackKey,
+                    preferWebCipher = (attempt % 2 == 1),
+                  )
+                if (player.currentMediaItem?.mediaId != mediaId) return@launch
 
-            override fun onTracksChanged(tracks: Tracks) {
-                val activeHeight = tracks.groups
-                    .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
-                    ?.getTrackFormat(0)
-                    ?.height
-                    ?.takeIf { it > 0 } ?: 0
-                if (activeHeight != currentVideoHeight) {
-                    currentVideoHeight = if (isVideoModeActive) activeHeight else 0
-                    publishDspExtras()
+                val freshAudio = bundle.audioTrack
+                val ytId =
+                  mediaId
+                    .removePrefix("ytv_t:")
+                    .removePrefix("ytv_orig:")
+                    .removePrefix("ytv:")
+                    .removePrefix("ytc_ep:")
+                    .substringBefore(":")
+                val resolvedCacheKey =
+                  curCacheKey ?: freshAudio?.trackKey?.let { "ytv_t:$ytId:$it" }
+
+                if (freshAudio != null && !resolvedCacheKey.isNullOrBlank()) {
+                  ExoCacheProvider.registerStreamCacheKey(freshAudio.streamUrl, resolvedCacheKey)
                 }
-            }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    if (isRecoveringStream) {
-                        isRecoveringStream = false
-                        publishDspExtras()
-                    }
-                    if (retryCount > 0 &&
-                        lastRetryAtMs > 0L &&
-                        System.currentTimeMillis() - lastRetryAtMs >= 15_000L
-                    ) {
-                        retryCount = 0
-                    }
-                }
-            }
-
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val newId = mediaItem?.mediaId ?: ""
-                val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
-                val cKey = mediaItem?.localConfiguration?.customCacheKey
-                    ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
-                isLocalOrCachedActive = uriStr.startsWith("file:") ||
-                    uriStr.startsWith("content:") ||
-                    (!cKey.isNullOrBlank() && ExoCacheProvider.hasHeadPacketCached(this@OshoPlaybackService, cKey))
-                if (newId != lastRetryMediaId) {
-                    retryJob?.cancel()
-                    retryJob = null
-                    lastRetryMediaId = newId
-                    retryCount = 0
+                // On attempt 1, preserve Video Mode cleanly by rebuilding the fresh Dual
+                // Audio+Video MPD!
+                if (
+                  isVideoModeActive &&
+                    attempt == 1 &&
+                    freshAudio != null &&
+                    bundle.videoTracks.isNotEmpty()
+                ) {
+                  bundle.videoTracks.forEach { vt ->
+                    ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
+                    ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, mediaId)
+                  }
+                  val effDur =
+                    freshAudio.durationMs.takeIf { it > 0L }
+                      ?: player.duration.takeIf { it > 0L }
+                      ?: 0L
+                  val dualUri =
+                    DashManifestBuilder.buildDualDataUri(freshAudio, bundle.videoTracks, effDur)
+                  if (dualUri != null) {
                     lastVideoErrorFallback = false
-                    if (isRecoveringStream) {
-                        isRecoveringStream = false
-                        publishDspExtras()
-                    }
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                if (player.mediaItemCount == 0) return
-                val curItem = player.currentMediaItem
-                val mediaId = curItem?.mediaId ?: ""
-                if (mediaId != lastRetryMediaId) {
-                    lastRetryMediaId = mediaId
-                    retryCount = 0
-                }
-                if (retryCount >= 3) {
-                    if (isRecoveringStream) {
-                        isRecoveringStream = false
-                        publishDspExtras()
-                    }
-                    return
-                }
-                val resumePos = player.currentPosition.coerceAtLeast(0L)
-                val attempt = ++retryCount
-                lastRetryAtMs = System.currentTimeMillis()
-                isRecoveringStream = true
-                publishDspExtras()
-                retryJob?.cancel()
-                retryJob = serviceScope.launch {
-                    if (attempt == 1) delay(120L) else delay(attempt * 350L)
-                    if (player.currentMediaItem?.mediaId != mediaId) return@launch
-                    val curUri = curItem?.localConfiguration?.uri?.toString()
-                    val curCacheKey = curItem?.localConfiguration?.customCacheKey
-                        ?: curUri?.let { ExoCacheProvider.lookupStreamCacheKey(it) }
-                    if (attempt == 1 && !curCacheKey.isNullOrBlank() && curUri != null && !curUri.startsWith("file:")) {
-                        kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            ExoCacheProvider.evictCacheKey(this@OshoPlaybackService, curCacheKey)
-                        }
-                    }
-                    val isYt = YouTubeSpokenClient.isYouTubeSlug(mediaId) || mediaId.startsWith("ytv:")
-                    if (isYt && curItem != null) {
-                        // Never downgrade audio quality to Data Saver solely because a video track failed
-                        val useFallbackSaver = (app.preferences.streamQualityMode == "saver") ||
-                            (!isVideoModeActive && attempt >= 2)
-                        val curTrackKey = if (curCacheKey?.startsWith("ytv_t:") == true) {
-                            curCacheKey.removePrefix("ytv_t:").substringAfter(":", "").ifBlank { null }
-                        } else null
-                        // Alternate extraction clients immediately on recovery so we never loop on the same failing client
-                        val bundle = app.youtubeClient.resolveFreshPlaybackBundle(
-                            videoIdOrSlug = mediaId,
-                            dataSaver = useFallbackSaver,
-                            preferredTrackKey = curTrackKey,
-                            preferWebCipher = (attempt % 2 == 1)
-                        )
-                        if (player.currentMediaItem?.mediaId != mediaId) return@launch
-
-                        val freshAudio = bundle.audioTrack
-                        val ytId = mediaId.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
-                            .removePrefix("ytc_ep:").substringBefore(":")
-                        val resolvedCacheKey = curCacheKey ?: freshAudio?.trackKey?.let { "ytv_t:$ytId:$it" }
-
-                        if (freshAudio != null && !resolvedCacheKey.isNullOrBlank()) {
-                            ExoCacheProvider.registerStreamCacheKey(freshAudio.streamUrl, resolvedCacheKey)
-                        }
-
-                        // On attempt 1, preserve Video Mode cleanly by rebuilding the fresh Dual Audio+Video MPD!
-                        if (isVideoModeActive && attempt == 1 && freshAudio != null && bundle.videoTracks.isNotEmpty()) {
-                            bundle.videoTracks.forEach { vt ->
-                                ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
-                                ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, mediaId)
-                            }
-                            val effDur = freshAudio.durationMs.takeIf { it > 0L }
-                                ?: player.duration.takeIf { it > 0L }
-                                ?: 0L
-                            val dualUri = DashManifestBuilder.buildDualDataUri(freshAudio, bundle.videoTracks, effDur)
-                            if (dualUri != null) {
-                                lastVideoErrorFallback = false
-                                val refreshed = curItem.buildUpon()
-                                    .setUri(dualUri)
-                                    .setMimeType(MimeTypes.APPLICATION_MPD)
-                                    .setCustomCacheKey(null)
-                                    .build()
-                                player.setMediaItem(refreshed, resumePos)
-                                player.prepare()
-                                player.play()
-                                return@launch
-                            }
-                        }
-
-                        // If Dual MPD had no video tracks or failed once, merge HQ adaptive audio with muxed video-only
-                        // (FilteringMediaSource strips the low-bitrate 96kbps muxed audio so audio quality never drops!)
-                        if (isVideoModeActive && attempt == 1 && freshAudio != null) {
-                            val muxedUrl = runCatching { app.youtubeClient.resolveMuxedVideoStreamUrl(mediaId) }.getOrNull()
-                            if (player.currentMediaItem?.mediaId != mediaId) return@launch
-                            if (!muxedUrl.isNullOrBlank()) {
-                                ExoCacheProvider.registerUncachedVideoUrl(muxedUrl)
-                                ExoCacheProvider.registerVideoEpisodeKey(muxedUrl, mediaId)
-                                lastVideoErrorFallback = false
-                                val audioUri = DashManifestBuilder.buildDataUri(freshAudio, freshAudio.durationMs)
-                                    ?: Uri.parse(freshAudio.streamUrl)
-                                val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
-                                baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
-                                baseExtras.putString(EXTRA_MUXED_VIDEO_FALLBACK_URL, muxedUrl)
-                                val refreshed = curItem.buildUpon()
-                                    .setUri(audioUri)
-                                    .setMimeType(if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME) MimeTypes.APPLICATION_MPD else null)
-                                    .setCustomCacheKey(if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME) null else resolvedCacheKey)
-                                    .setMediaMetadata(curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build())
-                                    .build()
-                                player.setMediaItem(refreshed, resumePos)
-                                player.prepare()
-                                player.play()
-                                return@launch
-                            }
-                        }
-
-                        val freshUrl = freshAudio?.streamUrl
-                        if (!freshUrl.isNullOrBlank()) {
-                            if (isVideoModeActive) {
-                                // Clear failing dual-MPD video selection only after video recovery attempts fail
-                                lastVideoErrorFallback = true
-                                updateVideoTrackSelection(player, enabled = false, capHeight = maxVideoHeight, reopenOffload = false)
-                            }
-                            val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
-                            baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
-                            baseExtras.remove(EXTRA_MUXED_VIDEO_FALLBACK_URL)
-                            val refreshed = curItem.buildUpon()
-                                .setUri(freshUrl)
-                                .setMimeType(null)
-                                .setCustomCacheKey(resolvedCacheKey)
-                                .setMediaMetadata(curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build())
-                                .build()
-                            player.setMediaItem(refreshed, resumePos)
-                            player.prepare()
-                            player.play()
-                            return@launch
-                        }
-                    }
-                    if (player.currentMediaItem?.mediaId != mediaId) return@launch
-                    player.seekTo(resumePos)
+                    val refreshed =
+                      curItem
+                        .buildUpon()
+                        .setUri(dualUri)
+                        .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .setCustomCacheKey(null)
+                        .build()
+                    player.setMediaItem(refreshed, resumePos)
                     player.prepare()
                     player.play()
+                    return@launch
+                  }
                 }
-            }
-        })
-        if (player.audioSessionId != 0) {
-            lastBroadcastAudioSessionId = player.audioSessionId
-            broadcastAudioSessionOpen(player.audioSessionId)
-        }
 
-        val callback = object : MediaLibrarySession.Callback {
-            override fun onConnect(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo
-            ): MediaSession.ConnectionResult {
-                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                    .buildUpon()
-                    .add(SessionCommand(CMD_SET_CLARITY_PRESET, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_CENTERED_MONO, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_EQ_BANDS, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_LOUDNESS_MODE, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_GET_DSP_TELEMETRY, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_VIDEO_MODE, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_VIDEO_QUALITY, Bundle.EMPTY))
-                    .add(SessionCommand(CMD_SET_TRIM_SILENCE_MODE, Bundle.EMPTY))
-                    .build()
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(sessionCommands)
-                    .build()
-            }
-
-            override fun onMediaButtonEvent(
-                session: MediaSession,
-                controllerInfo: MediaSession.ControllerInfo,
-                intent: Intent
-            ): Boolean {
-                if (app.preferences.headsetSeekInsteadOfNext) {
-                    val event = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
-                    }
-                    if (event != null && event.action == KeyEvent.ACTION_DOWN) {
-                        when (event.keyCode) {
-                            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                                player.seekForward()
-                                return true
-                            }
-                            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                                player.seekBack()
-                                return true
-                            }
-                        }
-                    }
+                // If Dual MPD had no video tracks or failed once, merge HQ adaptive audio with
+                // muxed video-only
+                // (FilteringMediaSource strips the low-bitrate 96kbps muxed audio so audio quality
+                // never drops!)
+                if (isVideoModeActive && attempt == 1 && freshAudio != null) {
+                  val muxedUrl =
+                    runCatching { app.youtubeClient.resolveMuxedVideoStreamUrl(mediaId) }
+                      .getOrNull()
+                  if (player.currentMediaItem?.mediaId != mediaId) return@launch
+                  if (!muxedUrl.isNullOrBlank()) {
+                    ExoCacheProvider.registerUncachedVideoUrl(muxedUrl)
+                    ExoCacheProvider.registerVideoEpisodeKey(muxedUrl, mediaId)
+                    lastVideoErrorFallback = false
+                    val audioUri =
+                      DashManifestBuilder.buildDataUri(freshAudio, freshAudio.durationMs)
+                        ?: Uri.parse(freshAudio.streamUrl)
+                    val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
+                    baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
+                    baseExtras.putString(EXTRA_MUXED_VIDEO_FALLBACK_URL, muxedUrl)
+                    val refreshed =
+                      curItem
+                        .buildUpon()
+                        .setUri(audioUri)
+                        .setMimeType(
+                          if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME)
+                            MimeTypes.APPLICATION_MPD
+                          else null
+                        )
+                        .setCustomCacheKey(
+                          if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME) null
+                          else resolvedCacheKey
+                        )
+                        .setMediaMetadata(
+                          curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build()
+                        )
+                        .build()
+                    player.setMediaItem(refreshed, resumePos)
+                    player.prepare()
+                    player.play()
+                    return@launch
+                  }
                 }
-                return super.onMediaButtonEvent(session, controllerInfo, intent)
-            }
 
-            override fun onCustomCommand(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                customCommand: SessionCommand,
-                args: Bundle
-            ): ListenableFuture<SessionResult> {
-                when (customCommand.customAction) {
-                    CMD_SET_CLARITY_PRESET -> {
-                        val name = args.getString(ARG_PRESET) ?: ClarityPreset.OFF.name
-                        val preset = runCatching { ClarityPreset.valueOf(name) }
-                            .getOrDefault(ClarityPreset.OFF)
-                        currentClarityPreset = preset
-                        audioProcessor.clarityPreset = preset
-                        app.preferences.lastClarityPreset = preset
-                        app.preferences.setPresetForRoute(currentRouteKey, preset)
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_SKIP_SILENCE -> {
-                        val enable = args.getBoolean(ARG_ENABLED, false)
-                        val mode = if (enable) TrimSilenceMode.GENTLE else TrimSilenceMode.OFF
-                        trimSilenceProcessor.trimMode = mode
-                        app.preferences.trimSilenceMode = mode.name.lowercase()
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_TRIM_SILENCE_MODE -> {
-                        val raw = args.getString(ARG_TRIM_MODE) ?: TrimSilenceMode.OFF.name
-                        val mode = runCatching { TrimSilenceMode.valueOf(raw.uppercase()) }
-                            .getOrDefault(TrimSilenceMode.OFF)
-                        trimSilenceProcessor.trimMode = mode
-                        app.preferences.trimSilenceMode = mode.name.lowercase()
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_CENTERED_MONO -> {
-                        val enable = args.getBoolean(ARG_ENABLED, false)
-                        audioProcessor.monoEnabled = enable
-                        app.preferences.centeredMonoEnabled = enable
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_EQ_BANDS -> {
-                        val arr = args.getFloatArray(ARG_EQ_BANDS)?.toList() ?: List(10) { 0f }
-                        val presetName = args.getString(ARG_EQ_PRESET) ?: "Custom"
-                        audioProcessor.eqBandsDb = arr
-                        if (arr.size == 10) {
-                            app.preferences.eqBandsDb10 = arr
-                        } else {
-                            app.preferences.eqBandsDb = arr
-                        }
-                        app.preferences.eqPresetName = presetName
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_LOUDNESS_MODE -> {
-                        val modeName = args.getString(ARG_LOUDNESS_MODE) ?: LoudnessMode.OFF.name
-                        val mode = runCatching { LoudnessMode.valueOf(modeName.uppercase()) }
-                            .getOrDefault(LoudnessMode.OFF)
-                        audioProcessor.loudnessMode = mode
-                        app.preferences.loudnessMode = mode.name.lowercase()
-                        updateAudioOffload(player, reopenOnPcmSwitch = true)
-                        publishDspExtras()
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_GET_DSP_TELEMETRY -> {
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_VIDEO_MODE -> {
-                        val enable = args.getBoolean(ARG_ENABLED, false)
-                        val capH = args.getInt(ARG_VIDEO_HEIGHT, maxVideoHeight)
-                        val reopenOffload = args.getBoolean(ARG_REOPEN_OFFLOAD, true)
-                        val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
-                        updateVideoTrackSelection(player, enabled = enable, capHeight = capH, reopenOffload = reopenOffload, pinExactResolution = pinExact)
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                    CMD_SET_VIDEO_QUALITY -> {
-                        val capH = args.getInt(ARG_VIDEO_HEIGHT, 1080)
-                        val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
-                        updateVideoTrackSelection(player, enabled = isVideoModeActive, capHeight = capH, reopenOffload = false, pinExactResolution = pinExact)
-                        return Futures.immediateFuture(
-                            SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
-                        )
-                    }
-                }
-                return super.onCustomCommand(session, controller, customCommand, args)
-            }
-
-            override fun onGetLibraryRoot(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                params: LibraryParams?
-            ): ListenableFuture<LibraryResult<MediaItem>> {
-                val rootItem = MediaItem.Builder()
-                    .setMediaId(BROWSE_ROOT)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle("Cadence")
-                            .setIsBrowsable(true)
-                            .setIsPlayable(false)
-                            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                            .build()
+                val freshUrl = freshAudio?.streamUrl
+                if (!freshUrl.isNullOrBlank()) {
+                  if (isVideoModeActive) {
+                    // Clear failing dual-MPD video selection only after video recovery attempts
+                    // fail
+                    lastVideoErrorFallback = true
+                    updateVideoTrackSelection(
+                      player,
+                      enabled = false,
+                      capHeight = maxVideoHeight,
+                      reopenOffload = false,
                     )
-                    .build()
-                return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
-            }
-
-            override fun onGetChildren(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                parentId: String,
-                page: Int,
-                pageSize: Int,
-                params: LibraryParams?
-            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-                val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
-                serviceScope.launch(Dispatchers.IO) {
-                    val items = runCatching { loadBrowseChildren(app, parentId) }.getOrDefault(emptyList())
-                    future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                  }
+                  val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
+                  baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
+                  baseExtras.remove(EXTRA_MUXED_VIDEO_FALLBACK_URL)
+                  val refreshed =
+                    curItem
+                      .buildUpon()
+                      .setUri(freshUrl)
+                      .setMimeType(null)
+                      .setCustomCacheKey(resolvedCacheKey)
+                      .setMediaMetadata(
+                        curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build()
+                      )
+                      .build()
+                  player.setMediaItem(refreshed, resumePos)
+                  player.prepare()
+                  player.play()
+                  return@launch
                 }
-                return future
-            }
-
-            override fun onAddMediaItems(
-                mediaSession: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                mediaItems: List<MediaItem>
-            ): ListenableFuture<List<MediaItem>> {
-                val future = SettableFuture.create<List<MediaItem>>()
-                serviceScope.launch(Dispatchers.IO) {
-                    val resolved = mediaItems.map { item ->
-                        if (item.localConfiguration != null) item
-                        else resolveBrowsePlayableItem(app, item.mediaId) ?: item
-                    }
-                    future.set(resolved)
-                }
-                return future
-            }
-
-            override fun onSearch(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                query: String,
-                params: LibraryParams?
-            ): ListenableFuture<LibraryResult<Void>> {
-                val future = SettableFuture.create<LibraryResult<Void>>()
-                serviceScope.launch(Dispatchers.IO) {
-                    val hits = runCatching { searchAutoItems(app, query) }.getOrDefault(emptyList())
-                    session.notifySearchResultChanged(browser, query, hits.size, params)
-                    future.set(LibraryResult.ofVoid(params))
-                }
-                return future
-            }
-
-            override fun onGetSearchResult(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                query: String,
-                page: Int,
-                pageSize: Int,
-                params: LibraryParams?
-            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-                val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
-                serviceScope.launch(Dispatchers.IO) {
-                    val hits = runCatching { searchAutoItems(app, query) }.getOrDefault(emptyList())
-                    val slice = hits.drop(page * pageSize).take(pageSize)
-                    future.set(LibraryResult.ofItemList(ImmutableList.copyOf(slice), params))
-                }
-                return future
+              }
+              if (player.currentMediaItem?.mediaId != mediaId) return@launch
+              player.seekTo(resumePos)
+              player.prepare()
+              player.play()
             }
         }
+      }
+    )
+    if (player.audioSessionId != 0) {
+      lastBroadcastAudioSessionId = player.audioSessionId
+      broadcastAudioSessionOpen(player.audioSessionId)
+    }
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val sessionActivityPendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        setListener(OshoMediaServiceListener(this, sessionActivityPendingIntent))
-
-        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().apply {
-            setSmallIcon(com.oshostream.app.R.drawable.ic_stat_osho)
-        }
-        setMediaNotificationProvider(notificationProvider)
-
-        mediaSession = MediaLibrarySession.Builder(this, player, callback)
-            .setBitmapLoader(CoilBitmapLoader(this, serviceScope))
-            .setSessionActivity(sessionActivityPendingIntent)
+    val callback =
+      object : MediaLibrarySession.Callback {
+        override fun onConnect(
+          session: MediaSession,
+          controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+          val sessionCommands =
+            MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+              .add(SessionCommand(CMD_SET_CLARITY_PRESET, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_CENTERED_MONO, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_EQ_BANDS, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_LOUDNESS_MODE, Bundle.EMPTY))
+              .add(SessionCommand(CMD_GET_DSP_TELEMETRY, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_VIDEO_MODE, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_VIDEO_QUALITY, Bundle.EMPTY))
+              .add(SessionCommand(CMD_SET_TRIM_SILENCE_MODE, Bundle.EMPTY))
+              .build()
+          return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(sessionCommands)
             .build()
+        }
 
-        publishDspExtras()
-        setupAudioRouteMonitoring(app, player)
-        liveCapsuleController = LiveCapsuleOverlayController(this, serviceScope).also {
-            it.start()
+        override fun onMediaButtonEvent(
+          session: MediaSession,
+          controllerInfo: MediaSession.ControllerInfo,
+          intent: Intent,
+        ): Boolean {
+          if (app.preferences.headsetSeekInsteadOfNext) {
+            val event =
+              if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+              } else {
+                @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+              }
+            if (event != null && event.action == KeyEvent.ACTION_DOWN) {
+              when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                  player.seekForward()
+                  return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                  player.seekBack()
+                  return true
+                }
+              }
+            }
+          }
+          return super.onMediaButtonEvent(session, controllerInfo, intent)
         }
-        LiveCapsuleBridge.setSettingEnabled(app.preferences.liveCapsuleEnabled)
-        if (app.preferences.liveCapsuleEnabled) {
-            serviceScope.launch { app.playerController }
-        }
-    }
 
-    private suspend fun loadBrowseChildren(app: OshoStreamApp, parentId: String): List<MediaItem> {
-        if (app.authSessionManager.authState.value.status == com.oshostream.app.data.local.AuthStatus.SIGNED_OUT) {
-            return emptyList()
+        override fun onCustomCommand(
+          session: MediaSession,
+          controller: MediaSession.ControllerInfo,
+          customCommand: SessionCommand,
+          args: Bundle,
+        ): ListenableFuture<SessionResult> {
+          when (customCommand.customAction) {
+            CMD_SET_CLARITY_PRESET -> {
+              val name = args.getString(ARG_PRESET) ?: ClarityPreset.OFF.name
+              val preset =
+                runCatching { ClarityPreset.valueOf(name) }.getOrDefault(ClarityPreset.OFF)
+              currentClarityPreset = preset
+              audioProcessor.clarityPreset = preset
+              app.preferences.lastClarityPreset = preset
+              app.preferences.setPresetForRoute(currentRouteKey, preset)
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_SKIP_SILENCE -> {
+              val enable = args.getBoolean(ARG_ENABLED, false)
+              val mode = if (enable) TrimSilenceMode.GENTLE else TrimSilenceMode.OFF
+              trimSilenceProcessor.trimMode = mode
+              app.preferences.trimSilenceMode = mode.name.lowercase()
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_TRIM_SILENCE_MODE -> {
+              val raw = args.getString(ARG_TRIM_MODE) ?: TrimSilenceMode.OFF.name
+              val mode =
+                runCatching { TrimSilenceMode.valueOf(raw.uppercase()) }
+                  .getOrDefault(TrimSilenceMode.OFF)
+              trimSilenceProcessor.trimMode = mode
+              app.preferences.trimSilenceMode = mode.name.lowercase()
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_CENTERED_MONO -> {
+              val enable = args.getBoolean(ARG_ENABLED, false)
+              audioProcessor.monoEnabled = enable
+              app.preferences.centeredMonoEnabled = enable
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_EQ_BANDS -> {
+              val arr = args.getFloatArray(ARG_EQ_BANDS)?.toList() ?: List(10) { 0f }
+              val presetName = args.getString(ARG_EQ_PRESET) ?: "Custom"
+              audioProcessor.eqBandsDb = arr
+              if (arr.size == 10) {
+                app.preferences.eqBandsDb10 = arr
+              } else {
+                app.preferences.eqBandsDb = arr
+              }
+              app.preferences.eqPresetName = presetName
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_LOUDNESS_MODE -> {
+              val modeName = args.getString(ARG_LOUDNESS_MODE) ?: LoudnessMode.OFF.name
+              val mode =
+                runCatching { LoudnessMode.valueOf(modeName.uppercase()) }
+                  .getOrDefault(LoudnessMode.OFF)
+              audioProcessor.loudnessMode = mode
+              app.preferences.loudnessMode = mode.name.lowercase()
+              updateAudioOffload(player, reopenOnPcmSwitch = true)
+              publishDspExtras()
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_GET_DSP_TELEMETRY -> {
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_VIDEO_MODE -> {
+              val enable = args.getBoolean(ARG_ENABLED, false)
+              val capH = args.getInt(ARG_VIDEO_HEIGHT, maxVideoHeight)
+              val reopenOffload = args.getBoolean(ARG_REOPEN_OFFLOAD, true)
+              val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+              updateVideoTrackSelection(
+                player,
+                enabled = enable,
+                capHeight = capH,
+                reopenOffload = reopenOffload,
+                pinExactResolution = pinExact,
+              )
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+            CMD_SET_VIDEO_QUALITY -> {
+              val capH = args.getInt(ARG_VIDEO_HEIGHT, 1080)
+              val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+              updateVideoTrackSelection(
+                player,
+                enabled = isVideoModeActive,
+                capHeight = capH,
+                reopenOffload = false,
+                pinExactResolution = pinExact,
+              )
+              return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
+              )
+            }
+          }
+          return super.onCustomCommand(session, controller, customCommand, args)
         }
-        val dao = app.database.oshoDao()
-        fun folderItem(id: String, title: String, subtitle: String): MediaItem =
+
+        override fun onGetLibraryRoot(
+          session: MediaLibrarySession,
+          browser: MediaSession.ControllerInfo,
+          params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+          val rootItem =
             MediaItem.Builder()
-                .setMediaId(id)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(title)
-                        .setSubtitle(subtitle)
-                        .setIsBrowsable(true)
-                        .setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
-                        .build()
-                )
-                .build()
-
-        return when {
-            parentId == BROWSE_ROOT -> listOf(
-                folderItem(BROWSE_CONTINUE, "Continue Listening", "Resume recent talks"),
-                folderItem(BROWSE_RECOMMENDED, "For You & Trending", "Personalized podcasts & talks"),
-                folderItem(BROWSE_MIXES, "Made For You Mixes", "Curated cross-source mixes"),
-                folderItem(BROWSE_DOWNLOADS, "Offline Downloads", "Play without internet"),
-                folderItem(BROWSE_PLAYLISTS, "Custom Playlists", "Your curated mixes"),
-                folderItem(BROWSE_SAVED, "Saved Library", "Your saved series & books")
-            )
-            parentId == BROWSE_RECOMMENDED -> {
-                val cachedRow = dao.getHomeFeedCache("home_all")
-                val homeRec = cachedRow?.let {
-                    runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }.getOrNull()
-                }
-                val picks = ((homeRec?.trendingPodcasts.orEmpty() + homeRec?.standoutOshoEpisodes.orEmpty()))
-                    .distinctBy { it.slug }
-                    .take(25)
-                picks.map { ep ->
-                    MediaItem.Builder()
-                        .setMediaId(ep.slug)
-                        .setUri(ep.audioUrl.ifBlank { ep.slug })
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(ep.title)
-                                .setArtist(ep.seriesTitle.ifBlank { ep.language })
-                                .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
-                                .setIsBrowsable(false)
-                                .setIsPlayable(true)
-                                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                                .build()
-                        )
-                        .build()
-                }
-            }
-            parentId == BROWSE_MIXES -> {
-                val cachedRow = dao.getHomeFeedCache("home_all")
-                val homeRec = cachedRow?.let {
-                    runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }.getOrNull()
-                }
-                homeRec?.madeForYouMixes.orEmpty().map { mix ->
-                    folderItem("mix:${mix.id}", mix.title, mix.subtitle.ifBlank { mix.badge })
-                }
-            }
-            parentId.startsWith("mix:") -> {
-                val mixId = parentId.removePrefix("mix:")
-                val cachedRow = dao.getHomeFeedCache("home_all")
-                val homeRec = cachedRow?.let {
-                    runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }.getOrNull()
-                }
-                val mix = homeRec?.madeForYouMixes?.firstOrNull { it.id == mixId }
-                mix?.seriesList.orEmpty().take(15).map { s ->
-                    folderItem("ser:${s.slug}", s.title, s.language)
-                }
-            }
-            parentId == BROWSE_CONTINUE -> {
-                dao.observeContinueListening().first().take(20).map { prog ->
-                    MediaItem.Builder()
-                        .setMediaId(prog.episodeSlug)
-                        .setUri(prog.audioUrl)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(prog.episodeTitle)
-                                .setArtist(prog.seriesTitle)
-                                .setArtworkUri(prog.imageUrl?.let { Uri.parse(it) })
-                                .setIsBrowsable(false)
-                                .setIsPlayable(true)
-                                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                                .build()
-                        )
-                        .build()
-                }
-            }
-            parentId == BROWSE_DOWNLOADS -> {
-                dao.observeAllDownloads().first().take(30).map { dl ->
-                    MediaItem.Builder()
-                        .setMediaId(dl.episodeSlug)
-                        .setUri(Uri.fromFile(java.io.File(dl.localPath)))
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(dl.episodeTitle)
-                                .setArtist(dl.seriesTitle)
-                                .setArtworkUri(dl.imageUrl?.let { Uri.parse(it) })
-                                .setIsBrowsable(false)
-                                .setIsPlayable(true)
-                                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                                .build()
-                        )
-                        .build()
-                }
-            }
-            parentId == BROWSE_PLAYLISTS -> {
-                dao.getAllPlaylistsList().map { pl ->
-                    folderItem("pl:${pl.playlistId}", pl.name, pl.description.ifBlank { "Playlist" })
-                }
-            }
-            parentId.startsWith("pl:") -> {
-                val pid = parentId.removePrefix("pl:")
-                dao.getTracksForPlaylist(pid).map { tr ->
-                    MediaItem.Builder()
-                        .setMediaId(tr.episodeSlug)
-                        .setUri(tr.audioUrl)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(tr.episodeTitle)
-                                .setArtist(tr.seriesTitle)
-                                .setArtworkUri(tr.imageUrl?.let { Uri.parse(it) })
-                                .setIsBrowsable(false)
-                                .setIsPlayable(true)
-                                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                                .build()
-                        )
-                        .build()
-                }
-            }
-            parentId == BROWSE_SAVED -> {
-                dao.observeSavedSeries().first().map { s ->
-                    folderItem("ser:${s.seriesSlug}", s.title, "${s.episodeCount} talks")
-                }
-            }
-            parentId.startsWith("ser:") -> {
-                val slug = parentId.removePrefix("ser:")
-                dao.getEpisodesForSeries(slug).take(40).map { ep ->
-                    MediaItem.Builder()
-                        .setMediaId(ep.slug)
-                        .setUri(ep.audioUrl)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(ep.title)
-                                .setArtist(ep.seriesTitle)
-                                .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
-                                .setIsBrowsable(false)
-                                .setIsPlayable(true)
-                                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                                .build()
-                        )
-                        .build()
-                }
-            }
-            else -> emptyList()
-        }
-    }
-
-    private suspend fun searchAutoItems(app: OshoStreamApp, rawQuery: String): List<MediaItem> {
-        val q = rawQuery.trim()
-        if (q.isBlank()) return emptyList()
-        if (app.authSessionManager.authState.value.status == com.oshostream.app.data.local.AuthStatus.SIGNED_OUT) {
-            return emptyList()
-        }
-        val dao = app.database.oshoDao()
-        val dlHits = dao.searchDownloadsForAuto(q).map { dl ->
-            MediaItem.Builder()
-                .setMediaId(dl.episodeSlug)
-                .setUri(Uri.fromFile(java.io.File(dl.localPath)))
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(dl.episodeTitle)
-                        .setArtist(dl.seriesTitle)
-                        .setArtworkUri(dl.imageUrl?.let { Uri.parse(it) })
-                        .setIsBrowsable(false)
-                        .setIsPlayable(true)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                        .build()
-                )
-                .build()
-        }
-        val epHits = dao.searchCachedEpisodesForAuto(q)
-            .filter { ep -> dlHits.none { it.mediaId == ep.slug } }
-            .map { ep ->
-                MediaItem.Builder()
-                    .setMediaId(ep.slug)
-                    .setUri(ep.audioUrl)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(ep.title)
-                            .setArtist(ep.seriesTitle)
-                            .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
-                            .setIsBrowsable(false)
-                            .setIsPlayable(true)
-                            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-                            .build()
-                    )
-                    .build()
-            }
-        return (dlHits + epHits).take(30)
-    }
-
-    private suspend fun resolveBrowsePlayableItem(app: OshoStreamApp, mediaId: String): MediaItem? {
-        if (app.authSessionManager.authState.value.status == com.oshostream.app.data.local.AuthStatus.SIGNED_OUT) {
-            return null
-        }
-        val dao = app.database.oshoDao()
-        val dl = dao.getDownload(mediaId)
-        val prog = dao.getProgress(mediaId)
-        val cached = dao.getEpisodeCache(mediaId)
-        val rawUrl = when {
-            dl != null && java.io.File(dl.localPath).exists() -> Uri.fromFile(java.io.File(dl.localPath)).toString()
-            app.preferences.offlineModeEnabled -> ""
-            YouTubeSpokenClient.isYouTubeSlug(mediaId) ->
-                runCatching { app.youtubeClient.resolveAudioStreamUrl(mediaId) }.getOrNull() ?: ""
-            else -> cached?.audioUrl ?: prog?.audioUrl ?: ""
-        }
-        if (rawUrl.isBlank()) return null
-        return MediaItem.Builder()
-            .setMediaId(mediaId)
-            .setUri(rawUrl)
-            .setMediaMetadata(
+              .setMediaId(BROWSE_ROOT)
+              .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(dl?.episodeTitle ?: cached?.title ?: prog?.episodeTitle ?: "Discourse")
-                    .setArtist(dl?.seriesTitle ?: cached?.seriesTitle ?: prog?.seriesTitle ?: "Cadence")
-                    .setIsPlayable(true)
-                    .build()
+                  .setTitle("Cadence")
+                  .setIsBrowsable(true)
+                  .setIsPlayable(false)
+                  .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                  .build()
+              )
+              .build()
+          return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
+        }
+
+        override fun onGetChildren(
+          session: MediaLibrarySession,
+          browser: MediaSession.ControllerInfo,
+          parentId: String,
+          page: Int,
+          pageSize: Int,
+          params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+          val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+          serviceScope.launch(Dispatchers.IO) {
+            val items = runCatching { loadBrowseChildren(app, parentId) }.getOrDefault(emptyList())
+            future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+          }
+          return future
+        }
+
+        override fun onAddMediaItems(
+          mediaSession: MediaSession,
+          controller: MediaSession.ControllerInfo,
+          mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+          val future = SettableFuture.create<List<MediaItem>>()
+          serviceScope.launch(Dispatchers.IO) {
+            val resolved =
+              mediaItems.map { item ->
+                if (item.localConfiguration != null) item
+                else resolveBrowsePlayableItem(app, item.mediaId) ?: item
+              }
+            future.set(resolved)
+          }
+          return future
+        }
+
+        override fun onSearch(
+          session: MediaLibrarySession,
+          browser: MediaSession.ControllerInfo,
+          query: String,
+          params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+          val future = SettableFuture.create<LibraryResult<Void>>()
+          serviceScope.launch(Dispatchers.IO) {
+            val hits = runCatching { searchAutoItems(app, query) }.getOrDefault(emptyList())
+            session.notifySearchResultChanged(browser, query, hits.size, params)
+            future.set(LibraryResult.ofVoid(params))
+          }
+          return future
+        }
+
+        override fun onGetSearchResult(
+          session: MediaLibrarySession,
+          browser: MediaSession.ControllerInfo,
+          query: String,
+          page: Int,
+          pageSize: Int,
+          params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+          val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+          serviceScope.launch(Dispatchers.IO) {
+            val hits = runCatching { searchAutoItems(app, query) }.getOrDefault(emptyList())
+            val slice = hits.drop(page * pageSize).take(pageSize)
+            future.set(LibraryResult.ofItemList(ImmutableList.copyOf(slice), params))
+          }
+          return future
+        }
+      }
+
+    val launchIntent =
+      Intent(this, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val sessionActivityPendingIntent =
+      PendingIntent.getActivity(
+        this,
+        0,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    setListener(OshoMediaServiceListener(this, sessionActivityPendingIntent))
+
+    val notificationProvider =
+      DefaultMediaNotificationProvider.Builder(this).build().apply {
+        setSmallIcon(com.oshostream.app.R.drawable.ic_stat_osho)
+      }
+    setMediaNotificationProvider(notificationProvider)
+
+    mediaSession =
+      MediaLibrarySession.Builder(this, player, callback)
+        .setBitmapLoader(CoilBitmapLoader(this, serviceScope))
+        .setSessionActivity(sessionActivityPendingIntent)
+        .build()
+
+    publishDspExtras()
+    setupAudioRouteMonitoring(app, player)
+    liveCapsuleController = LiveCapsuleOverlayController(this, serviceScope).also { it.start() }
+    LiveCapsuleBridge.setSettingEnabled(app.preferences.liveCapsuleEnabled)
+    if (app.preferences.liveCapsuleEnabled) {
+      serviceScope.launch { app.playerController }
+    }
+  }
+
+  private suspend fun loadBrowseChildren(app: OshoStreamApp, parentId: String): List<MediaItem> {
+    if (
+      app.authSessionManager.authState.value.status ==
+        com.oshostream.app.data.local.AuthStatus.SIGNED_OUT
+    ) {
+      return emptyList()
+    }
+    val dao = app.database.oshoDao()
+    fun folderItem(id: String, title: String, subtitle: String): MediaItem =
+      MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+          MediaMetadata.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+            .build()
+        )
+        .build()
+
+    return when {
+      parentId == BROWSE_ROOT ->
+        listOf(
+          folderItem(BROWSE_CONTINUE, "Continue Listening", "Resume recent talks"),
+          folderItem(BROWSE_RECOMMENDED, "For You & Trending", "Personalized podcasts & talks"),
+          folderItem(BROWSE_MIXES, "Made For You Mixes", "Curated cross-source mixes"),
+          folderItem(BROWSE_DOWNLOADS, "Offline Downloads", "Play without internet"),
+          folderItem(BROWSE_PLAYLISTS, "Custom Playlists", "Your curated mixes"),
+          folderItem(BROWSE_SAVED, "Saved Library", "Your saved series & books"),
+        )
+      parentId == BROWSE_RECOMMENDED -> {
+        val cachedRow = dao.getHomeFeedCache("home_all")
+        val homeRec =
+          cachedRow?.let {
+            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
+              .getOrNull()
+          }
+        val picks =
+          ((homeRec?.trendingPodcasts.orEmpty() + homeRec?.standoutOshoEpisodes.orEmpty()))
+            .distinctBy { it.slug }
+            .take(25)
+        picks.map { ep ->
+          MediaItem.Builder()
+            .setMediaId(ep.slug)
+            .setUri(ep.audioUrl.ifBlank { ep.slug })
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(ep.title)
+                .setArtist(ep.seriesTitle.ifBlank { ep.language })
+                .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
             )
             .build()
-    }
-
-    private fun detectRouteKey(am: AudioManager?): String {
-        val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return "speaker"
-        return when {
-            outputs.any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-            } -> "car_bt"
-            outputs.any {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            } -> "headphones"
-            else -> "speaker"
         }
-    }
-
-    private fun detectRouteDeviceName(am: AudioManager?, routeKey: String): String {
-        val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return routeLabelFor(routeKey)
-        val matched = when (routeKey) {
-            "car_bt" -> outputs.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-            }
-            "headphones" -> outputs.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            }
-            else -> null
+      }
+      parentId == BROWSE_MIXES -> {
+        val cachedRow = dao.getHomeFeedCache("home_all")
+        val homeRec =
+          cachedRow?.let {
+            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
+              .getOrNull()
+          }
+        homeRec?.madeForYouMixes.orEmpty().map { mix ->
+          folderItem("mix:${mix.id}", mix.title, mix.subtitle.ifBlank { mix.badge })
         }
-        val product = matched?.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
-        return product ?: routeLabelFor(routeKey)
+      }
+      parentId.startsWith("mix:") -> {
+        val mixId = parentId.removePrefix("mix:")
+        val cachedRow = dao.getHomeFeedCache("home_all")
+        val homeRec =
+          cachedRow?.let {
+            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
+              .getOrNull()
+          }
+        val mix = homeRec?.madeForYouMixes?.firstOrNull { it.id == mixId }
+        mix?.seriesList.orEmpty().take(15).map { s ->
+          folderItem("ser:${s.slug}", s.title, s.language)
+        }
+      }
+      parentId == BROWSE_CONTINUE -> {
+        dao.observeContinueListening().first().take(20).map { prog ->
+          MediaItem.Builder()
+            .setMediaId(prog.episodeSlug)
+            .setUri(prog.audioUrl)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(prog.episodeTitle)
+                .setArtist(prog.seriesTitle)
+                .setArtworkUri(prog.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
+            )
+            .build()
+        }
+      }
+      parentId == BROWSE_DOWNLOADS -> {
+        dao.observeAllDownloads().first().take(30).map { dl ->
+          MediaItem.Builder()
+            .setMediaId(dl.episodeSlug)
+            .setUri(Uri.fromFile(java.io.File(dl.localPath)))
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(dl.episodeTitle)
+                .setArtist(dl.seriesTitle)
+                .setArtworkUri(dl.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
+            )
+            .build()
+        }
+      }
+      parentId == BROWSE_PLAYLISTS -> {
+        dao.getAllPlaylistsList().map { pl ->
+          folderItem("pl:${pl.playlistId}", pl.name, pl.description.ifBlank { "Playlist" })
+        }
+      }
+      parentId.startsWith("pl:") -> {
+        val pid = parentId.removePrefix("pl:")
+        dao.getTracksForPlaylist(pid).map { tr ->
+          MediaItem.Builder()
+            .setMediaId(tr.episodeSlug)
+            .setUri(tr.audioUrl)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(tr.episodeTitle)
+                .setArtist(tr.seriesTitle)
+                .setArtworkUri(tr.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
+            )
+            .build()
+        }
+      }
+      parentId == BROWSE_SAVED -> {
+        dao.observeSavedSeries().first().map { s ->
+          folderItem("ser:${s.seriesSlug}", s.title, "${s.episodeCount} talks")
+        }
+      }
+      parentId.startsWith("ser:") -> {
+        val slug = parentId.removePrefix("ser:")
+        dao.getEpisodesForSeries(slug).take(40).map { ep ->
+          MediaItem.Builder()
+            .setMediaId(ep.slug)
+            .setUri(ep.audioUrl)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(ep.title)
+                .setArtist(ep.seriesTitle)
+                .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
+            )
+            .build()
+        }
+      }
+      else -> emptyList()
     }
+  }
 
-    private fun routeLabelFor(key: String): String = when (key) {
-        "car_bt" -> "Bluetooth Audio"
-        "headphones" -> "Wired / USB Headphones"
-        else -> "Phone Speaker"
-    }
-
-    @OptIn(UnstableApi::class)
-    private fun updateVideoTrackSelection(
-        player: ExoPlayer,
-        enabled: Boolean,
-        capHeight: Int,
-        reopenOffload: Boolean,
-        pinExactResolution: Boolean = false
+  private suspend fun searchAutoItems(app: OshoStreamApp, rawQuery: String): List<MediaItem> {
+    val q = rawQuery.trim()
+    if (q.isBlank()) return emptyList()
+    if (
+      app.authSessionManager.authState.value.status ==
+        com.oshostream.app.data.local.AuthStatus.SIGNED_OUT
     ) {
-        val wasEnabled = isVideoModeActive
-        isVideoModeActive = enabled
-        isVideoLoadProfileActive = enabled
-        if (enabled) lastVideoErrorFallback = false
-        trimSilenceProcessor.suspendForVideo = enabled
-        maxVideoHeight = capHeight.coerceAtLeast(0)
-        if (!enabled) {
-            currentVideoHeight = 0
-            videoCapReleaseJob?.cancel()
+      return emptyList()
+    }
+    val dao = app.database.oshoDao()
+    val dlHits =
+      dao.searchDownloadsForAuto(q).map { dl ->
+        MediaItem.Builder()
+          .setMediaId(dl.episodeSlug)
+          .setUri(Uri.fromFile(java.io.File(dl.localPath)))
+          .setMediaMetadata(
+            MediaMetadata.Builder()
+              .setTitle(dl.episodeTitle)
+              .setArtist(dl.seriesTitle)
+              .setArtworkUri(dl.imageUrl?.let { Uri.parse(it) })
+              .setIsBrowsable(false)
+              .setIsPlayable(true)
+              .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+              .build()
+          )
+          .build()
+      }
+    val epHits =
+      dao
+        .searchCachedEpisodesForAuto(q)
+        .filter { ep -> dlHits.none { it.mediaId == ep.slug } }
+        .map { ep ->
+          MediaItem.Builder()
+            .setMediaId(ep.slug)
+            .setUri(ep.audioUrl)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(ep.title)
+                .setArtist(ep.seriesTitle)
+                .setArtworkUri(ep.imageUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .build()
+            )
+            .build()
         }
+    return (dlHits + epHits).take(30)
+  }
 
-        // Fast-start ABR ramp on Audio -> Video toggle: briefly cap initial video fetch to 720p
-        // when unpinned so frame 1 paints within <250ms without starving the audio buffer, then
-        // unlock full 1080p/2160p ABR headroom 2.5s later.
-        val isAutoSwitchStart = enabled && !wasEnabled && !pinExactResolution && (maxVideoHeight == 0 || maxVideoHeight > 720)
-        val initialHeightCap = if (isAutoSwitchStart) 720 else maxVideoHeight
+  private suspend fun resolveBrowsePlayableItem(app: OshoStreamApp, mediaId: String): MediaItem? {
+    if (
+      app.authSessionManager.authState.value.status ==
+        com.oshostream.app.data.local.AuthStatus.SIGNED_OUT
+    ) {
+      return null
+    }
+    val dao = app.database.oshoDao()
+    val dl = dao.getDownload(mediaId)
+    val prog = dao.getProgress(mediaId)
+    val cached = dao.getEpisodeCache(mediaId)
+    val rawUrl =
+      when {
+        dl != null && java.io.File(dl.localPath).exists() ->
+          Uri.fromFile(java.io.File(dl.localPath)).toString()
+        app.preferences.offlineModeEnabled -> ""
+        YouTubeSpokenClient.isYouTubeSlug(mediaId) ->
+          runCatching { app.youtubeClient.resolveAudioStreamUrl(mediaId) }.getOrNull() ?: ""
+        else -> cached?.audioUrl ?: prog?.audioUrl ?: ""
+      }
+    if (rawUrl.isBlank()) return null
+    return MediaItem.Builder()
+      .setMediaId(mediaId)
+      .setUri(rawUrl)
+      .setMediaMetadata(
+        MediaMetadata.Builder()
+          .setTitle(dl?.episodeTitle ?: cached?.title ?: prog?.episodeTitle ?: "Discourse")
+          .setArtist(dl?.seriesTitle ?: cached?.seriesTitle ?: prog?.seriesTitle ?: "Cadence")
+          .setIsPlayable(true)
+          .build()
+      )
+      .build()
+  }
 
-        val builder = player.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
-        if (initialHeightCap > 0) {
-            builder.setMaxVideoSize(3840, initialHeightCap)
-            if (pinExactResolution && enabled) {
-                builder.setMinVideoSize(0, (initialHeightCap * 0.85f).toInt())
+  private fun detectRouteKey(am: AudioManager?): String {
+    val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return "speaker"
+    return when {
+      outputs.any {
+        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+          it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+      } -> "car_bt"
+      outputs.any {
+        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+          it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+          it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+      } -> "headphones"
+      else -> "speaker"
+    }
+  }
+
+  private fun detectRouteDeviceName(am: AudioManager?, routeKey: String): String {
+    val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return routeLabelFor(routeKey)
+    val matched =
+      when (routeKey) {
+        "car_bt" ->
+          outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+              it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+          }
+        "headphones" ->
+          outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+              it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+              it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+          }
+        else -> null
+      }
+    val product = matched?.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
+    return product ?: routeLabelFor(routeKey)
+  }
+
+  private fun routeLabelFor(key: String): String =
+    when (key) {
+      "car_bt" -> "Bluetooth Audio"
+      "headphones" -> "Wired / USB Headphones"
+      else -> "Phone Speaker"
+    }
+
+  @OptIn(UnstableApi::class)
+  private fun updateVideoTrackSelection(
+    player: ExoPlayer,
+    enabled: Boolean,
+    capHeight: Int,
+    reopenOffload: Boolean,
+    pinExactResolution: Boolean = false,
+  ) {
+    val wasEnabled = isVideoModeActive
+    isVideoModeActive = enabled
+    isVideoLoadProfileActive = enabled
+    if (enabled) lastVideoErrorFallback = false
+    trimSilenceProcessor.suspendForVideo = enabled
+    maxVideoHeight = capHeight.coerceAtLeast(0)
+    if (!enabled) {
+      currentVideoHeight = 0
+      videoCapReleaseJob?.cancel()
+    }
+
+    // Fast-start ABR ramp on Audio -> Video toggle: briefly cap initial video fetch to 720p
+    // when unpinned so frame 1 paints within <250ms without starving the audio buffer, then
+    // unlock full 1080p/2160p ABR headroom 2.5s later.
+    val isAutoSwitchStart =
+      enabled && !wasEnabled && !pinExactResolution && (maxVideoHeight == 0 || maxVideoHeight > 720)
+    val initialHeightCap = if (isAutoSwitchStart) 720 else maxVideoHeight
+
+    val builder =
+      player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+    if (initialHeightCap > 0) {
+      builder.setMaxVideoSize(3840, initialHeightCap)
+      if (pinExactResolution && enabled) {
+        builder.setMinVideoSize(0, (initialHeightCap * 0.85f).toInt())
+      } else {
+        builder.setMinVideoSize(0, 0)
+      }
+    } else {
+      builder.clearVideoSizeConstraints()
+    }
+    player.trackSelectionParameters = builder.build()
+
+    if (isAutoSwitchStart) {
+      videoCapReleaseJob?.cancel()
+      videoCapReleaseJob =
+        serviceScope.launch {
+          delay(2_500L)
+          if (isVideoModeActive && activeExoPlayer === player) {
+            val releaseBuilder = player.trackSelectionParameters.buildUpon()
+            if (maxVideoHeight > 0) {
+              releaseBuilder.setMaxVideoSize(3840, maxVideoHeight).setMinVideoSize(0, 0)
             } else {
-                builder.setMinVideoSize(0, 0)
+              releaseBuilder.clearVideoSizeConstraints()
             }
-        } else {
-            builder.clearVideoSizeConstraints()
-        }
-        player.trackSelectionParameters = builder.build()
-
-        if (isAutoSwitchStart) {
-            videoCapReleaseJob?.cancel()
-            videoCapReleaseJob = serviceScope.launch {
-                delay(2_500L)
-                if (isVideoModeActive && activeExoPlayer === player) {
-                    val releaseBuilder = player.trackSelectionParameters.buildUpon()
-                    if (maxVideoHeight > 0) {
-                        releaseBuilder.setMaxVideoSize(3840, maxVideoHeight).setMinVideoSize(0, 0)
-                    } else {
-                        releaseBuilder.clearVideoSizeConstraints()
-                    }
-                    player.trackSelectionParameters = releaseBuilder.build()
-                }
-            }
-        }
-
-        // Never call player.seekTo(curPos) on Audio <-> Video toggle: keeping AudioTrack intact
-        // preserves 100% seamless audio continuity, prevents 22ms fade dips, and keeps biquad/RMS DSP warm.
-        updateAudioOffload(player, reopenOnPcmSwitch = false)
-        publishDspExtras()
-    }
-
-    @OptIn(UnstableApi::class)
-    private fun updateAudioOffload(player: ExoPlayer, reopenOnPcmSwitch: Boolean) {
-        val pcmProcessingActive = audioProcessor.isAnyProcessingEnabled() || trimSilenceProcessor.isEnabled()
-        val dspStateChanged = lastPcmProcessingActive != pcmProcessingActive
-        lastPcmProcessingActive = pcmProcessingActive
-
-        val allowOffload = !pcmProcessingActive && !isVideoModeActive
-        lastAllowOffload = allowOffload
-
-        val offloadMode = if (allowOffload) {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        } else {
-            AUDIO_OFFLOAD_MODE_DISABLED
-        }
-        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(offloadMode)
-            .setIsSpeedChangeSupportRequired(true)
-            .setIsGaplessSupportRequired(true)
-            .build()
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setAudioOffloadPreferences(offloadPrefs)
-            .build()
-
-        // Force AudioSink / pipeline recreation ONLY when user toggles DSP / TrimSilence,
-        // never during Audio <-> Video toggles.
-        if (reopenOnPcmSwitch && dspStateChanged && player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE) {
-            val pos = player.currentPosition.coerceAtLeast(0L)
-            val resumePlay = player.playWhenReady
-            val params = player.playbackParameters
-            player.stop()
-            player.playbackParameters = params
-            player.seekTo(pos)
-            player.prepare()
-            player.playWhenReady = resumePlay
+            player.trackSelectionParameters = releaseBuilder.build()
+          }
         }
     }
 
-    @OptIn(UnstableApi::class)
-    private fun buildTelemetryBundle(): Bundle {
-        val t = audioProcessor.getTelemetry()
-        return Bundle().apply {
-            putString(EXTRA_ACTIVE_PRESET, t.preset.name)
-            putString(EXTRA_ROUTE_KEY, currentRouteKey)
-            putString(EXTRA_ROUTE_LABEL, currentDeviceName)
-            putString(EXTRA_BT_DEVICE_NAME, currentDeviceName)
-            putString(EXTRA_LOUDNESS_MODE, audioProcessor.loudnessMode.name)
-            putInt(EXTRA_DSP_SAMPLE_RATE, t.sampleRateHz)
-            putInt(EXTRA_DSP_CHANNELS, t.channelCount)
-            putBoolean(EXTRA_DSP_FLOAT, t.isFloatPipeline)
-            putFloat(EXTRA_DSP_GR_DB, t.gainReductionDb)
-            putFloat(EXTRA_DSP_LEVEL_DB, t.outputLevelDb)
-            putLong(EXTRA_DSP_FRAMES, t.processedFrames)
-            putBoolean(EXTRA_OFFLOAD_MODE, lastAllowOffload)
-            putBoolean(EXTRA_VIDEO_ACTIVE, isVideoModeActive)
-            putInt(EXTRA_VIDEO_HEIGHT, currentVideoHeight)
-            putBoolean(EXTRA_VIDEO_FALLBACK, lastVideoErrorFallback)
-            putBoolean(EXTRA_RECOVERING, isRecoveringStream)
-            putLong(EXTRA_DSP_TRIM_SAVED_MS, trimSilenceProcessor.getTotalTrimmedMs())
-            putString(EXTRA_TRIM_MODE, trimSilenceProcessor.trimMode.name)
-        }
-    }
+    // Never call player.seekTo(curPos) on Audio <-> Video toggle: keeping AudioTrack intact
+    // preserves 100% seamless audio continuity, prevents 22ms fade dips, and keeps biquad/RMS DSP
+    // warm.
+    updateAudioOffload(player, reopenOnPcmSwitch = false)
+    publishDspExtras()
+  }
 
-    private fun publishDspExtras() {
-        mediaSession?.setSessionExtras(buildTelemetryBundle())
-    }
+  @OptIn(UnstableApi::class)
+  private fun updateAudioOffload(player: ExoPlayer, reopenOnPcmSwitch: Boolean) {
+    val pcmProcessingActive =
+      audioProcessor.isAnyProcessingEnabled() || trimSilenceProcessor.isEnabled()
+    val dspStateChanged = lastPcmProcessingActive != pcmProcessingActive
+    lastPcmProcessingActive = pcmProcessingActive
 
-    private fun broadcastAudioSessionOpen(sessionId: Int) {
-        if (sessionId == 0) return
-        runCatching {
-            sendBroadcast(Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
-                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            })
-        }
-    }
+    val allowOffload = !pcmProcessingActive && !isVideoModeActive
+    lastAllowOffload = allowOffload
 
-    private fun broadcastAudioSessionClose(sessionId: Int) {
-        if (sessionId == 0) return
-        runCatching {
-            sendBroadcast(Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
-            })
-        }
-    }
+    val offloadMode =
+      if (allowOffload) {
+        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+      } else {
+        AUDIO_OFFLOAD_MODE_DISABLED
+      }
+    val offloadPrefs =
+      TrackSelectionParameters.AudioOffloadPreferences.Builder()
+        .setAudioOffloadMode(offloadMode)
+        .setIsSpeedChangeSupportRequired(true)
+        .setIsGaplessSupportRequired(true)
+        .build()
+    player.trackSelectionParameters =
+      player.trackSelectionParameters.buildUpon().setAudioOffloadPreferences(offloadPrefs).build()
 
-    private fun setupAudioRouteMonitoring(app: OshoStreamApp, player: ExoPlayer) {
-        val am = audioManager ?: return
-        val updateRoute = {
-            currentRouteKey = detectRouteKey(am)
-            currentDeviceName = detectRouteDeviceName(am, currentRouteKey)
-            if (app.preferences.outputAwareClarityEnabled) {
-                val preset = app.preferences.getPresetForRoute(currentRouteKey)
-                currentClarityPreset = preset
-                audioProcessor.clarityPreset = preset
-                app.preferences.lastClarityPreset = preset
-                // Update offload prefs without tearing down active audio sink during route handoff
-                updateAudioOffload(player, reopenOnPcmSwitch = !player.isPlaying)
-            }
-            publishDspExtras()
-        }
-        val cb = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = updateRoute()
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = updateRoute()
-        }
-        audioDeviceCallback = cb
-        am.registerAudioDeviceCallback(cb, null)
+    // Force AudioSink / pipeline recreation ONLY when user toggles DSP / TrimSilence,
+    // never during Audio <-> Video toggles.
+    if (
+      reopenOnPcmSwitch &&
+        dspStateChanged &&
+        player.mediaItemCount > 0 &&
+        player.playbackState != Player.STATE_IDLE
+    ) {
+      val pos = player.currentPosition.coerceAtLeast(0L)
+      val resumePlay = player.playWhenReady
+      val params = player.playbackParameters
+      player.stop()
+      player.playbackParameters = params
+      player.seekTo(pos)
+      player.prepare()
+      player.playWhenReady = resumePlay
     }
+  }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
-        return mediaSession
+  @OptIn(UnstableApi::class)
+  private fun buildTelemetryBundle(): Bundle {
+    val t = audioProcessor.getTelemetry()
+    return Bundle().apply {
+      putString(EXTRA_ACTIVE_PRESET, t.preset.name)
+      putString(EXTRA_ROUTE_KEY, currentRouteKey)
+      putString(EXTRA_ROUTE_LABEL, currentDeviceName)
+      putString(EXTRA_BT_DEVICE_NAME, currentDeviceName)
+      putString(EXTRA_LOUDNESS_MODE, audioProcessor.loudnessMode.name)
+      putInt(EXTRA_DSP_SAMPLE_RATE, t.sampleRateHz)
+      putInt(EXTRA_DSP_CHANNELS, t.channelCount)
+      putBoolean(EXTRA_DSP_FLOAT, t.isFloatPipeline)
+      putFloat(EXTRA_DSP_GR_DB, t.gainReductionDb)
+      putFloat(EXTRA_DSP_LEVEL_DB, t.outputLevelDb)
+      putLong(EXTRA_DSP_FRAMES, t.processedFrames)
+      putBoolean(EXTRA_OFFLOAD_MODE, lastAllowOffload)
+      putBoolean(EXTRA_VIDEO_ACTIVE, isVideoModeActive)
+      putInt(EXTRA_VIDEO_HEIGHT, currentVideoHeight)
+      putBoolean(EXTRA_VIDEO_FALLBACK, lastVideoErrorFallback)
+      putBoolean(EXTRA_RECOVERING, isRecoveringStream)
+      putLong(EXTRA_DSP_TRIM_SAVED_MS, trimSilenceProcessor.getTotalTrimmedMs())
+      putString(EXTRA_TRIM_MODE, trimSilenceProcessor.trimMode.name)
     }
+  }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
-        }
-    }
+  private fun publishDspExtras() {
+    mediaSession?.setSessionExtras(buildTelemetryBundle())
+  }
 
-    override fun onDestroy() {
-        liveCapsuleController?.destroy()
-        liveCapsuleController = null
-        activePreloadManager = null
-        preloadedMediaItemById.clear()
-        runCatching { preloadManager?.release() }
-        preloadManager = null
-        videoCapReleaseJob?.cancel()
-        lastFrozenVideoFrame = null
-        activeExoPlayer = null
-        _activePlayerFlow.value = null
-        activePlayerViewRef = null
-        audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
-        broadcastAudioSessionClose(lastBroadcastAudioSessionId)
-        retryJob?.cancel()
-        serviceScope.cancel()
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
+  private fun broadcastAudioSessionOpen(sessionId: Int) {
+    if (sessionId == 0) return
+    runCatching {
+      sendBroadcast(
+        Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+          putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+          putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+          putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
         }
-        super.onDestroy()
+      )
     }
+  }
+
+  private fun broadcastAudioSessionClose(sessionId: Int) {
+    if (sessionId == 0) return
+    runCatching {
+      sendBroadcast(
+        Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+          putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+          putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+        }
+      )
+    }
+  }
+
+  private fun setupAudioRouteMonitoring(app: OshoStreamApp, player: ExoPlayer) {
+    val am = audioManager ?: return
+    val updateRoute = {
+      currentRouteKey = detectRouteKey(am)
+      currentDeviceName = detectRouteDeviceName(am, currentRouteKey)
+      if (app.preferences.outputAwareClarityEnabled) {
+        val preset = app.preferences.getPresetForRoute(currentRouteKey)
+        currentClarityPreset = preset
+        audioProcessor.clarityPreset = preset
+        app.preferences.lastClarityPreset = preset
+        // Update offload prefs without tearing down active audio sink during route handoff
+        updateAudioOffload(player, reopenOnPcmSwitch = !player.isPlaying)
+      }
+      publishDspExtras()
+    }
+    val cb =
+      object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = updateRoute()
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) =
+          updateRoute()
+      }
+    audioDeviceCallback = cb
+    am.registerAudioDeviceCallback(cb, null)
+  }
+
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+    return mediaSession
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val player = mediaSession?.player
+    if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+      stopSelf()
+    }
+  }
+
+  override fun onDestroy() {
+    liveCapsuleController?.destroy()
+    liveCapsuleController = null
+    activePreloadManager = null
+    preloadedMediaItemById.clear()
+    runCatching { preloadManager?.release() }
+    preloadManager = null
+    videoCapReleaseJob?.cancel()
+    lastFrozenVideoFrame = null
+    activeExoPlayer = null
+    _activePlayerFlow.value = null
+    activePlayerViewRef = null
+    audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
+    broadcastAudioSessionClose(lastBroadcastAudioSessionId)
+    retryJob?.cancel()
+    serviceScope.cancel()
+    mediaSession?.run {
+      player.release()
+      release()
+      mediaSession = null
+    }
+    super.onDestroy()
+  }
 }

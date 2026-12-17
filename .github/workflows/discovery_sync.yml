@@ -5,6 +5,10 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: discovery-sync
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -28,6 +32,9 @@ jobs:
       - name: Install pipeline dependencies
         run: pip install -r scripts/discovery_pipeline/requirements.txt
 
+      - name: Run discovery pipeline unit tests
+        run: python -m unittest scripts/discovery_pipeline/test_pipeline.py
+
       - name: Run UULF + YouTube Data API v3 + Open Library + MiniLM-L12 sync
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -39,9 +46,10 @@ jobs:
         run: |
           git config user.name "cadence-discovery-bot"
           git config user.email "bot@cadence.local"
-          git add web-share/discovery/latest_v2.json
+          git add web-share/discovery/latest_v2.json web-share/discovery/latest_v2.json.gz
           if ! git diff --cached --quiet; then
-            git commit -m "chore(discovery): refresh latest_v2.json [skip ci]"
+            git commit -m "chore(discovery): refresh latest_v2 bundle [skip ci]"
+            git pull --rebase
             git push
           else
             echo "No bundle diff to publish."

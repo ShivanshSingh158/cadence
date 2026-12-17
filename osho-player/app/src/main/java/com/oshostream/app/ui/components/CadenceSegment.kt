@@ -33,70 +33,68 @@ import com.oshostream.app.ui.design.CadenceTheme
  */
 @Composable
 fun <T> CadenceSegmentedControl(
-    options: List<Pair<T, String>>,
-    selectedKey: T,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+  options: List<Pair<T, String>>,
+  selectedKey: T,
+  onSelect: (T) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-    val colors = CadenceTheme.colors
-    val motion = CadenceTheme.motion
-    Surface(
-        color = colors.surface1,
-        shape = CadenceTheme.shapes.control,
-        border = BorderStroke(0.75.dp, colors.divider),
-        modifier = modifier.fillMaxWidth()
+  val colors = CadenceTheme.colors
+  val motion = CadenceTheme.motion
+  Surface(
+    color = colors.surface1,
+    shape = CadenceTheme.shapes.control,
+    border = BorderStroke(0.75.dp, colors.divider),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+      options.forEach { (key, label) ->
+        val isSelected = key == selectedKey
+        val bg by
+          animateColorAsState(
+            targetValue = if (isSelected) colors.surface2 else Color.Transparent,
+            animationSpec =
+              tween(durationMillis = motion.stateMs, easing = CadenceMotion.CrispEase),
+            label = "segment_bg",
+          )
+        val fg = if (isSelected) colors.textPrimary else colors.textSecondary
+        Box(
+          modifier =
+            Modifier.weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .clip(CadenceTheme.shapes.control)
+              .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                selected = isSelected
+              }
+              .clickable { onSelect(key) },
+          contentAlignment = Alignment.Center,
         ) {
-            options.forEach { (key, label) ->
-                val isSelected = key == selectedKey
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) colors.surface2 else Color.Transparent,
-                    animationSpec = tween(durationMillis = motion.stateMs, easing = CadenceMotion.CrispEase),
-                    label = "segment_bg"
-                )
-                val fg = if (isSelected) colors.textPrimary else colors.textSecondary
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(CadenceTheme.shapes.control)
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Tab
-                            selected = isSelected
-                        }
-                        .clickable { onSelect(key) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        color = bg,
-                        shape = CadenceTheme.shapes.control,
-                        border = if (isSelected) BorderStroke(0.75.dp, colors.divider) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = CadenceTheme.typography.chipLabel,
-                                color = fg,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+          Surface(
+            color = bg,
+            shape = CadenceTheme.shapes.control,
+            border = if (isSelected) BorderStroke(0.75.dp, colors.divider) else null,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+          ) {
+            Box(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = label,
+                style = CadenceTheme.typography.chipLabel,
+                color = fg,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
+          }
         }
+      }
     }
+  }
 }

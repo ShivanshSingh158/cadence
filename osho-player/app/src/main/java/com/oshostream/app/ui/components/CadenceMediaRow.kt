@@ -48,156 +48,151 @@ import com.oshostream.app.ui.util.cleanEditorialTitle
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CadenceMediaRow(
-    title: String,
-    metadata: String,
-    imageUrl: String?,
-    sourceType: ContentSource,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isVideoAspect: Boolean = false,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
-    progressFraction: Float? = null,
-    badgeLabel: String? = null,
-    onMoreClick: (() -> Unit)? = null,
-    moreExpanded: Boolean = false,
-    onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
-    trailingAction: (@Composable RowScope.() -> Unit)? = null
+  title: String,
+  metadata: String,
+  imageUrl: String?,
+  sourceType: ContentSource,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  isVideoAspect: Boolean = false,
+  isCurrent: Boolean = false,
+  isPlaying: Boolean = false,
+  progressFraction: Float? = null,
+  badgeLabel: String? = null,
+  onMoreClick: (() -> Unit)? = null,
+  moreExpanded: Boolean = false,
+  onLongClick: (() -> Unit)? = null,
+  onPressDown: (() -> Unit)? = null,
+  trailingAction: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val currentOnPressDown by rememberUpdatedState(onPressDown)
-    val colors = CadenceTheme.colors
-    val spacing = CadenceTheme.spacing
-    val active = isCurrent || isPlaying
-    val cleanedTitle = cleanEditorialTitle(title)
-    val artModifier = if (isVideoAspect) {
-        Modifier.size(width = 64.dp, height = 40.dp)
+  val currentOnPressDown by rememberUpdatedState(onPressDown)
+  val colors = CadenceTheme.colors
+  val spacing = CadenceTheme.spacing
+  val active = isCurrent || isPlaying
+  val cleanedTitle = cleanEditorialTitle(title)
+  val artModifier =
+    if (isVideoAspect) {
+      Modifier.size(width = 64.dp, height = 40.dp)
     } else {
-        Modifier.size(56.dp)
+      Modifier.size(56.dp)
     }
 
-    Surface(
-        color = if (active) colors.surface2 else Color.Transparent,
-        shape = CadenceTheme.shapes.control,
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = spacing.rowMinHeight)
-            .clip(CadenceTheme.shapes.control)
-            .semantics {
-                if (active) {
-                    selected = true
-                    stateDescription = if (isPlaying) "Playing" else "Paused"
-                }
-            }
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .let { baseMod ->
-                if (onPressDown == null) {
-                    baseMod
-                } else {
-                    baseMod.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            currentOnPressDown?.invoke()
-                        }
-                    }
-                }
-            }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.space8, vertical = spacing.space12),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CadenceArtwork(
-                imageUrl = imageUrl,
-                sourceType = sourceType,
-                fallbackTitle = cleanedTitle,
-                shape = CadenceTheme.shapes.artwork,
-                cornerRadius = CadenceTheme.shapes.artworkRadius,
-                isCurrent = active,
-                isPlaying = isPlaying,
-                modifier = artModifier
-            )
-            Spacer(modifier = Modifier.width(spacing.artworkToText))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle)
-            ) {
-                Text(
-                    text = cleanedTitle,
-                    style = CadenceTheme.typography.mediaTitle,
-                    color = if (active) colors.accent else colors.textPrimary,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (!badgeLabel.isNullOrBlank()) {
-                        Surface(
-                            color = colors.surface2,
-                            shape = CadenceTheme.shapes.control
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = CadenceTheme.typography.microLabel,
-                                color = colors.accent,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = metadata,
-                        style = CadenceTheme.typography.metadata.merge(CadenceTheme.typography.numeric),
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-                if (progressFraction != null && progressFraction > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp)
-                            .height(2.dp)
-                            .clip(CadenceTheme.shapes.pill)
-                            .background(colors.divider)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                                .height(2.dp)
-                                .background(colors.accent)
-                        )
-                    }
-                }
-            }
-            if (trailingAction != null || onMoreClick != null) {
-                Spacer(modifier = Modifier.width(spacing.textToAction))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    if (trailingAction != null) {
-                        trailingAction()
-                    }
-                    if (onMoreClick != null) {
-                        CadenceOverflowButton(
-                            itemTitle = cleanedTitle,
-                            expanded = moreExpanded,
-                            onClick = onMoreClick
-                        )
-                    }
-                }
-            }
+  Surface(
+    color = if (active) colors.surface2 else Color.Transparent,
+    shape = CadenceTheme.shapes.control,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = spacing.rowMinHeight)
+        .clip(CadenceTheme.shapes.control)
+        .semantics {
+          if (active) {
+            selected = true
+            stateDescription = if (isPlaying) "Playing" else "Paused"
+          }
         }
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .let { baseMod ->
+          if (onPressDown == null) {
+            baseMod
+          } else {
+            baseMod.pointerInput(Unit) {
+              awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                currentOnPressDown?.invoke()
+              }
+            }
+          }
+        },
+  ) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth().padding(horizontal = spacing.space8, vertical = spacing.space12),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      CadenceArtwork(
+        imageUrl = imageUrl,
+        sourceType = sourceType,
+        fallbackTitle = cleanedTitle,
+        shape = CadenceTheme.shapes.artwork,
+        cornerRadius = CadenceTheme.shapes.artworkRadius,
+        isCurrent = active,
+        isPlaying = isPlaying,
+        modifier = artModifier,
+      )
+      Spacer(modifier = Modifier.width(spacing.artworkToText))
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle),
+      ) {
+        Text(
+          text = cleanedTitle,
+          style = CadenceTheme.typography.mediaTitle,
+          color = if (active) colors.accent else colors.textPrimary,
+          fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (!badgeLabel.isNullOrBlank()) {
+            Surface(color = colors.surface2, shape = CadenceTheme.shapes.control) {
+              Text(
+                text = badgeLabel,
+                style = CadenceTheme.typography.microLabel,
+                color = colors.accent,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+          Text(
+            text = metadata,
+            style = CadenceTheme.typography.metadata.merge(CadenceTheme.typography.numeric),
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+        }
+        if (progressFraction != null && progressFraction > 0.01f) {
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(top = 2.dp)
+                .height(2.dp)
+                .clip(CadenceTheme.shapes.pill)
+                .background(colors.divider)
+          ) {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                  .height(2.dp)
+                  .background(colors.accent)
+            )
+          }
+        }
+      }
+      if (trailingAction != null || onMoreClick != null) {
+        Spacer(modifier = Modifier.width(spacing.textToAction))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.End,
+        ) {
+          if (trailingAction != null) {
+            trailingAction()
+          }
+          if (onMoreClick != null) {
+            CadenceOverflowButton(
+              itemTitle = cleanedTitle,
+              expanded = moreExpanded,
+              onClick = onMoreClick,
+            )
+          }
+        }
+      }
     }
+  }
 }

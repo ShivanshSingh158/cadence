@@ -13,66 +13,71 @@ import org.junit.Test
 
 class InnerTubeIntegrationTest {
 
-    private val json = Json { ignoreUnknownKeys = true }
-    private val httpClient = OkHttpClient()
-    private val sessionManager = InnerTubeSessionManager(httpClient, appContext = null)
-    private val client = InnerTubeClient(httpClient, sessionManager)
+  private val json = Json { ignoreUnknownKeys = true }
+  private val httpClient = OkHttpClient()
+  private val sessionManager = InnerTubeSessionManager(httpClient, appContext = null)
+  private val client = InnerTubeClient(httpClient, sessionManager)
 
-    @Test
-    fun sapisidHash_computesValidSha1AuthHeaderAndExtractsCookie() {
-        val cookieHeader = "PREF=tz=Asia.Calcutta; SAPISID=my_secret_sapi_token; __Secure-3PAPISID=backup_3p"
-        val extracted = InnerTubeSessionManager.extractSapisidFromCookies(cookieHeader)
-        assertEquals("my_secret_sapi_token", extracted)
+  @Test
+  fun sapisidHash_computesValidSha1AuthHeaderAndExtractsCookie() {
+    val cookieHeader =
+      "PREF=tz=Asia.Calcutta; SAPISID=my_secret_sapi_token; __Secure-3PAPISID=backup_3p"
+    val extracted = InnerTubeSessionManager.extractSapisidFromCookies(cookieHeader)
+    assertEquals("my_secret_sapi_token", extracted)
 
-        val authHeader = InnerTubeSessionManager.computeSapisidHash(
-            sapisid = extracted!!,
-            origin = "https://www.youtube.com",
-            epochSeconds = 1_700_000_000L
-        )
-        assertTrue(authHeader.startsWith("SAPISIDHASH 1700000000_"))
-        val digestPart = authHeader.substringAfter("SAPISIDHASH 1700000000_")
-        assertEquals(40, digestPart.length)
-        assertTrue(digestPart.all { it in '0'..'9' || it in 'a'..'f' })
+    val authHeader =
+      InnerTubeSessionManager.computeSapisidHash(
+        sapisid = extracted!!,
+        origin = "https://www.youtube.com",
+        epochSeconds = 1_700_000_000L,
+      )
+    assertTrue(authHeader.startsWith("SAPISIDHASH 1700000000_"))
+    val digestPart = authHeader.substringAfter("SAPISIDHASH 1700000000_")
+    assertEquals(40, digestPart.length)
+    assertTrue(digestPart.all { it in '0'..'9' || it in 'a'..'f' })
 
-        // Cookie fallback when SAPISID absent
-        val fallback = InnerTubeSessionManager.extractSapisidFromCookies("SID=abc; __Secure-3PAPISID=three_p_tok")
-        assertEquals("three_p_tok", fallback)
+    // Cookie fallback when SAPISID absent
+    val fallback =
+      InnerTubeSessionManager.extractSapisidFromCookies("SID=abc; __Secure-3PAPISID=three_p_tok")
+    assertEquals("three_p_tok", fallback)
 
-        // Auth headers must strictly stay empty when useAuthCookies = false
-        assertTrue(sessionManager.buildAuthHeaders(useAuthCookies = false).isEmpty())
-    }
+    // Auth headers must strictly stay empty when useAuthCookies = false
+    assertTrue(sessionManager.buildAuthHeaders(useAuthCookies = false).isEmpty())
+  }
 
-    @Test
-    fun storyboardResolver_parsesSpecAndComputesSheetGeometry() {
-        val spec = "https://i.ytimg.com/sb/VID123/storyboard3_L\$L/\$N.jpg?sqp=abc|" +
-            "48#27#100#10#10#0#default#rs\$LOW_SIG|" +
-            "80#45#120#10#10#5000#M\$M#rs\$MID_SIG|" +
-            "160#90#120#5#5#5000#M\$M#rs\$HIGH_SIG"
+  @Test
+  fun storyboardResolver_parsesSpecAndComputesSheetGeometry() {
+    val spec =
+      "https://i.ytimg.com/sb/VID123/storyboard3_L\$L/\$N.jpg?sqp=abc|" +
+        "48#27#100#10#10#0#default#rs\$LOW_SIG|" +
+        "80#45#120#10#10#5000#M\$M#rs\$MID_SIG|" +
+        "160#90#120#5#5#5000#M\$M#rs\$HIGH_SIG"
 
-        val best = StoryboardResolver.parseBestLevel(spec)
-        assertNotNull(best)
-        assertEquals(2, best!!.levelIndex)
-        assertEquals(160, best.tileWidth)
-        assertEquals(90, best.tileHeight)
-        assertEquals(25, best.framesPerSheet)
+    val best = StoryboardResolver.parseBestLevel(spec)
+    assertNotNull(best)
+    assertEquals(2, best!!.levelIndex)
+    assertEquals(160, best.tileWidth)
+    assertEquals(90, best.tileHeight)
+    assertEquals(25, best.framesPerSheet)
 
-        // Position 135_000ms @ 5000ms/frame = frame 27 -> sheet 1, indexInSheet 2 -> col=2, row=0
-        val frame = StoryboardResolver.resolveFrame(best, positionMs = 135_000L, durationMs = 600_000L)
-        assertNotNull(frame)
-        assertEquals(27, frame!!.frameIndex)
-        assertEquals(2, frame.col)
-        assertEquals(0, frame.row)
-        assertEquals(320, frame.srcX)
-        assertEquals(0, frame.srcY)
-        assertEquals(
-            "https://i.ytimg.com/sb/VID123/storyboard3_L2/M1.jpg?sqp=abc&sigh=rs\$HIGH_SIG",
-            frame.sheetUrl
-        )
-    }
+    // Position 135_000ms @ 5000ms/frame = frame 27 -> sheet 1, indexInSheet 2 -> col=2, row=0
+    val frame = StoryboardResolver.resolveFrame(best, positionMs = 135_000L, durationMs = 600_000L)
+    assertNotNull(frame)
+    assertEquals(27, frame!!.frameIndex)
+    assertEquals(2, frame.col)
+    assertEquals(0, frame.row)
+    assertEquals(320, frame.srcX)
+    assertEquals(0, frame.srcY)
+    assertEquals(
+      "https://i.ytimg.com/sb/VID123/storyboard3_L2/M1.jpg?sqp=abc&sigh=rs\$HIGH_SIG",
+      frame.sheetUrl,
+    )
+  }
 
-    @Test
-    fun innerTubeClient_parsesPodcastsHubCategoriesShowsAndEpisodes() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesPodcastsHubCategoriesShowsAndEpisodes() {
+    val payload =
+      """
             {
               "contents": {
                 "singleColumnBrowseResultsRenderer": {
@@ -121,22 +126,28 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val hub = client.parsePodcastsHubJson(json.parseToJsonElement(payload).jsonObject)
-        assertEquals(1, hub.categories.size)
-        assertEquals("Philosophy", hub.categories.first().label)
-        assertEquals(1, hub.shows.size)
-        assertEquals("ytp:PLshow123", hub.shows.first().slug)
-        assertEquals(0, hub.shows.first().episodeCount)
-        assertTrue(com.oshostream.app.data.local.SpokenContentPurityGate.isStrictSpokenShowPlaylist(hub.shows.first()))
-        assertEquals(1, hub.episodes.size)
-        assertEquals("ytv:epVideo987", hub.episodes.first().slug)
-    }
+    val hub = client.parsePodcastsHubJson(json.parseToJsonElement(payload).jsonObject)
+    assertEquals(1, hub.categories.size)
+    assertEquals("Philosophy", hub.categories.first().label)
+    assertEquals(1, hub.shows.size)
+    assertEquals("ytp:PLshow123", hub.shows.first().slug)
+    assertEquals(0, hub.shows.first().episodeCount)
+    assertTrue(
+      com.oshostream.app.data.local.SpokenContentPurityGate.isStrictSpokenShowPlaylist(
+        hub.shows.first()
+      )
+    )
+    assertEquals(1, hub.episodes.size)
+    assertEquals("ytv:epVideo987", hub.episodes.first().slug)
+  }
 
-    @Test
-    fun innerTubeClient_parsesMusicMultiRowEpisodesAndShelfCategories() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesMusicMultiRowEpisodesAndShelfCategories() {
+    val payload =
+      """
             {
               "contents": {
                 "singleColumnBrowseResultsRenderer": {
@@ -191,24 +202,26 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val hub = client.parsePodcastsHubJson(json.parseToJsonElement(payload).jsonObject)
-        assertEquals(1, hub.categories.size)
-        assertEquals("Ancient History", hub.categories.first().label)
-        assertTrue(hub.categories.first().params.startsWith("shelf:"))
-        assertEquals(1, hub.episodes.size)
-        val ep = hub.episodes.first()
-        assertEquals("ytv:histVid77", ep.slug)
-        assertEquals("ytp:MPSPPLhist001", ep.seriesSlug)
-        assertEquals("History Deep Dive", ep.seriesTitle)
-        assertEquals(58L * 60_000L, ep.durationMs)
-        assertTrue(ep.tags.contains("Ancient History"))
-    }
+    val hub = client.parsePodcastsHubJson(json.parseToJsonElement(payload).jsonObject)
+    assertEquals(1, hub.categories.size)
+    assertEquals("Ancient History", hub.categories.first().label)
+    assertTrue(hub.categories.first().params.startsWith("shelf:"))
+    assertEquals(1, hub.episodes.size)
+    val ep = hub.episodes.first()
+    assertEquals("ytv:histVid77", ep.slug)
+    assertEquals("ytp:MPSPPLhist001", ep.seriesSlug)
+    assertEquals("History Deep Dive", ep.seriesTitle)
+    assertEquals(58L * 60_000L, ep.durationMs)
+    assertTrue(ep.tags.contains("Ancient History"))
+  }
 
-    @Test
-    fun innerTubeClient_parsesModernHomeLockupViewModel() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesModernHomeLockupViewModel() {
+    val payload =
+      """
             {
               "contents": {
                 "twoColumnBrowseResultsRenderer": {
@@ -251,17 +264,19 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
-        val feed = client.parseBrowseFeedJson(json.parseToJsonElement(payload).jsonObject)
-        assertEquals(1, feed.episodes.size)
-        assertEquals("ytv:homeLockupVid01", feed.episodes.first().slug)
-        assertEquals("Sean Carroll", feed.episodes.first().seriesTitle)
-        assertEquals(3_494_000L, feed.episodes.first().durationMs)
-    }
+        """
+        .trimIndent()
+    val feed = client.parseBrowseFeedJson(json.parseToJsonElement(payload).jsonObject)
+    assertEquals(1, feed.episodes.size)
+    assertEquals("ytv:homeLockupVid01", feed.episodes.first().slug)
+    assertEquals("Sean Carroll", feed.episodes.first().seriesTitle)
+    assertEquals(3_494_000L, feed.episodes.first().durationMs)
+  }
 
-    @Test
-    fun innerTubeClient_parsesWatchNextContinuationsHeatMarkersAndFeedbackTokens() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesWatchNextContinuationsHeatMarkersAndFeedbackTokens() {
+    val payload =
+      """
             {
               "contents": {
                 "twoColumnWatchNextResults": {
@@ -317,21 +332,27 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val next = client.parseWatchNextJson(json.parseToJsonElement(payload).jsonObject, seedVideoId = "seed_vid")
-        assertEquals("cont_radio_abc", next.continuationToken)
-        assertEquals(1, next.items.size)
-        assertEquals("ytv:talk_long_001", next.items.first().slug)
-        assertEquals("fb_tok_999", next.items.first().feedbackToken)
-        assertEquals(2, next.heatMarkers.size)
-        assertEquals(1_200_000L, next.heatMarkers[1].startMs)
-        assertEquals(0.94f, next.heatMarkers[1].intensity, 0.01f)
-    }
+    val next =
+      client.parseWatchNextJson(
+        json.parseToJsonElement(payload).jsonObject,
+        seedVideoId = "seed_vid",
+      )
+    assertEquals("cont_radio_abc", next.continuationToken)
+    assertEquals(1, next.items.size)
+    assertEquals("ytv:talk_long_001", next.items.first().slug)
+    assertEquals("fb_tok_999", next.items.first().feedbackToken)
+    assertEquals(2, next.heatMarkers.size)
+    assertEquals(1_200_000L, next.heatMarkers[1].startMs)
+    assertEquals(0.94f, next.heatMarkers[1].intensity, 0.01f)
+  }
 
-    @Test
-    fun innerTubeClient_parsesPlayerAdaptiveStreamsAndStoryboards() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesPlayerAdaptiveStreamsAndStoryboards() {
+    val payload =
+      """
             {
               "videoDetails": {
                 "videoId": "playVid123",
@@ -384,23 +405,30 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val player = client.parsePlayerJson(json.parseToJsonElement(payload).jsonObject, "playVid123", "ANDROID_VR")
-        assertNotNull(player)
-        assertEquals(2, player!!.audioTracks.size)
-        // Original non-dubbed audio must rank first!
-        assertTrue(player.audioTracks.first().isOriginal)
-        assertFalse(player.audioTracks.first().isAutoDubbed)
-        assertEquals(1, player.videoTracks.size)
-        assertEquals(720, player.videoTracks.first().height)
-        assertTrue(player.storyboardSpec.contains("storyboard3_L"))
-        assertTrue(player.captionBaseUrl!!.contains("timedtext"))
-    }
+    val player =
+      client.parsePlayerJson(
+        json.parseToJsonElement(payload).jsonObject,
+        "playVid123",
+        "ANDROID_VR",
+      )
+    assertNotNull(player)
+    assertEquals(2, player!!.audioTracks.size)
+    // Original non-dubbed audio must rank first!
+    assertTrue(player.audioTracks.first().isOriginal)
+    assertFalse(player.audioTracks.first().isAutoDubbed)
+    assertEquals(1, player.videoTracks.size)
+    assertEquals(720, player.videoTracks.first().height)
+    assertTrue(player.storyboardSpec.contains("storyboard3_L"))
+    assertTrue(player.captionBaseUrl!!.contains("timedtext"))
+  }
 
-    @Test
-    fun innerTubeClient_parsesCommunityPostsAndFeaturedChannels() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesCommunityPostsAndFeaturedChannels() {
+    val payload =
+      """
             {
               "contents": {
                 "twoColumnBrowseResultsRenderer": {
@@ -443,31 +471,49 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val feed = client.parseBrowseFeedJson(json.parseToJsonElement(payload).jsonObject)
-        assertEquals(1, feed.communityPosts.size)
-        assertEquals("Reading list for Episode 300!", feed.communityPosts.first().contentText)
-        assertEquals(listOf("Quantum Foundations", "Emergence"), feed.communityPosts.first().pollChoices)
-        assertEquals(1, feed.channels.size)
-        assertEquals("ytch:UCfeat777", feed.channels.first().slug)
-    }
+    val feed = client.parseBrowseFeedJson(json.parseToJsonElement(payload).jsonObject)
+    assertEquals(1, feed.communityPosts.size)
+    assertEquals("Reading list for Episode 300!", feed.communityPosts.first().contentText)
+    assertEquals(
+      listOf("Quantum Foundations", "Emergence"),
+      feed.communityPosts.first().pollChoices,
+    )
+    assertEquals(1, feed.channels.size)
+    assertEquals("ytch:UCfeat777", feed.channels.first().slug)
+  }
 
-    @Test
-    fun heatmapPreviewStart_picksPeakInsideCoreIntervalAndSkipsIntro() {
-        val duration = 1_000_000L
-        val markers = listOf(
-            EpisodeHeatmapPoint(startMs = 20_000L, durationMs = 10_000L, intensity = 0.99f),   // intro <12% (ignored)
-            EpisodeHeatmapPoint(startMs = 450_000L, durationMs = 10_000L, intensity = 0.86f),  // core peak
-            EpisodeHeatmapPoint(startMs = 950_000L, durationMs = 10_000L, intensity = 0.95f)   // outro >85% (ignored)
-        )
-        val start = RecommendationScoringBrain.pickHeatmapPeakPreviewStartMs(markers, duration)
-        assertEquals(446_000L, start)
-    }
+  @Test
+  fun heatmapPreviewStart_picksPeakInsideCoreIntervalAndSkipsIntro() {
+    val duration = 1_000_000L
+    val markers =
+      listOf(
+        EpisodeHeatmapPoint(
+          startMs = 20_000L,
+          durationMs = 10_000L,
+          intensity = 0.99f,
+        ), // intro <12% (ignored)
+        EpisodeHeatmapPoint(
+          startMs = 450_000L,
+          durationMs = 10_000L,
+          intensity = 0.86f,
+        ), // core peak
+        EpisodeHeatmapPoint(
+          startMs = 950_000L,
+          durationMs = 10_000L,
+          intensity = 0.95f,
+        ), // outro >85% (ignored)
+      )
+    val start = RecommendationScoringBrain.pickHeatmapPeakPreviewStartMs(markers, duration)
+    assertEquals(446_000L, start)
+  }
 
-    @Test
-    fun innerTubeClient_parsesSearchPlaylistLockupViewModelAndChannels() {
-        val payload = """
+  @Test
+  fun innerTubeClient_parsesSearchPlaylistLockupViewModelAndChannels() {
+    val payload =
+      """
             {
               "contents": {
                 "twoColumnSearchResultsRenderer": {
@@ -519,22 +565,24 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val res = client.parseSearchOrBrowseRoot(json.parseToJsonElement(payload).jsonObject)
-        assertEquals(1, res.channels.size)
-        assertEquals("ytch:@Khabargaon", res.channels.first().slug)
-        assertEquals(1, res.playlists.size)
-        val pl = res.playlists.first()
-        assertEquals("ytp:PLalifLaila123", pl.slug)
-        assertEquals("Alif Laila by Khabargaon", pl.title)
-        assertEquals(42, pl.episodeCount)
-        assertEquals("Khabargaon", pl.channelName)
-    }
+    val res = client.parseSearchOrBrowseRoot(json.parseToJsonElement(payload).jsonObject)
+    assertEquals(1, res.channels.size)
+    assertEquals("ytch:@Khabargaon", res.channels.first().slug)
+    assertEquals(1, res.playlists.size)
+    val pl = res.playlists.first()
+    assertEquals("ytp:PLalifLaila123", pl.slug)
+    assertEquals("Alif Laila by Khabargaon", pl.title)
+    assertEquals(42, pl.episodeCount)
+    assertEquals("Khabargaon", pl.channelName)
+  }
 
-    @Test
-    fun innerTubeClient_parsesModernChannelPageHeaderTabsAndPlaylistBrowse() {
-        val chPayload = """
+  @Test
+  fun innerTubeClient_parsesModernChannelPageHeaderTabsAndPlaylistBrowse() {
+    val chPayload =
+      """
             {
               "header": {
                 "pageHeaderRenderer": {
@@ -556,14 +604,20 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
-        val ch = client.parseChannelBrowseJson(json.parseToJsonElement(chPayload).jsonObject, fallbackUcId = "UCdwarkesh")
-        assertEquals("Dwarkesh Patel", ch.title)
-        assertEquals("Long-form deep interviews", ch.description)
-        assertEquals("https://yt3.ggpht.com/dwarkesh.jpg", ch.avatarUrl)
-        assertEquals("tab_p", ch.tabParamsByLabel["podcasts"]?.second)
+        """
+        .trimIndent()
+    val ch =
+      client.parseChannelBrowseJson(
+        json.parseToJsonElement(chPayload).jsonObject,
+        fallbackUcId = "UCdwarkesh",
+      )
+    assertEquals("Dwarkesh Patel", ch.title)
+    assertEquals("Long-form deep interviews", ch.description)
+    assertEquals("https://yt3.ggpht.com/dwarkesh.jpg", ch.avatarUrl)
+    assertEquals("tab_p", ch.tabParamsByLabel["podcasts"]?.second)
 
-        val plPayload = """
+    val plPayload =
+      """
             {
               "header": {
                 "playlistHeaderRenderer": {
@@ -607,18 +661,24 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
-        val pl = client.parsePlaylistBrowseJson(json.parseToJsonElement(plPayload).jsonObject, playlistId = "PLarch123")
-        assertEquals("Interviews Archive", pl.title)
-        assertEquals(18, pl.totalCount)
-        assertEquals(1, pl.episodes.size)
-        assertEquals("ytv:plEp001", pl.episodes.first().slug)
-        assertEquals("pl_next_page_tok", pl.continuationToken)
-    }
+        """
+        .trimIndent()
+    val pl =
+      client.parsePlaylistBrowseJson(
+        json.parseToJsonElement(plPayload).jsonObject,
+        playlistId = "PLarch123",
+      )
+    assertEquals("Interviews Archive", pl.title)
+    assertEquals(18, pl.totalCount)
+    assertEquals(1, pl.episodes.size)
+    assertEquals("ytv:plEp001", pl.episodes.first().slug)
+    assertEquals("pl_next_page_tok", pl.continuationToken)
+  }
 
-    @Test
-    fun parsePlayerJson_gatesPlayabilityAndPrefersAacLcAndH264OverHeAacAndAv1() {
-        val unplayable = """
+  @Test
+  fun parsePlayerJson_gatesPlayabilityAndPrefersAacLcAndH264OverHeAacAndAv1() {
+    val unplayable =
+      """
             {
               "playabilityStatus": {"status": "LOGIN_REQUIRED"},
               "streamingData": {
@@ -627,10 +687,15 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
-        assertEquals(null, client.parsePlayerJson(json.parseToJsonElement(unplayable).jsonObject, "vidX", "ANDROID_VR"))
+        """
+        .trimIndent()
+    assertEquals(
+      null,
+      client.parsePlayerJson(json.parseToJsonElement(unplayable).jsonObject, "vidX", "ANDROID_VR"),
+    )
 
-        val playable = """
+    val playable =
+      """
             {
               "playabilityStatus": {"status": "OK"},
               "videoDetails": {"videoId": "vidY", "title": "Deep Lecture", "author": "Speaker", "channelId": "UCspk", "lengthSeconds": "3600"},
@@ -646,19 +711,21 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
-        val parsed = client.parsePlayerJson(json.parseToJsonElement(playable).jsonObject, "vidY", "IOS")
-        assertNotNull(parsed)
-        assertEquals(1, parsed!!.audioTracks.size)
-        assertEquals("https://cdn.example.com/128k.m4a", parsed.audioTracks.first().streamUrl)
-        assertEquals(1, parsed.videoTracks.size)
-        assertEquals(137, parsed.videoTracks.first().itag)
-        assertTrue(parsed.videoTracks.first().codecs.startsWith("avc1"))
-    }
+        """
+        .trimIndent()
+    val parsed = client.parsePlayerJson(json.parseToJsonElement(playable).jsonObject, "vidY", "IOS")
+    assertNotNull(parsed)
+    assertEquals(1, parsed!!.audioTracks.size)
+    assertEquals("https://cdn.example.com/128k.m4a", parsed.audioTracks.first().streamUrl)
+    assertEquals(1, parsed.videoTracks.size)
+    assertEquals(137, parsed.videoTracks.first().itag)
+    assertTrue(parsed.videoTracks.first().codecs.startsWith("avc1"))
+  }
 
-    @Test
-    fun parseChannelBrowseJson_extractsChannelLockupDatesAndDurationsWhenOwnerOmitted() {
-        val channelGridPayload = """
+  @Test
+  fun parseChannelBrowseJson_extractsChannelLockupDatesAndDurationsWhenOwnerOmitted() {
+    val channelGridPayload =
+      """
             {
               "header": {
                 "pageHeaderRenderer": {
@@ -727,19 +794,25 @@ class InnerTubeIntegrationTest {
                 }
               }
             }
-        """.trimIndent()
+        """
+        .trimIndent()
 
-        val result = client.parseChannelBrowseJson(json.parseToJsonElement(channelGridPayload).jsonObject, "UCieHindi123")
-        assertEquals(1, result.feed.episodes.size)
-        val ep = result.feed.episodes.first()
-        assertEquals("2 days ago", ep.publishedDate)
-        assertEquals("34:18", ep.durationText)
-        assertEquals(2_058_000L, ep.durationMs)
-    }
+    val result =
+      client.parseChannelBrowseJson(
+        json.parseToJsonElement(channelGridPayload).jsonObject,
+        "UCieHindi123",
+      )
+    assertEquals(1, result.feed.episodes.size)
+    val ep = result.feed.episodes.first()
+    assertEquals("2 days ago", ep.publishedDate)
+    assertEquals("34:18", ep.durationText)
+    assertEquals(2_058_000L, ep.durationMs)
+  }
 
-    @Test
-    fun parsePlayerJson_fallsBackToDrcAudioOnlyWhenNonDrcAbsent() {
-        val drcOnlyPayload = """
+  @Test
+  fun parsePlayerJson_fallsBackToDrcAudioOnlyWhenNonDrcAbsent() {
+    val drcOnlyPayload =
+      """
             {
               "playabilityStatus": {"status": "OK"},
               "videoDetails": {"videoId": "VNFyjjrvNXM", "title": "Osho Talk", "lengthSeconds": "7026"},
@@ -755,13 +828,20 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
-        val res = client.parsePlayerJson(json.parseToJsonElement(drcOnlyPayload).jsonObject, "VNFyjjrvNXM", "ANDROID_VR")
-        assertNotNull(res)
-        assertEquals(1, res!!.audioTracks.size)
-        assertEquals("https://cdn.example/drc_opus.webm", res.audioTracks.first().streamUrl)
+        """
+        .trimIndent()
+    val res =
+      client.parsePlayerJson(
+        json.parseToJsonElement(drcOnlyPayload).jsonObject,
+        "VNFyjjrvNXM",
+        "ANDROID_VR",
+      )
+    assertNotNull(res)
+    assertEquals(1, res!!.audioTracks.size)
+    assertEquals("https://cdn.example/drc_opus.webm", res.audioTracks.first().streamUrl)
 
-        val bothPayload = """
+    val bothPayload =
+      """
             {
               "playabilityStatus": {"status": "OK"},
               "videoDetails": {"videoId": "VNFyjjrvNXM", "title": "Osho Talk", "lengthSeconds": "7026"},
@@ -784,15 +864,22 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
-        val resBoth = client.parsePlayerJson(json.parseToJsonElement(bothPayload).jsonObject, "VNFyjjrvNXM", "ANDROID_VR")
-        assertNotNull(resBoth)
-        assertEquals("https://cdn.example/normal_opus.webm", resBoth!!.audioTracks.first().streamUrl)
-    }
+        """
+        .trimIndent()
+    val resBoth =
+      client.parsePlayerJson(
+        json.parseToJsonElement(bothPayload).jsonObject,
+        "VNFyjjrvNXM",
+        "ANDROID_VR",
+      )
+    assertNotNull(resBoth)
+    assertEquals("https://cdn.example/normal_opus.webm", resBoth!!.audioTracks.first().streamUrl)
+  }
 
-    @Test
-    fun parsePlayerJson_fallsBackToProgressiveMuxedFormatsAndCapturesPlayabilityReason() {
-        val muxedOnlyPayload = """
+  @Test
+  fun parsePlayerJson_fallsBackToProgressiveMuxedFormatsAndCapturesPlayabilityReason() {
+    val muxedOnlyPayload =
+      """
             {
               "playabilityStatus": {"status": "OK"},
               "videoDetails": {"videoId": "VNFyjjrvNXM", "title": "Osho Talk", "lengthSeconds": "7026"},
@@ -819,26 +906,34 @@ class InnerTubeIntegrationTest {
                 ]
               }
             }
-        """.trimIndent()
-        val muxRes = client.parsePlayerJson(json.parseToJsonElement(muxedOnlyPayload).jsonObject, "VNFyjjrvNXM", "WEB")
-        assertNotNull(muxRes)
-        assertEquals(1, muxRes!!.audioTracks.size)
-        assertEquals("https://cdn.example/muxed_18.mp4", muxRes.audioTracks.first().streamUrl)
-        assertEquals(-1, muxRes.audioTracks.first().initStart)
-        assertEquals(1, muxRes.videoTracks.size)
+        """
+        .trimIndent()
+    val muxRes =
+      client.parsePlayerJson(
+        json.parseToJsonElement(muxedOnlyPayload).jsonObject,
+        "VNFyjjrvNXM",
+        "WEB",
+      )
+    assertNotNull(muxRes)
+    assertEquals(1, muxRes!!.audioTracks.size)
+    assertEquals("https://cdn.example/muxed_18.mp4", muxRes.audioTracks.first().streamUrl)
+    assertEquals(-1, muxRes.audioTracks.first().initStart)
+    assertEquals(1, muxRes.videoTracks.size)
 
-        val blockedPayload = """
+    val blockedPayload =
+      """
             {
               "playabilityStatus": {
                 "status": "LOGIN_REQUIRED",
                 "reason": "Sign in to confirm you're not a bot"
               }
             }
-        """.trimIndent()
-        val blockedJson = json.parseToJsonElement(blockedPayload).jsonObject
-        val (status, reason) = client.extractPlayabilityStatusAndReason(blockedJson)
-        assertEquals("LOGIN_REQUIRED", status)
-        assertEquals("Sign in to confirm you're not a bot", reason)
-        assertEquals(null, client.parsePlayerJson(blockedJson, "VNFyjjrvNXM", "IOS"))
-    }
+        """
+        .trimIndent()
+    val blockedJson = json.parseToJsonElement(blockedPayload).jsonObject
+    val (status, reason) = client.extractPlayabilityStatusAndReason(blockedJson)
+    assertEquals("LOGIN_REQUIRED", status)
+    assertEquals("Sign in to confirm you're not a bot", reason)
+    assertEquals(null, client.parsePlayerJson(blockedJson, "VNFyjjrvNXM", "IOS"))
+  }
 }
