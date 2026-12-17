@@ -1,6 +1,10 @@
 package com.oshostream.app.ui.util
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.MonthDay
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -12,6 +16,21 @@ private val SMART_FULL_DATE_FMT: DateTimeFormatter =
 
 private val PARSE_DAY_MONTH_YEAR_FMT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+private val EXTRA_DATE_FORMATTERS: List<DateTimeFormatter> = listOf(
+    DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH),
+    DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH),
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH),
+    DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)
+)
+
+private val SHORT_MONTH_DAY_FORMATTERS: List<DateTimeFormatter> = listOf(
+    DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH),
+    DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH),
+    DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+)
+
+private val RELATIVE_AGO_REGEX = Regex("""(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago""")
 
 fun formatDuration(ms: Long): String {
     if (ms <= 0L) return "0:00"
@@ -95,22 +114,75 @@ fun formatSmartEpisodeDate(
     rawDate: String,
     currentYear: Int = LocalDate.now().year
 ): String {
-    val trimmed = rawDate.trim()
+    val trimmed = rawDate
+        .trim()
+        .removePrefix("Streamed live on ")
+        .removePrefix("Premiered ")
+        .removePrefix("Streamed ")
+        .trim()
     if (trimmed.isBlank()) return ""
     val parsed = runCatching {
         when {
             Regex("""^\d{4}-\d{2}-\d{2}$""").matches(trimmed) ->
                 LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE)
-            else ->
-                LocalDate.parse(trimmed, PARSE_DAY_MONTH_YEAR_FMT)
+            trimmed.contains('T') -> runCatching {
+                OffsetDateTime.parse(trimmed)
+                    .atZoneSameInstant(ZoneId.systemDefault())
+                    .toLocalDate()
+            }.getOrElse {
+                Instant.parse(trimmed)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+            }
+            else -> {
+                var matched: LocalDate? = null
+                for (fmt in EXTRA_DATE_FORMATTERS) {
+                    matched = runCatching { LocalDate.parse(trimmed, fmt) }.getOrNull()
+                    if (matched != null) break
+                }
+                if (matched == null) {
+                    for (fmt in SHORT_MONTH_DAY_FORMATTERS) {
+                        val md = runCatching { MonthDay.parse(trimmed, fmt) }.getOrNull()
+                        if (md != null) {
+                            matched = md.atYear(currentYear)
+                            break
+                        }
+                    }
+                }
+                if (matched == null) {
+                    val lower = trimmed.lowercase(Locale.ENGLISH)
+                    val today = LocalDate.now()
+                    matched = when {
+                        lower == "today" || lower.contains("just now") -> today
+                        lower == "yesterday" -> today.minusDays(1)
+                        else -> {
+                            val rel = RELATIVE_AGO_REGEX.find(lower)
+                            if (rel != null) {
+                                val amount = rel.groupValues[1].toLongOrNull() ?: 0L
+                                when (rel.groupValues[2]) {
+                                    "second", "minute", "hour" -> today
+                                    "day" -> today.minusDays(amount)
+                                    "week" -> today.minusWeeks(amount)
+                                    "month" -> today.minusMonths(amount)
+                                    "year" -> today.minusYears(amount)
+                                    else -> null
+                                }
+                            } else null
+                        }
+                    }
+                }
+                matched
+            }
         }
     }.getOrNull()
 
     if (parsed != null) {
-        return if (parsed.year == currentYear) {
-            parsed.format(SMART_CURRENT_YEAR_FMT)
-        } else {
-            parsed.format(SMART_FULL_DATE_FMT)
+        val today = LocalDate.now()
+        return when {
+            parsed == today -> "Today"
+            parsed == today.minusDays(1) -> "Yesterday"
+            parsed.year == currentYear -> parsed.format(SMART_CURRENT_YEAR_FMT)
+            else -> parsed.format(SMART_FULL_DATE_FMT)
         }
     }
 
@@ -182,6 +254,7 @@ private val PROMO_LINE_REGEX = Regex(
 )
 private val TIMESTAMP_LINE_REGEX = Regex("""^\s*(?:[-•*\[]\s*)?\d{1,2}:\d{2}(?::\d{2})?\]?\s*.*$""")
 private val TIMESTAMP_HEADER_REGEX = Regex("""(?im)^(?:chapters?|timestamps?|key\s+moments?|time\s*stamps?|विषय\s+सूची)\s*:?\s*$""")
+private val REPEATED_LABEL_PREFIX_REGEX = Regex("""\b([A-Za-z]{2,20}):\s*\1:\s*""", RegexOption.IGNORE_CASE)
 private val LEADING_NOISE_REGEX = Regex("""^\s*(?:[-•*>|]|[👉🔴📚📲📄📖🎧✨🔥🎥🎓🙏✅💬🕊️👨🏼‍🏫🎙️📌])+[\s:]*""")
 
 /**
@@ -204,6 +277,7 @@ fun cleanEpisodeNotes(raw: String): String {
         .map { line ->
             line
                 .replace(LEADING_NOISE_REGEX, "")
+                .replace(REPEATED_LABEL_PREFIX_REGEX, "$1: ")
                 .replace(INLINE_URL_REGEX, "")
                 .replace(HASHTAG_TAIL_REGEX, "")
                 .trim()

@@ -13,9 +13,9 @@ object CadencePalette {
     val Neutral850 = Color(0xFF1E1E24)
     val Neutral800 = Color(0xFF24242C)
     val Neutral700 = Color(0x12FFFFFF)
-    val Neutral400 = Color(0xFF8E8E9A)
+    val Neutral400 = Color(0xFF787886)
     val Neutral200 = Color(0xFF8E8E9A)
-    val Neutral100 = Color(0xFFF5F5F7)
+    val Neutral100 = Color(0xFFE5E5EA)
     val Neutral50 = Color(0xFFF5F5F7)
     val White = Color(0xFFFFFFFF)
 
@@ -51,7 +51,7 @@ data class CadenceColorScheme(
     val success: Color = CadencePalette.GreenSuccess,
     val warning: Color = CadencePalette.AmberWarning,
     val error: Color = CadencePalette.CoralError,
-    val scrim: Color = Color(0xCC0B0B0D),
+    val scrim: Color = CadencePalette.Neutral950.copy(alpha = 0.80f),
     val skeletonSurface: Color = CadencePalette.SkeletonBase,
     val skeletonTextPrimary: Color = CadencePalette.SkeletonPrimary,
     val skeletonTextSecondary: Color = CadencePalette.SkeletonSecondary

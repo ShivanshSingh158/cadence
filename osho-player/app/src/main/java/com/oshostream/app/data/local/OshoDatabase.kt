@@ -36,10 +36,15 @@ import java.util.concurrent.ConcurrentHashMap
         SyncOutboxEntity::class,
         ListeningTransitionEntity::class,
         BookCoverOverrideEntity::class,
+        DiscoveredShowEntity::class,
+        CreatorBanditStatsEntity::class,
+        UserTopicVectorEntity::class,
+        EpisodeRetentionMetricEntity::class,
+        YouTubeFeedbackQueueEntity::class,
         EpisodeCacheFts::class,
         TranscriptCacheFts::class
     ],
-    version = 19,
+    version = 22,
     exportSchema = false
 )
 abstract class OshoDatabase : RoomDatabase() {
@@ -530,6 +535,87 @@ abstract class OshoDatabase : RoomDatabase() {
                                             PRIMARY KEY(`normalizedBookKey`)
                                         )"""
                                     )
+                                }
+                            },
+                            object : Migration(19, 20) {
+                                override fun migrate(db: SupportSQLiteDatabase) {
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `discovered_shows` (
+                                            `playlistSlug` TEXT NOT NULL,
+                                            `parentChannelSlug` TEXT NOT NULL,
+                                            `parentChannelName` TEXT NOT NULL,
+                                            `title` TEXT NOT NULL,
+                                            `language` TEXT NOT NULL,
+                                            `episodeCount` INTEGER NOT NULL,
+                                            `imageUrl` TEXT,
+                                            `topicTagsCsv` TEXT NOT NULL,
+                                            `affinityScore` REAL NOT NULL,
+                                            `lastUpdatedAtMs` INTEGER NOT NULL,
+                                            PRIMARY KEY(`playlistSlug`)
+                                        )"""
+                                    )
+                                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_discovered_shows_parentChannelSlug` ON `discovered_shows` (`parentChannelSlug`)")
+                                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_discovered_shows_language` ON `discovered_shows` (`language`)")
+                                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_discovered_shows_affinityScore` ON `discovered_shows` (`affinityScore`)")
+                                }
+                            },
+                            object : Migration(20, 21) {
+                                override fun migrate(db: SupportSQLiteDatabase) {
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `creator_bandit_stats` (
+                                            `creatorKey` TEXT NOT NULL,
+                                            `alpha` REAL NOT NULL,
+                                            `beta` REAL NOT NULL,
+                                            `totalWatchVideoMs` INTEGER NOT NULL,
+                                            `totalAudioListenMs` INTEGER NOT NULL,
+                                            `avgCompletionRatio` REAL NOT NULL,
+                                            `lastInteractedAt` INTEGER NOT NULL,
+                                            PRIMARY KEY(`creatorKey`)
+                                        )"""
+                                    )
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `user_topic_vectors` (
+                                            `topicId` TEXT NOT NULL,
+                                            `dayAffinity` REAL NOT NULL,
+                                            `nightAffinity` REAL NOT NULL,
+                                            `skipPenalty` REAL NOT NULL,
+                                            `preferredDurationMs` INTEGER NOT NULL,
+                                            `updatedAt` INTEGER NOT NULL,
+                                            PRIMARY KEY(`topicId`)
+                                        )"""
+                                    )
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `episode_retention_metrics` (
+                                            `slug` TEXT NOT NULL,
+                                            `viewCount` INTEGER NOT NULL,
+                                            `likeCount` INTEGER NOT NULL,
+                                            `commentCount` INTEGER NOT NULL,
+                                            `durationMs` INTEGER NOT NULL,
+                                            `surgeRatio` REAL NOT NULL,
+                                            `mostReplayedPeakScore` REAL NOT NULL,
+                                            `chapterCount` INTEGER NOT NULL,
+                                            `retentionScore` REAL NOT NULL,
+                                            `fetchedAt` INTEGER NOT NULL,
+                                            PRIMARY KEY(`slug`)
+                                        )"""
+                                    )
+                                }
+                            },
+                            object : Migration(21, 22) {
+                                override fun migrate(db: SupportSQLiteDatabase) {
+                                    db.execSQL("ALTER TABLE `episode_cache` ADD COLUMN `heatMarkersJson` TEXT NOT NULL DEFAULT ''")
+                                    db.execSQL("ALTER TABLE `episode_cache` ADD COLUMN `storyboardSpec` TEXT NOT NULL DEFAULT ''")
+                                    db.execSQL(
+                                        """CREATE TABLE IF NOT EXISTS `youtube_feedback_queue` (
+                                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                            `actionType` TEXT NOT NULL,
+                                            `targetKey` TEXT NOT NULL,
+                                            `payload` TEXT NOT NULL,
+                                            `attempts` INTEGER NOT NULL,
+                                            `createdAt` INTEGER NOT NULL
+                                        )"""
+                                    )
+                                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_youtube_feedback_queue_createdAt` ON `youtube_feedback_queue` (`createdAt`)")
                                 }
                             }
                         )

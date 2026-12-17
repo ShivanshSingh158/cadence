@@ -49,6 +49,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -95,8 +96,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oshostream.app.data.local.AuthStatus
 import com.oshostream.app.data.local.ListeningStats
 import com.oshostream.app.data.local.toDiscourseEpisode
+import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.ui.components.CadenceBottomBar
+import com.oshostream.app.ui.components.CadenceNavigationRail
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 import com.oshostream.app.ui.components.FocusModeOverlay
 import com.oshostream.app.ui.components.LocalOshoAnimatedScope
 import com.oshostream.app.ui.components.LocalOshoSharedScope
@@ -119,9 +123,10 @@ import com.oshostream.app.ui.screens.PlaylistDetailScreen
 import com.oshostream.app.ui.screens.SearchScreen
 import com.oshostream.app.ui.screens.SeriesDetailScreen
 import com.oshostream.app.ui.theme.*
-import com.oshostream.app.ui.util.QuoteCardSharer
 import com.oshostream.app.ui.viewmodel.ExternalNavTarget
 import com.oshostream.app.ui.viewmodel.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.oshostream.app.ui.viewmodel.MixDetailState
 import com.oshostream.app.ui.viewmodel.UiSnackbarMessage
 import kotlinx.coroutines.CancellationException
@@ -204,7 +209,7 @@ class MainActivity : ComponentActivity() {
                     isInPipMode = isInPip,
                     onPipEligibilityChanged = { eligible -> pipEligible = eligible },
                     onRegisterBgVideoCallback = { cb -> bgVideoCallback = cb },
-                    onEnterPip = { enterVideoPipMode() }
+                    onEnterPip = { enterVideoPipMode(manual = true) }
                 )
             }
         }
@@ -238,8 +243,8 @@ class MainActivity : ComponentActivity() {
         return builder.build()
     }
 
-    fun enterVideoPipMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && pipEligible && !isInPictureInPictureMode) {
+    fun enterVideoPipMode(manual: Boolean = false) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (manual || pipEligible) && !isInPictureInPictureMode) {
             runCatching {
                 val playing = (application as? com.oshostream.app.OshoStreamApp)?.playerController?.uiState?.value?.isPlaying == true
                 enterPictureInPictureMode(buildPipParams(playing))
@@ -260,15 +265,32 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipModeFlow.value = isInPictureInPictureMode
+        com.oshostream.app.player.LiveCapsuleBridge.setAppForeground(
+            isForeground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+            inPip = isInPictureInPictureMode
+        )
     }
 
     override fun onStart() {
         super.onStart()
+        com.oshostream.app.player.LiveCapsuleBridge.setAppForeground(
+            isForeground = true,
+            inPip = isInPictureInPictureMode
+        )
         bgVideoCallback?.invoke(false, isInPictureInPictureMode)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.oshostream.app.player.LiveCapsuleBridge.notifyPermissionChanged()
     }
 
     override fun onStop() {
         super.onStop()
+        com.oshostream.app.player.LiveCapsuleBridge.setAppForeground(
+            isForeground = false,
+            inPip = isInPictureInPictureMode
+        )
         bgVideoCallback?.invoke(true, isInPictureInPictureMode)
     }
 
@@ -335,6 +357,16 @@ fun CadenceRoot(
         }
     }
     var optimisticNavTab by rememberSaveable { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                vm.syncOnForegroundResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val crossJumpAlpha = remember { Animatable(1f) }
     LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
         if (!pagerState.isScrollInProgress) {
@@ -348,12 +380,12 @@ fun CadenceRoot(
             if (distance <= 1) {
                 pagerState.animateScrollToPage(
                     targetTab,
-                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                    animationSpec = CadenceMotion.TabSpringSpec
                 )
             } else {
-                crossJumpAlpha.snapTo(0.84f)
+                crossJumpAlpha.snapTo(0.88f)
                 pagerState.scrollToPage(targetTab)
-                crossJumpAlpha.animateTo(1f, tween(200, easing = OshoMotion.CrispEase))
+                crossJumpAlpha.animateTo(1f, tween(140, easing = OshoMotion.CrispEase))
             }
         }
     }
@@ -561,11 +593,16 @@ fun CadenceRoot(
         }
     }
 
+    val windowMetrics = rememberCadenceWindowMetrics()
     val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
     var measuredDockHeightPx by remember { mutableIntStateOf(0) }
-    val defaultDockInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-        if (hasActiveEpisode && !showNowPlaying) 140.dp else 72.dp
+    val defaultDockInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + when {
+        windowMetrics.useNavigationRail && hasActiveEpisode -> 88.dp
+        windowMetrics.useNavigationRail -> 16.dp
+        hasActiveEpisode -> 140.dp
+        else -> 72.dp
+    }
     val measuredDockHeightDp = if (measuredDockHeightPx > 0) {
         with(density) { measuredDockHeightPx.toDp() }
     } else {
@@ -579,10 +616,51 @@ fun CadenceRoot(
         { series: DiscourseSeries -> pushSeries(series.slug, series) }
     }
 
-    val effectiveDockInset = maxOf(
-        measuredDockHeightDp,
-        116.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    )
+    val effectiveDockInset = if (windowMetrics.useNavigationRail) {
+        maxOf(
+            if (hasActiveEpisode) measuredDockHeightDp else 0.dp,
+            if (hasActiveEpisode) 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+        )
+    } else {
+        maxOf(
+            measuredDockHeightDp,
+            116.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        )
+    }
+
+    val playerSheetProgress = remember { Animatable(if (showNowPlaying) 1f else 0f) }
+    LaunchedEffect(showNowPlaying, isInPipMode, reducedMotion) {
+        val target = if (showNowPlaying) 1f else 0f
+        if (reducedMotion || isInPipMode) {
+            playerSheetProgress.snapTo(target)
+        } else if (showNowPlaying) {
+            playerSheetProgress.animateTo(
+                target,
+                spring(dampingRatio = 0.94f, stiffness = 430f)
+            )
+        } else {
+            playerSheetProgress.animateTo(
+                target,
+                tween(CadenceMotion.PlayerCloseMs, easing = CadenceMotion.ExitEase)
+            )
+        }
+    }
+
+    val onNavTabSelected = { tab: Int ->
+        if (detailStack.isEmpty() && optimisticNavTab == tab) {
+            when (tab) {
+                0 -> homeScrollTopTick++
+                1 -> searchFocusTick++
+                2 -> libraryScrollTopTick++
+            }
+        } else if (optimisticNavTab == tab && detailStack.isNotEmpty()) {
+            clearAllDetails()
+        } else {
+            clearAllDetails()
+            switchMainTab(tab)
+        }
+    }
 
     CompositionLocalProvider(LocalBottomDockInset provides effectiveDockInset) {
     Box(
@@ -590,11 +668,26 @@ fun CadenceRoot(
             .fillMaxSize()
             .background(CadenceTheme.colors.canvas)
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .background(CadenceTheme.colors.canvas)
         ) {
+            if (windowMetrics.useNavigationRail) {
+                CadenceNavigationRail(
+                    selectedTab = optimisticNavTab,
+                    onSelectTab = onNavTabSelected,
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(CadenceTheme.colors.canvas)
+            ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 val tabDepthProgress by animateFloatAsState(
                     targetValue = if (detailStack.isNotEmpty() && !reducedMotion) 1f else 0f,
@@ -609,8 +702,8 @@ fun CadenceRoot(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (!reducedMotion) {
-                                translationX = -32f * tabDepthProgress
-                                alpha = (1f - (0.28f * tabDepthProgress)) * crossJumpAlpha.value
+                                translationX = -28f * tabDepthProgress
+                                alpha = (1f - (0.24f * tabDepthProgress)) * crossJumpAlpha.value
                             }
                         }
                 ) { tab ->
@@ -649,12 +742,32 @@ fun CadenceRoot(
                 }
             }
 
-            detailStack.forEachIndexed { stackIdx, dest ->
-                val isTopDetail = stackIdx == detailStack.lastIndex
-                key(dest.key) {
+            AnimatedContent(
+                targetState = detailStack.lastOrNull(),
+                contentKey = { it?.key ?: "root_none" },
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(CadenceMotion.ReducedFadeMs)) togetherWith
+                            fadeOut(tween(CadenceMotion.ReducedFadeMs))
+                    } else if (targetState != null) {
+                        (slideInHorizontally(CadenceMotion.PushSpringSpec) { (it * 0.28f).toInt() } +
+                            fadeIn(tween(180, easing = CadenceMotion.CrispEase))) togetherWith
+                            (slideOutHorizontally(tween(180, easing = CadenceMotion.ExitEase)) { -(it * 0.14f).toInt() } +
+                                fadeOut(tween(140, easing = CadenceMotion.ExitEase)))
+                    } else {
+                        fadeIn(tween(140, easing = CadenceMotion.CrispEase)) togetherWith
+                            (slideOutHorizontally(tween(200, easing = CadenceMotion.ExitEase)) { (it * 0.34f).toInt() } +
+                                fadeOut(tween(160, easing = CadenceMotion.ExitEase)))
+                    }
+                },
+                label = "detail_stack_transition"
+            ) { dest ->
+                if (dest != null) {
+                    val isTopDetail = dest.key == detailStack.lastOrNull()?.key
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(CadenceTheme.colors.canvas)
                             .graphicsLayer {
                                 if (isTopDetail && !showNowPlaying && !showFocusMode && predictiveBackProgress > 0f) {
                                     val p = predictiveBackProgress.coerceIn(0f, 1f)
@@ -675,9 +788,7 @@ fun CadenceRoot(
                                     vm.selectSearchLanguage("all")
                                     vm.updateSearchQuery(creator)
                                     vm.submitSearch()
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(1, animationSpec = spring(dampingRatio = 0.92f, stiffness = 440f))
-                                    }
+                                    switchMainTab(1)
                                 },
                                 onGenreTagClick = { genreId ->
                                     clearAllDetails()
@@ -702,95 +813,106 @@ fun CadenceRoot(
             }
             }
 
-            // Floating bottom dock: content remains visible through the top of the fade.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .heightIn(min = 132.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.42f to CadenceTheme.colors.canvas.copy(alpha = 0.84f),
-                            0.72f to CadenceTheme.colors.canvas.copy(alpha = 0.96f),
-                            1.0f to CadenceTheme.colors.canvas
-                        )
-                    )
-                    .navigationBarsPadding()
-                    .onGloballyPositioned { coords ->
-                        measuredDockHeightPx = coords.size.height
-                    }
-            ) {
-                Column(
+            // Floating bottom dock: stays layout-stable across player open/close (zero LazyColumn relayout)
+            if (!windowMetrics.useNavigationRail || hasActiveEpisode) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
+                        .align(if (windowMetrics.useNavigationRail) Alignment.BottomEnd else Alignment.BottomCenter)
+                        .let { m ->
+                            if (windowMetrics.useNavigationRail) {
+                                m.widthIn(max = 500.dp).fillMaxWidth().padding(end = 24.dp, start = 24.dp, bottom = 14.dp)
+                            } else {
+                                m.fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color.Transparent,
+                                            0.22f to CadenceTheme.colors.canvas.copy(alpha = 0.52f),
+                                            0.48f to CadenceTheme.colors.canvas.copy(alpha = 0.88f),
+                                            0.70f to CadenceTheme.colors.canvas.copy(alpha = 0.96f),
+                                            1.0f to CadenceTheme.colors.canvas
+                                        )
+                                    )
+                            }
+                        }
+                        .navigationBarsPadding()
+                        .onGloballyPositioned { coords ->
+                            measuredDockHeightPx = coords.size.height
+                        }
                 ) {
-                    AnimatedVisibility(
-                        visible = hasActiveEpisode && !showNowPlaying,
-                        enter = if (reducedMotion) fadeIn(tween(CadenceMotion.ReducedFadeMs))
-                        else expandVertically(tween(CadenceMotion.StateMs, easing = CadenceMotion.CrispEase)) +
-                            fadeIn(tween(CadenceMotion.StateMs, easing = CadenceMotion.CrispEase)),
-                        exit = if (reducedMotion) fadeOut(tween(CadenceMotion.ReducedFadeMs))
-                        else shrinkVertically(tween(CadenceMotion.StateMs, easing = CadenceMotion.ExitEase)) +
-                            fadeOut(tween(CadenceMotion.StateMs))
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
                     ) {
-                        CompositionLocalProvider(LocalOshoAnimatedScope provides this) {
-                            MiniPlayerRoute(
-                                vm = vm,
-                                allowVideoSurface = !showNowPlaying,
-                                largerVideoPreview = largerMiniPlayerVideo,
-                                onExpand = { showNowPlaying = true }
+                        AnimatedVisibility(
+                            visible = hasActiveEpisode,
+                            enter = if (reducedMotion) fadeIn(tween(CadenceMotion.ReducedFadeMs))
+                            else fadeIn(tween(160, easing = CadenceMotion.CrispEase)) +
+                                slideInVertically(CadenceMotion.SheetSpringSpec) { it / 2 },
+                            exit = if (reducedMotion) fadeOut(tween(CadenceMotion.ReducedFadeMs))
+                            else fadeOut(tween(110, easing = CadenceMotion.ExitEase)) +
+                                slideOutVertically(tween(130, easing = CadenceMotion.ExitEase)) { it / 2 }
+                        ) {
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    val p = playerSheetProgress.value
+                                    alpha = (1f - p * 1.85f).coerceIn(0f, 1f)
+                                    translationY = p * 32f
+                                }
+                            ) {
+                                MiniPlayerRoute(
+                                    vm = vm,
+                                    allowVideoSurface = false,
+                                    largerVideoPreview = largerMiniPlayerVideo,
+                                    onExpand = { showNowPlaying = true }
+                                )
+                            }
+                        }
+
+                        if (!windowMetrics.useNavigationRail) {
+                            CadenceBottomBar(
+                                selectedTab = optimisticNavTab,
+                                onSelectTab = onNavTabSelected
                             )
                         }
                     }
-
-                    CadenceBottomBar(
-                        selectedTab = optimisticNavTab,
-                        onSelectTab = { tab ->
-                            if (detailStack.isEmpty() && optimisticNavTab == tab) {
-                                when (tab) {
-                                    0 -> homeScrollTopTick++
-                                    1 -> searchFocusTick++
-                                    2 -> libraryScrollTopTick++
-                                }
-                            } else if (optimisticNavTab == tab && detailStack.isNotEmpty()) {
-                                clearAllDetails()
-                            } else {
-                                clearAllDetails()
-                                switchMainTab(tab)
-                            }
-                        }
-                    )
                 }
+            }
             }
         }
 
-    AnimatedVisibility(
-        visible = showNowPlaying && hasActiveEpisode,
-        enter = if (reducedMotion) fadeIn(tween(CadenceMotion.ReducedFadeMs))
-        else slideInVertically(
-            animationSpec = tween(CadenceMotion.PlayerOpenMs, easing = CadenceMotion.CrispEase)
-        ) { it } + fadeIn(tween(CadenceMotion.StateMs, easing = CadenceMotion.CrispEase)),
-        exit = if (reducedMotion) fadeOut(tween(CadenceMotion.ReducedFadeMs))
-        else slideOutVertically(
-            animationSpec = tween(CadenceMotion.PlayerCloseMs, easing = CadenceMotion.ExitEase)
-        ) { it } + fadeOut(tween(CadenceMotion.StateMs))
-    ) {
-        CompositionLocalProvider(LocalOshoAnimatedScope provides this) {
+    // Persistent GPU-translated NowPlaying sheet: zero tree destruction/re-inflation across open/collapse
+    if (hasActiveEpisode) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val fullHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
+            val isSheetVisible by remember(isInPipMode) {
+                derivedStateOf { showNowPlaying || isInPipMode || playerSheetProgress.value > 0.005f }
+            }
+            val isSheetSettled by remember(isInPipMode) {
+                derivedStateOf { isInPipMode || (showNowPlaying && playerSheetProgress.value > 0.92f) }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (!reducedMotion && showNowPlaying && !showFocusMode && predictiveBackProgress > 0f) {
-                            val p = predictiveBackProgress.coerceIn(0f, 1f)
-                            translationY = 180f * p
+                        val sheetOpenFrac = if (isInPipMode) 1f else playerSheetProgress.value
+                        if (!isSheetVisible) {
+                            translationY = fullHeightPx + 120f
+                            alpha = 0f
+                        } else {
+                            val dragBack = if (!reducedMotion && showNowPlaying && !showFocusMode && predictiveBackProgress > 0f) {
+                                180f * predictiveBackProgress.coerceIn(0f, 1f)
+                            } else 0f
+                            translationY = ((1f - sheetOpenFrac) * fullHeightPx) + dragBack
+                            alpha = (sheetOpenFrac * 1.18f).coerceIn(0f, 1f)
                         }
                     }
             ) {
                 NowPlayingSheetRoute(
                     vm = vm,
                     isInPipMode = isInPipMode,
+                    isSheetExpanded = showNowPlaying,
+                    isSheetSettled = isSheetSettled,
                     onEnterPip = onEnterPip,
                     onDismiss = { showNowPlaying = false },
                     onEnterFocusMode = { showFocusMode = true },
@@ -907,6 +1029,7 @@ fun CadenceRoot(
             target = s.target,
             resolvedUrl = s.resolvedUrl,
             isPreparingLink = s.isPreparingLink,
+            initialMode = s.initialMode,
             onDismiss = vm::dismissShareSheet,
             onCopiedMessage = vm::showMessage
         )
@@ -960,10 +1083,40 @@ private fun HomeTabRoute(
     val genreExploreEpisodes by vm.genreExploreEpisodes.collectAsStateWithLifecycle()
     val isLoadingGenreExplore by vm.isLoadingGenreExplore.collectAsStateWithLifecycle()
     val userGenreWeights by vm.userGenreWeights.collectAsStateWithLifecycle()
+    val selectedPodcastCategory by vm.selectedPodcastCategory.collectAsStateWithLifecycle()
+    val podcastCategoryResult by vm.podcastCategoryResult.collectAsStateWithLifecycle()
+    val isLoadingPodcastCategory by vm.isLoadingPodcastCategory.collectAsStateWithLifecycle()
+    val effectiveRecommendations = remember(recommendations, selectedPodcastCategory, podcastCategoryResult) {
+        val activeCat = selectedPodcastCategory
+        val hub = podcastCategoryResult
+        if (activeCat != null && hub != null) {
+            recommendations.copy(
+                trendingPodcasts = hub.episodes.ifEmpty { recommendations.trendingPodcasts },
+                personalYouTubeFeed = hub.episodes,
+                ytmPodcastShows = hub.shows,
+                discoveredShows = hub.shows.ifEmpty { recommendations.discoveredShows },
+                podcastCategories = hub.categories.ifEmpty { recommendations.podcastCategories }
+            )
+        } else {
+            recommendations
+        }
+    }
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val streamCacheBytes by vm.streamCacheBytes.collectAsStateWithLifecycle()
-    val downloads by vm.allDownloads.collectAsStateWithLifecycle()
+    val listenLaterTracks by vm.listenLaterTracks.collectAsStateWithLifecycle()
+    val listenLaterSlugs by vm.listenLaterSlugs.collectAsStateWithLifecycle()
     var showAppSettingsSheet by remember { mutableStateOf(false) }
+    val onOpenAppSettingsCb = remember<() -> Unit> { { showAppSettingsSheet = true } }
+    val onPlayEpisodeDirectCb = remember<(DiscourseEpisode) -> Unit>(vm) { { ep -> vm.playOrToggleEpisodeDirect(ep) } }
+    val onRetryHomeCb = remember<() -> Unit>(vm, selectedLanguage) { { vm.loadHome(selectedLanguage) } }
+    val onRefreshChannelFeedCb = remember<() -> Unit>(vm) { { vm.refreshChannelFeed(silent = false) } }
+    val onDismissRecCb = remember<(String, String) -> Unit>(vm) { { k, t -> vm.dismissRecommendation(k, t) } }
+    val onShareEpCb = remember<(DiscourseEpisode) -> Unit>(vm) { { ep -> vm.openShareEpisode(ep) } }
+    val onOpenProfileSheetCb = remember<() -> Unit>(vm) { { vm.refreshProfileTasteSummary() } }
+    val onSwitchProfileCb = remember<(String) -> Unit>(vm, recreateAfterSwitch) { { id -> vm.switchProfile(id, recreateAfterSwitch) } }
+    val onCreateProfileCb = remember<(String) -> Unit>(vm, recreateAfterSwitch) { { name -> vm.createProfileAndSwitch(name, recreateAfterSwitch) } }
+    val onDeleteProfileCb = remember<(String) -> Unit>(vm, recreateAfterSwitch) { { id -> vm.deleteProfile(id, recreateAfterSwitch) } }
+    val onTuneTasteSeedsCb = remember<() -> Unit>(vm) { { vm.openOnboardingManually() } }
+    val onExportTasteSnapshotCb = remember<() -> Unit>(vm) { { vm.exportTasteSnapshot() } }
     val isLoadingHome by vm.isLoadingHome.collectAsStateWithLifecycle()
     val homeError by vm.homeError.collectAsStateWithLifecycle()
     val previewPair by remember(vm) {
@@ -979,12 +1132,14 @@ private fun HomeTabRoute(
 
     HomeScreen(
         selectedLanguage = selectedLanguage,
-        recommendations = recommendations,
+        recommendations = effectiveRecommendations,
         seriesList = seriesList,
         fullCatalogList = fullSeriesList.ifEmpty { seriesList },
         savedSeries = savedSeries,
         savedSlugs = savedSlugs,
         continueListening = continueListening,
+        listenLaterTracks = listenLaterTracks,
+        listenLaterSlugs = listenLaterSlugs,
         followedChannels = followedChannels,
         followedChannelIds = followedChannelIds,
         channelFeedItems = channelFeedItems,
@@ -1005,20 +1160,21 @@ private fun HomeTabRoute(
         isLoadingMoreFeed = isLoadingMoreHome,
         error = homeError,
         onSelectLanguage = vm::selectLanguage,
-        onRetry = { vm.loadHome(selectedLanguage) },
+        onRetry = onRetryHomeCb,
         onRefreshHome = vm::refreshHome,
         onLoadMoreFeed = vm::loadMoreHomeFeed,
         onSelectMood = vm::selectHomeMood,
         onToggleOfflineMode = vm::setOfflineMode,
         onMarkWhatsNewSeen = vm::markWhatsNewSeen,
-        onRefreshChannelFeed = { vm.refreshChannelFeed(silent = false) },
-        onDismissRecommendation = { k, t -> vm.dismissRecommendation(k, t) },
+        onRefreshChannelFeed = onRefreshChannelFeedCb,
+        onDismissRecommendation = onDismissRecCb,
         onPlayMix = vm::playMadeForYouMix,
         onOpenMixDetail = vm::openMixDetail,
         onAddToQueueNext = vm::addToQueueNextWithToast,
+        onToggleListenLater = vm::toggleListenLater,
         onOpenSeries = onOpenSeries,
         onPlaySeriesDirect = vm::playSeriesDirect,
-        onPlayEpisodeDirect = { ep -> vm.playOrToggleEpisodeDirect(ep) },
+        onPlayEpisodeDirect = onPlayEpisodeDirectCb,
         onTogglePlayPause = vm.playerController::togglePlayPause,
         onTogglePreview = vm.playerController::togglePreviewClip,
         onToggleSaveSeries = vm::toggleSaveSeries,
@@ -1030,12 +1186,12 @@ private fun HomeTabRoute(
         activeProfile = activeProfile,
         profiles = profiles,
         tasteSummary = tasteSummary,
-        onOpenProfileSheet = { vm.refreshProfileTasteSummary() },
-        onSwitchProfile = { id -> vm.switchProfile(id, recreateAfterSwitch) },
-        onCreateProfile = { name -> vm.createProfileAndSwitch(name, recreateAfterSwitch) },
-        onDeleteProfile = { id -> vm.deleteProfile(id, recreateAfterSwitch) },
-        onTuneTasteSeeds = { vm.openOnboardingManually() },
-        onExportTasteSnapshot = { vm.exportTasteSnapshot() },
+        onOpenProfileSheet = onOpenProfileSheetCb,
+        onSwitchProfile = onSwitchProfileCb,
+        onCreateProfile = onCreateProfileCb,
+        onDeleteProfile = onDeleteProfileCb,
+        onTuneTasteSeeds = onTuneTasteSeedsCb,
+        onExportTasteSnapshot = onExportTasteSnapshotCb,
         onImportTasteSnapshot = vm::importTasteSnapshot,
         onExplainPick = vm::explainPick,
         onPrewarmEpisodes = vm::prewarmVisibleEpisodes,
@@ -1050,19 +1206,23 @@ private fun HomeTabRoute(
         onSetExplorationMode = vm::setExplorationMode,
         onResumeRoutinePlaylist = vm::resumeRoutinePlaylist,
         onSendFeedbackMoreLikeThis = vm::sendRecommendationFeedback,
-        onOpenAppSettings = { showAppSettingsSheet = true },
+        onOpenAppSettings = onOpenAppSettingsCb,
         authState = authState,
         onTriggerManualSync = vm::triggerManualSync,
         onOpenSignIn = vm::openSignInFromGuest,
         onSignOutCloud = vm::signOutFromCloud,
         onShareSeries = vm::openShareSeries,
-        onShareEpisode = { ep -> vm.openShareEpisode(ep) },
+        onShareEpisode = onShareEpCb,
         onShareMix = vm::openShareMix,
         onSaveCloudConfig = vm::setCloudBackendConfig,
-        onNotifyCloudSettingsChanged = vm::notifySettingsChanged
+        onNotifyCloudSettingsChanged = vm::notifySettingsChanged,
+        selectedPodcastCategory = selectedPodcastCategory,
+        isLoadingPodcastCategory = isLoadingPodcastCategory,
+        onSelectPodcastCategory = vm::selectPodcastCategory
     )
     if (showAppSettingsSheet) {
-        var showAdvancedCloudConfig by remember { mutableStateOf(false) }
+        val streamCacheBytes by vm.streamCacheBytes.collectAsStateWithLifecycle()
+        val downloads by vm.allDownloads.collectAsStateWithLifecycle()
         com.oshostream.app.ui.screens.OshoAppSettingsSheet(
             settings = settings,
             streamCacheMb = streamCacheBytes / (1024f * 1024f),
@@ -1081,20 +1241,11 @@ private fun HomeTabRoute(
             },
             onExportBackupUri = vm::exportFullBackupToUri,
             onRestoreBackupOrOpmlUri = vm::importBackupOrOpmlFromUri,
-            onOpenCloudConfig = { showAdvancedCloudConfig = true },
+            onLinkYouTubeAccount = vm::linkYouTubeAccount,
+            onDisconnectYouTubeAccount = vm::disconnectYouTubeAccount,
+            onSyncYouTubeLibrary = vm::syncYouTubeLibraryNow,
             onDismiss = { showAppSettingsSheet = false }
         )
-        if (showAdvancedCloudConfig) {
-            val authState by vm.authState.collectAsStateWithLifecycle()
-            com.oshostream.app.ui.screens.CloudBackendConfigSheet(
-                initialUrl = authState.configuredUrl,
-                onSave = { url, key ->
-                    vm.setCloudBackendConfig(url, key)
-                    showAdvancedCloudConfig = false
-                },
-                onDismiss = { showAdvancedCloudConfig = false }
-            )
-        }
     }
 }
 
@@ -1119,6 +1270,8 @@ private fun SearchTabRoute(
     val isSearching by vm.isSearching.collectAsStateWithLifecycle()
     val searchError by vm.searchError.collectAsStateWithLifecycle()
     val downloads by vm.allDownloads.collectAsStateWithLifecycle()
+    val listenLaterTracks by vm.listenLaterTracks.collectAsStateWithLifecycle()
+    val listenLaterSlugs by vm.listenLaterSlugs.collectAsStateWithLifecycle()
     val downloadedSeriesSlugs = remember(downloads) { downloads.map { it.seriesSlug }.toSet() }
     val searchDownloadedOnly by vm.searchDownloadedOnly.collectAsStateWithLifecycle()
     val searchLengthFilter by vm.searchLengthFilter.collectAsStateWithLifecycle()
@@ -1126,16 +1279,38 @@ private fun SearchTabRoute(
     val pastedLinkTarget by vm.pastedLinkTarget.collectAsStateWithLifecycle()
     val recentSearchEntities by vm.recentSearchEntities.collectAsStateWithLifecycle()
     val recommendations by vm.recommendations.collectAsStateWithLifecycle()
-    val channelPicks = recommendations.channelPicks
-    val recommendedSeries = remember(recommendations) {
+    val searchDislikedKeys by vm.dislikedKeys.collectAsStateWithLifecycle()
+    val searchGenreWeights by vm.userGenreWeights.collectAsStateWithLifecycle()
+    val searchCompletedCount by remember(vm) {
+        vm.allProgressMap.map { m -> m.values.count { it.isCompleted } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0)
+    val searchPersonalizationCtx = remember(
+        recommendations,
+        searchDislikedKeys,
+        searchGenreWeights,
+        searchCompletedCount
+    ) {
+        vm.buildCurrentPersonalizationContext()
+    }
+    val channelPicks = remember(recommendations.channelPicks, searchPersonalizationCtx) {
+        recommendations.channelPicks.filterNot {
+            com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                it,
+                searchPersonalizationCtx,
+                allowCompletedBooksFallback = true
+            )
+        }
+    }
+    val recommendedSeries = remember(recommendations, searchPersonalizationCtx) {
         val buckets = listOf(
+            recommendations.ytmPodcastShows,
             recommendations.audiobookPicks,
             recommendations.deepDives,
             recommendations.quickListens,
             recommendations.becauseSeries,
             recommendations.bestOshoCollections
         )
-        buildList {
+        val merged = buildList {
             val maxLen = buckets.maxOfOrNull { it.size } ?: 0
             for (i in 0 until maxLen) {
                 for (b in buckets) {
@@ -1143,15 +1318,31 @@ private fun SearchTabRoute(
                 }
             }
         }.distinctBy { it.slug }
+        merged.filterNot {
+            com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                it,
+                searchPersonalizationCtx,
+                allowCompletedBooksFallback = false
+            )
+        }.ifEmpty {
+            merged.filterNot {
+                com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                    it,
+                    searchPersonalizationCtx,
+                    allowCompletedBooksFallback = true
+                )
+            }
+        }
     }
-    val previewCandidates = remember(recommendations) {
+    val previewCandidates = remember(recommendations, searchPersonalizationCtx) {
         val buckets = listOf(
+            recommendations.personalYouTubeFeed,
             recommendations.trendingPodcasts,
             recommendations.channelEpisodes,
             recommendations.previewCards.map { it.episode },
             recommendations.standoutOshoEpisodes
         )
-        buildList {
+        val merged = buildList {
             val maxLen = buckets.maxOfOrNull { it.size } ?: 0
             for (i in 0 until maxLen) {
                 for (b in buckets) {
@@ -1160,7 +1351,21 @@ private fun SearchTabRoute(
             }
         }.distinctBy { it.slug }
             .filter { !it.imageUrl.isNullOrBlank() }
-            .take(8)
+        merged.filterNot {
+            com.oshostream.app.data.local.HomeScoringRanker.isEpisodeExcluded(
+                it,
+                searchPersonalizationCtx,
+                allowCompletedFallback = false
+            )
+        }.ifEmpty {
+            merged.filterNot {
+                com.oshostream.app.data.local.HomeScoringRanker.isEpisodeExcluded(
+                    it,
+                    searchPersonalizationCtx,
+                    allowCompletedFallback = true
+                )
+            }
+        }.take(8)
     }
     val playbackState by remember(vm) {
         vm.playerController.uiState
@@ -1240,7 +1445,8 @@ private fun SearchTabRoute(
         onAddSeriesToQueueNext = vm::addSearchSeriesToQueueNext,
         onDismissRecommendation = vm::dismissRecommendation,
         onShareSeries = vm::openShareSeries,
-        searchError = searchError
+        searchError = searchError,
+        personalizationCtx = searchPersonalizationCtx
     )
 }
 
@@ -1259,6 +1465,8 @@ private fun LibraryTabRoute(
     val allPlaylistTracks by vm.allPlaylistTracks.collectAsStateWithLifecycle()
     val pinnedItemKeys by vm.pinnedItemKeys.collectAsStateWithLifecycle()
     val downloads by vm.allDownloads.collectAsStateWithLifecycle()
+    val listenLaterTracks by vm.listenLaterTracks.collectAsStateWithLifecycle()
+    val listenLaterSlugs by vm.listenLaterSlugs.collectAsStateWithLifecycle()
     val downloadProgress by vm.downloadHelper.downloadProgress.collectAsStateWithLifecycle()
     val bookmarks by vm.allBookmarks.collectAsStateWithLifecycle()
     val stats by remember(vm) {
@@ -1360,8 +1568,20 @@ private fun LibraryTabRoute(
         onTuneTasteSeeds = { vm.openOnboardingManually() },
         onExportBackupUri = vm::exportFullBackupToUri,
         onRestoreBackupOrOpmlUri = vm::importBackupOrOpmlFromUri,
+        onLinkYouTubeAccount = vm::linkYouTubeAccount,
+        onDisconnectYouTubeAccount = vm::disconnectYouTubeAccount,
+        onSyncYouTubeLibrary = vm::syncYouTubeLibraryNow,
         onShareSeries = vm::openShareSeries,
-        onSharePlaylist = vm::openSharePlaylist
+        onSharePlaylist = vm::openSharePlaylist,
+        onShareBookmarkQuote = { bm ->
+            vm.openShareQuote(
+                quote = bm.note,
+                episodeSlug = bm.episodeSlug,
+                episodeTitle = bm.episodeTitle,
+                seriesTitle = bm.seriesTitle,
+                timestampMs = bm.timestampMs
+            )
+        }
     )
 }
 
@@ -1388,6 +1608,7 @@ private fun SeriesDetailRoute(
     val savedSlugs by vm.savedSeriesSlugs.collectAsStateWithLifecycle()
     val followedChannelIds by vm.followedChannelIds.collectAsStateWithLifecycle()
     val customPlaylists by vm.customPlaylists.collectAsStateWithLifecycle()
+    val listenLaterSlugs by vm.listenLaterSlugs.collectAsStateWithLifecycle()
     val bookmarks by vm.allBookmarks.collectAsStateWithLifecycle()
     val hasActiveEpisode by remember(vm) {
         vm.playerController.uiState.map { it.currentEpisode != null }.distinctUntilChanged()
@@ -1395,13 +1616,19 @@ private fun SeriesDetailRoute(
     val appSettings by vm.settings.collectAsStateWithLifecycle()
     val prefsMap by vm.seriesPlaybackPrefsMap.collectAsStateWithLifecycle()
     val recommendations by vm.recommendations.collectAsStateWithLifecycle()
-    val relatedSeries = remember(
+    val relatedSeries by produceState<List<DiscourseSeries>>(
+        initialValue = emptyList(),
         seriesDetail?.series?.slug,
         recommendations.channelPicks,
         recommendations.bestOshoCollections,
         recommendations.audiobookPicks
     ) {
-        seriesDetail?.series?.let { vm.loadRelatedForSeries(it) } ?: emptyList()
+        val target = seriesDetail?.series
+        value = if (target != null) {
+            withContext(Dispatchers.Default) { vm.loadRelatedForSeries(target) }
+        } else {
+            emptyList()
+        }
     }
     val playingMeta by remember(vm) {
         vm.playerController.uiState
@@ -1412,6 +1639,7 @@ private fun SeriesDetailRoute(
     SeriesDetailScreen(
         detail = seriesDetail,
         seedSeries = seededSeries?.takeIf { it.slug == activeSeriesSlug },
+        activeSeriesSlug = activeSeriesSlug.orEmpty(),
         isLoading = isLoadingSeries,
         isSyncingDelta = isSyncingDelta,
         isLoadingMore = isLoadingMoreEpisodes,
@@ -1429,6 +1657,7 @@ private fun SeriesDetailRoute(
         downloadsMap = downloadsMap,
         downloadProgressMap = downloadProgress,
         customPlaylists = customPlaylists,
+        listenLaterSlugs = listenLaterSlugs,
         bookmarks = bookmarks,
         bottomBarClearance = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom,
         seriesPrefs = activeSeriesSlug?.let { prefsMap[it] },
@@ -1462,6 +1691,7 @@ private fun SeriesDetailRoute(
             }
         },
         onPlayBookmark = { bm -> vm.playFromBookmark(bm, seriesDetail?.series?.slug ?: activeSeriesSlug.orEmpty()) },
+        onToggleListenLater = vm::toggleListenLater,
         onShufflePlay = { queue ->
             val shuffled = queue.shuffled().take(com.oshostream.app.player.QueueShaper.MAX_TOTAL_QUEUE_SIZE)
             if (shuffled.isNotEmpty()) {
@@ -1521,6 +1751,8 @@ private fun PlaylistDetailRoute(
     val recommendations by vm.recommendations.collectAsStateWithLifecycle()
     val continueListening by vm.continueListening.collectAsStateWithLifecycle()
     val downloads by vm.allDownloads.collectAsStateWithLifecycle()
+    val listenLaterTracks by vm.listenLaterTracks.collectAsStateWithLifecycle()
+    val listenLaterSlugs by vm.listenLaterSlugs.collectAsStateWithLifecycle()
     val playingTuple by remember(vm) {
         vm.playerController.uiState
             .map { Triple(it.currentEpisode?.slug, it.queueSourceSlug ?: it.currentEpisode?.seriesSlug, it.isPlaying) }
@@ -1704,6 +1936,8 @@ private fun MiniPlayerRoute(
 private fun NowPlayingSheetRoute(
     vm: MainViewModel,
     isInPipMode: Boolean = false,
+    isSheetExpanded: Boolean = true,
+    isSheetSettled: Boolean = true,
     onEnterPip: () -> Unit = {},
     onDismiss: () -> Unit,
     onEnterFocusMode: () -> Unit,
@@ -1718,9 +1952,10 @@ private fun NowPlayingSheetRoute(
     val ep = playerState.currentEpisode ?: return
     var manualFullscreen by remember(ep.slug) { mutableStateOf<Boolean?>(null) }
 
-    DisposableEffect(playerState.isVideoMode, manualFullscreen, isInPipMode) {
+    DisposableEffect(isSheetExpanded, playerState.isVideoMode, manualFullscreen, isInPipMode) {
         val desired = when {
             isInPipMode -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            !isSheetExpanded -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             !playerState.isVideoMode -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             manualFullscreen == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             manualFullscreen == false -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -1753,6 +1988,8 @@ private fun NowPlayingSheetRoute(
 
     NowPlayingSheet(
         state = playerState,
+        isSheetExpanded = isSheetExpanded,
+        isSheetSettled = isSheetSettled,
         bookmarks = currentBookmarks,
         transcript = currentTranscript,
         isLoadingTranscript = isLoadingTranscript,
@@ -1821,12 +2058,12 @@ private fun NowPlayingSheetRoute(
         },
         onDeleteBookmark = vm::deleteBookmarkByIdWithUndo,
         onShareQuote = { quote, epTitle, seriesTitle ->
-            QuoteCardSharer.shareQuoteImage(
-                context = context,
+            vm.openShareQuote(
                 quote = quote,
-                episodeTitle = epTitle,
-                seriesTitle = seriesTitle,
-                creatorName = seriesTitle.ifBlank { ep.seriesTitle }.ifBlank { "Cadence" }
+                episodeSlug = ep.slug,
+                episodeTitle = epTitle.ifBlank { ep.title },
+                seriesTitle = seriesTitle.ifBlank { ep.seriesTitle },
+                timestampMs = playerState.positionMs
             )
         },
         onShareEpisodeLink = { vm.openShareEpisode(ep, playerState.positionMs) },
@@ -1851,6 +2088,7 @@ private fun NowPlayingSheetRoute(
         onPromoteRecommendedToQueue = vm.playerController::promoteRecommendedToQueue,
         onDismissRecommendedFromQueue = vm.playerController::dismissRecommendedFromQueue,
         onRefreshRecommendedQueue = { vibe -> vm.playerController.refreshRecommendedQueue(vibeFilter = vibe, force = true) },
+        onLoadMoreRecommendedQueue = vm.playerController::loadMoreRecommendedQueue,
         onShuffleQueue = vm.playerController::shuffleQueueRemaining,
         onToggleRepeatMode = vm.playerController::toggleRepeatMode,
         onToggleAutoPlayRecommended = vm.playerController::toggleAutoPlayRecommended,

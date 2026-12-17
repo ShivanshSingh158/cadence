@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
+import com.oshostream.app.data.model.EpisodeHeatmapPoint
+import com.oshostream.app.data.model.YouTubePodcastCategoryChip
 import com.oshostream.app.data.model.toEditorialSentenceCase
 import com.oshostream.app.data.remote.OshoWorldClient
 import com.oshostream.app.data.remote.PodcastRssClient
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -144,7 +147,23 @@ data class HomeRecommendations(
     val featuredLikeSeedTitle: String = "",
     val featuredLikeMix: MadeForYouMix? = null,
     val youtubeDiscourses: List<DiscourseEpisode> = emptyList(),
-    val discourseChannels: List<DiscourseSeries> = emptyList()
+    val discourseChannels: List<DiscourseSeries> = emptyList(),
+    val discoveredShows: List<DiscourseSeries> = emptyList(),
+    val timeBucket: Int = 1,
+    val attentionMedianMs: Long = 1_800_000L,
+    val hindiRatio: Float = 0.5f,
+    val preferredThemes: List<String> = emptyList(),
+    val bouncedCreatorKeys: Set<String> = emptySet(),
+    val fatiguedHeroSlugs: Set<String> = emptySet(),
+    val recentHeroSlugs: Set<String> = emptySet(),
+    val windowEpoch12h: Long = 0L,
+    val watchVsListenRatio: Float = 0.40f,
+    val creatorBanditAlphaBeta: Map<String, Pair<Float, Float>> = emptyMap(),
+    val podcastCategories: List<YouTubePodcastCategoryChip> = emptyList(),
+    val personalYouTubeFeed: List<DiscourseEpisode> = emptyList(),
+    val ytmPodcastShows: List<DiscourseSeries> = emptyList(),
+    val cacheSchemaVersion: Int = 1,
+    val refreshGeneration: Int = 0
 )
 
 @Immutable
@@ -198,7 +217,7 @@ data class UnifiedInterestProfile(
  * - Maximal Marginal Relevance (MMR) creator/series-family cap (max 2 per shelf)
  */
 object RecommendationScoringBrain {
-    const val STICKY_MAX_IMPRESSIONS = 5
+    const val STICKY_MAX_IMPRESSIONS = 2
     const val COOLDOWN_MS = 7L * 24L * 60L * 60L * 1000L
     const val DECAY_HALF_LIFE_DAYS = 14.0
     const val SEARCH_DECAY_DAYS = 7.0
@@ -437,6 +456,27 @@ object RecommendationScoringBrain {
         else -> 2       // Evening / Night
     }
 
+    /**
+     * Picks the core Most-Replayed moment inside 12%..85% of duration (avoiding sponsor intro & outro)
+     * so LecturePreviewCards open directly on the highest-insight passage.
+     */
+    fun pickHeatmapPeakPreviewStartMs(
+        markers: List<EpisodeHeatmapPoint>,
+        durationMs: Long
+    ): Long {
+        if (markers.isNotEmpty() && durationMs > 120_000L) {
+            val minMs = (durationMs * 0.12).toLong()
+            val maxMs = (durationMs * 0.85).toLong()
+            val best = markers
+                .filter { it.startMs in minMs..maxMs }
+                .maxByOrNull { it.intensity }
+            if (best != null && best.intensity >= 0.40f) {
+                return (best.startMs - 4_000L).coerceAtLeast(minMs)
+            }
+        }
+        return if (durationMs > 300_000L) 150_000L else 20_000L
+    }
+
     fun detectThemes(text: String, episodeCount: Int = 0): List<String> {
         val lower = text.lowercase()
         val matched = LinkedHashSet<String>()
@@ -672,10 +712,10 @@ object RecommendationScoringBrain {
                 bestEp = ep
                 val talkNum = ep.index.takeIf { it > 0 } ?: (zeroBased + 1)
                 bestReason = when {
-                    themeResonance >= 0.55f -> "Matches Your Focus • Talk #$talkNum"
-                    cached != null && cached.audioBitrateKbps >= 96 -> "Clear Audio • Talk #$talkNum"
-                    middleScore >= 0.9f -> "Standout Middle Discourse • #$talkNum"
-                    else -> "Featured Talk #$talkNum"
+                    themeResonance >= 0.55f -> "For your focus · Talk $talkNum"
+                    cached != null && cached.audioBitrateKbps >= 96 -> "High clarity · Talk $talkNum"
+                    middleScore >= 0.9f -> "Deep inquiry · Talk $talkNum"
+                    else -> "Talk $talkNum"
                 }
             }
         }
@@ -1196,7 +1236,8 @@ object RecommendationScoringBrain {
         craftQualityProvider: (T) -> Float = { 0.55f },
         globalUsedCreators: MutableMap<String, Int>? = null,
         maxGlobalCreator: Int = 4,
-        titleKeyProvider: (T) -> String = { "" }
+        titleKeyProvider: (T) -> String = { "" },
+        deprioritizeSlugs: Set<String> = emptySet()
     ): List<T> {
         if (candidates.isEmpty()) return emptyList()
 
@@ -1277,11 +1318,12 @@ object RecommendationScoringBrain {
                 else -> 0f
             } + creatorBouncePenalty + softSkipPenalty
 
+            val refreshRepeatPenalty = if (refreshNonce > 0 && key in deprioritizeSlugs && !isAdopted) 0.62f else 0f
             // Pull-to-refresh rotates discovery picks cleanly without disturbing adopted favorites
             val exploreJitter = if (!isAdopted && refreshNonce > 0) {
                 val hash = (key.hashCode() * 31 + refreshNonce * 17) and 0x7fffffff
-                val span = if (isStickyAnchor) 180 else 320
-                (hash % span) / 1000.0f // +0.000 .. +0.319 rotation
+                val span = if (isStickyAnchor) 360 else 650
+                (hash % span) / 1000.0f // +0.000 .. +0.649 rotation
             } else 0f
 
             val total = (0.28f * affinity) +
@@ -1295,7 +1337,8 @@ object RecommendationScoringBrain {
                 modeFit +
                 stickyBoost +
                 uncertaintyLift -
-                fatiguePenalty +
+                fatiguePenalty -
+                refreshRepeatPenalty +
                 exploreJitter
 
             val rawT = titleKeyProvider(item)
@@ -1523,8 +1566,8 @@ object RecommendationScoringBrain {
             }
 
             val rawVid = slug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
-            val isDirectRelated = slug in relatedTargetIds || "ytv:$rawVid" in relatedTargetIds
-            val graphLift = if (isDirectRelated) 1.0f else 0.15f
+            val isDirectRelated = slug in relatedTargetIds || "ytv:$rawVid" in relatedTargetIds || (rawVid.isNotBlank() && rawVid in relatedTargetIds)
+            val graphLift = if (isDirectRelated) 1.0f else 0.12f
             val creatorFit = ((profile.creatorScores[normCreator] ?: profile.creatorScores[rawCreator] ?: 0f) +
                 if (isFollowedCreator) 0.24f else if (isSameCreator) 0.18f else 0f).coerceIn(-0.6f, 1.0f)
             val transitionBoost = (profile.transitionTargets[normCreator] ?: profile.transitionTargets[primaryL2] ?: 0f) * 0.20f
@@ -1533,15 +1576,17 @@ object RecommendationScoringBrain {
 
             val refreshJitter = if (refreshNonce > 0) {
                 val h = (slug.hashCode() * 31 + refreshNonce * 19) and 0x7fffffff
-                (h % 220) / 1000.0f
+                (h % 420) / 1000.0f
             } else 0f
 
+            val seedRelevanceFloor = if (isDirectRelated && vibeFilter == "best") 0.24f else 0f
             val candBouncePenalty = if (vibeFilter != "same_speaker" && normCreator.isNotBlank() && normCreator in profile.cooledDownCreators) 0.85f else 0f
-            val score = (0.31f * contextMatch) +
-                (0.27f * profileAffinity) +
-                (0.15f * attentionFit) +
-                (0.16f * graphLift) +
-                (0.11f * creatorFit) +
+            val score = (0.24f * contextMatch) +
+                (0.18f * profileAffinity) +
+                (0.14f * attentionFit) +
+                (0.32f * graphLift) +
+                (0.12f * creatorFit) +
+                seedRelevanceFloor +
                 langFit +
                 transitionBoost +
                 modeFit +
@@ -1891,6 +1936,274 @@ class RecommendationEngine(
     fun similarSlugsForSeries(slug: String): List<String> =
         discoveryRepository?.similarSlugsForSeries(slug).orEmpty()
     private val rssClient = PodcastRssClient(client.httpClient)
+
+    @Volatile private var cachedQueueProfileKey: String = ""
+    @Volatile private var cachedQueueProfileTsMs: Long = 0L
+    @Volatile private var cachedQueueProfileValue: UnifiedInterestProfile? = null
+
+    private suspend fun getQueueProfileCached(transitionSeeds: List<String>): UnifiedInterestProfile {
+        val key = transitionSeeds.joinToString("|")
+        val now = System.currentTimeMillis()
+        cachedQueueProfileValue?.let { cached ->
+            if (cachedQueueProfileKey == key && (now - cachedQueueProfileTsMs) < 45_000L) {
+                return cached
+            }
+        }
+        val built = runCatching {
+            buildInterestProfileFromDao(transitionSeedKeys = transitionSeeds)
+        }.getOrElse {
+            RecommendationScoringBrain.buildInterestProfile(
+                events = emptyList(),
+                progressList = emptyList(),
+                bookmarks = emptyList(),
+                savedSeries = emptyList(),
+                followedChannels = emptyList(),
+                searchHistory = emptyList(),
+                dislikedKeys = emptySet(),
+                allSeriesLookup = emptyMap(),
+                timeBucket = RecommendationScoringBrain.bucketForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)),
+                onboardingThemes = prefs?.getOnboardingThemes() ?: emptySet(),
+                onboardingLanguage = prefs?.onboardingLanguage ?: "all",
+                onboardingAttentionMs = prefs?.onboardingAttentionMs ?: 0L
+            )
+        }
+        cachedQueueProfileKey = key
+        cachedQueueProfileTsMs = now
+        cachedQueueProfileValue = built
+        return built
+    }
+
+    private fun extractYtVideoIdForQueue(ep: DiscourseEpisode): String? {
+        val isYt = YouTubeSpokenClient.isYouTubeSlug(ep.slug) ||
+            ep.seriesSlug.startsWith("yt") ||
+            ep.audioUrl.startsWith("ytv:")
+        if (!isYt) return null
+        return ep.slug
+            .removePrefix("ytv:")
+            .removePrefix("ytc_ep:")
+            .substringBefore(":")
+            .ifBlank { ep.audioUrl.removePrefix("ytv:").substringBefore(":") }
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun rankQueueWithSafeRelaxation(
+        currentEpisode: DiscourseEpisode,
+        candidates: List<DiscourseEpisode>,
+        profile: UnifiedInterestProfile,
+        disliked: Set<String>,
+        excludeSlugs: Set<String>,
+        completedSlugs: Set<String>,
+        relatedIds: Set<String>,
+        vibeFilter: String,
+        limit: Int,
+        refreshNonce: Int
+    ): List<DiscourseEpisode> {
+        if (candidates.isEmpty()) return emptyList()
+        val deduped = candidates.distinctBy { it.slug }
+        var ranked = RecommendationScoringBrain.rankQueueRecommendations(
+            currentEpisode = currentEpisode,
+            candidates = deduped,
+            profile = profile,
+            dislikedKeys = disliked,
+            excludeSlugs = excludeSlugs + completedSlugs,
+            relatedTargetIds = relatedIds,
+            vibeFilter = vibeFilter,
+            maxResults = limit,
+            refreshNonce = refreshNonce
+        )
+        // If user heard/skipped many talks and strict exclusions left empty, widen within the SAME vibe
+        // (keeping currentEpisode + explicitly queued/excluded + disliked excluded)
+        if (ranked.isEmpty()) {
+            ranked = RecommendationScoringBrain.rankQueueRecommendations(
+                currentEpisode = currentEpisode,
+                candidates = deduped,
+                profile = profile,
+                dislikedKeys = disliked,
+                excludeSlugs = excludeSlugs + setOf(currentEpisode.slug),
+                relatedTargetIds = relatedIds,
+                vibeFilter = vibeFilter,
+                maxResults = limit,
+                refreshNonce = refreshNonce
+            )
+        }
+        // Final safety net for For You so clean valid talks never blank out due to heuristic threshold
+        if (ranked.isEmpty() && vibeFilter == "best") {
+            ranked = deduped.filter { ep ->
+                ep.slug != currentEpisode.slug &&
+                    ep.slug !in excludeSlugs &&
+                    ep.slug !in disliked &&
+                    ep.seriesSlug !in disliked
+            }.take(limit)
+        }
+        return ranked
+    }
+
+    private fun queueReasonText(
+        vibeFilter: String,
+        rawCreatorLabel: String,
+        rankedEmpty: Boolean,
+        attentionMedianMs: Long
+    ): String {
+        val creatorLabel = rawCreatorLabel.ifBlank { "your listening" }
+        val attentionMins = (attentionMedianMs / 60_000L).coerceAtLeast(1L)
+        return when {
+            vibeFilter == "same_speaker" && rankedEmpty ->
+                "No other episodes from $creatorLabel found"
+            vibeFilter == "same_speaker" ->
+                "More from $creatorLabel"
+            vibeFilter == "short" ->
+                "Quick talks (under 25m)"
+            vibeFilter == "deep" ->
+                "Deep immersions (45m+) • ${attentionMins}m pace"
+            else ->
+                "Inspired by $creatorLabel"
+        }
+    }
+
+    private fun buildQueueTransitionSeeds(ep: DiscourseEpisode): List<String> {
+        val canonicalCreator = RecommendationScoringBrain.resolveCanonicalCreator(ep)
+        val primaryTheme = RecommendationScoringBrain.detectThemes("${ep.seriesTitle} ${ep.title}")
+            .firstOrNull().orEmpty()
+        return listOfNotNull(
+            canonicalCreator.takeIf { it.isNotBlank() },
+            ep.seriesSlug.takeIf { it.isNotBlank() },
+            primaryTheme.takeIf { it.isNotBlank() }
+        )
+    }
+
+    /**
+     * Zero-network instant Phase-1 Up Next queue builder (<30ms) using in-memory Home fallback items
+     * and local Room caches (creator cache, downloads, duration ranges, channel drops, cached YouTube graph).
+     */
+    suspend fun buildInstantUpNextSeed(
+        currentEpisode: DiscourseEpisode,
+        excludeSlugs: Set<String>,
+        vibeFilter: String = "best",
+        homeFallbackPool: List<DiscourseEpisode> = emptyList(),
+        limit: Int = 14
+    ): Pair<List<DiscourseEpisode>, String> = withContext(Dispatchers.IO) {
+        val rawCreatorLabel = currentEpisode.seriesTitle
+            .takeIf {
+                it.isNotBlank() &&
+                    !it.equals("Talk", true) &&
+                    !it.equals("Audiobook", true) &&
+                    !it.equals("Podcast", true) &&
+                    !it.equals("Spoken Talk", true)
+            }.orEmpty()
+        val transitionSeeds = buildQueueTransitionSeeds(currentEpisode)
+        val profile = getQueueProfileCached(transitionSeeds)
+        val disliked = runCatching { dao.getDislikedKeys().toHashSet() }.getOrDefault(hashSetOf())
+        val completedSlugs = runCatching {
+            dao.getAllProgressList().filter { it.isCompleted }.map { it.episodeSlug }.toHashSet()
+        }.getOrDefault(hashSetOf())
+        val ytVid = extractYtVideoIdForQueue(currentEpisode)
+        val boundedLimit = limit.coerceIn(10, 14)
+
+        val creatorLookupHint = ytVid?.let { youtubeClient.peekCachedChannelHandle(it) }
+            ?: currentEpisode.creatorHandle.takeIf { it.isNotBlank() }
+            ?: currentEpisode.seriesSlug.takeIf { it.startsWith("ytch:") }?.removePrefix("ytch:")
+            ?: currentEpisode.language.takeIf { it.startsWith("@") || it.startsWith("UC") }
+        val effectiveCurrentForSeed = if (!creatorLookupHint.isNullOrBlank() && currentEpisode.creatorHandle.isBlank()) {
+            currentEpisode.copy(creatorHandle = creatorLookupHint)
+        } else {
+            currentEpisode
+        }
+        val creatorQueryLabel = creatorLookupHint ?: rawCreatorLabel
+        val localPool = coroutineScope {
+            val creatorRoomDef = async {
+                runCatching {
+                    dao.getCachedEpisodesByCreator(
+                        effectiveCurrentForSeed.seriesSlug,
+                        rawCreatorLabel.ifBlank { creatorQueryLabel },
+                        40
+                    ).map { episodeFromCacheRow(it) }
+                }.getOrDefault(emptyList())
+            }
+            val downloadsDef = async {
+                runCatching {
+                    dao.getAllDownloadsList().map { dl ->
+                        DiscourseEpisode(
+                            slug = dl.episodeSlug,
+                            seriesSlug = dl.seriesSlug,
+                            seriesTitle = dl.seriesTitle,
+                            title = dl.episodeTitle,
+                            index = 1,
+                            durationText = "",
+                            durationMs = dl.durationMs,
+                            audioUrl = dl.audioUrl,
+                            imageUrl = dl.imageUrl,
+                            sourceType = com.oshostream.app.data.model.inferSourceTypeFromSlug(dl.episodeSlug)
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+            val rangeRoomDef = async {
+                if (vibeFilter == "same_speaker") emptyList()
+                else {
+                    val rows = when (vibeFilter) {
+                        "short" -> runCatching { dao.getCachedEpisodesByDurationRange(180_000L, 1_500_000L, 60) }.getOrDefault(emptyList())
+                        "deep" -> runCatching { dao.getCachedEpisodesByDurationRange(2_700_000L, 43_200_000L, 60) }.getOrDefault(emptyList())
+                        else -> runCatching { dao.getRecentSpokenCachedEpisodes(60) }.getOrDefault(emptyList())
+                    }
+                    rows.map { episodeFromCacheRow(it) }
+                }
+            }
+            val feedRoomDef = async {
+                if (vibeFilter == "same_speaker") emptyList()
+                else runCatching { dao.getChannelFeedItemsList(40).map { it.toDiscourseEpisode() } }.getOrDefault(emptyList())
+            }
+            val storedEdgesDef = async {
+                if (vibeFilter == "same_speaker" || ytVid == null) emptyList()
+                else runCatching { dao.getRelatedEdgesForSources(listOf(ytVid), 40) }.getOrDefault(emptyList())
+            }
+
+            val creatorRoom = creatorRoomDef.await()
+            val dls = downloadsDef.await()
+            val rangeEps = rangeRoomDef.await()
+            val feedEps = feedRoomDef.await()
+            val storedEdges = storedEdgesDef.await()
+
+            if (vibeFilter == "same_speaker") {
+                val matchingFallback = homeFallbackPool.filter {
+                    RecommendationScoringBrain.isSameCreatorEpisode(effectiveCurrentForSeed, it)
+                }
+                val matchingDls = dls.filter {
+                    RecommendationScoringBrain.isSameCreatorEpisode(effectiveCurrentForSeed, it)
+                }
+                (creatorRoom + matchingDls + matchingFallback).distinctBy { it.slug }
+            } else {
+                buildList {
+                    storedEdges.forEach { add(edgeToEpisode(it)) }
+                    addAll(homeFallbackPool)
+                    addAll(creatorRoom)
+                    addAll(dls)
+                    addAll(rangeEps)
+                    addAll(feedEps)
+                }.distinctBy { it.slug }
+            }
+        }
+
+        val relatedIds = if (ytVid != null) setOf(ytVid, "ytv:$ytVid") else emptySet()
+        val ranked = rankQueueWithSafeRelaxation(
+            currentEpisode = effectiveCurrentForSeed,
+            candidates = localPool,
+            profile = profile,
+            disliked = disliked,
+            excludeSlugs = excludeSlugs,
+            completedSlugs = completedSlugs,
+            relatedIds = relatedIds,
+            vibeFilter = vibeFilter,
+            limit = boundedLimit,
+            refreshNonce = 0
+        )
+        val reason = queueReasonText(
+            vibeFilter = vibeFilter,
+            rawCreatorLabel = rawCreatorLabel,
+            rankedEmpty = ranked.isEmpty(),
+            attentionMedianMs = profile.attentionProfile.globalAttentionMedianMs
+        )
+        ranked to reason
+    }
     companion object {
         val MASTER_THEMES = listOf(
             MasterTheme("gita", "Ashtavakra & Gita", "Maha Geeta, Geeta Darshan", "geeta"),
@@ -1905,6 +2218,7 @@ class RecommendationEngine(
         const val TTL_PODCASTS_FRESH_MS = 2L * 60 * 60_000L
         const val TTL_DISCOURSES_AND_BOOKS_MS = 24L * 60 * 60_000L
         const val TTL_FOR_YOU_MS = 2L * 60 * 60_000L
+        const val CURRENT_CACHE_SCHEMA_VERSION = 7
 
         fun poolCacheKey(languageFilter: String): String = when (languageFilter.lowercase()) {
             "channels", "podcasts_fresh" -> "podcasts_fresh"
@@ -1973,7 +2287,25 @@ class RecommendationEngine(
                 ?: return@withContext null
             val decoded = runCatching { json.decodeFromString<HomeRecommendations>(row.payloadJson) }.getOrNull()
                 ?: return@withContext null
-            decoded to row.cachedAt
+            fun cleanBookList(list: List<DiscourseSeries>): List<DiscourseSeries> {
+                val epRegex = Regex("""\b(?:ep(?:isode)?|e)\s*#?\d+\b""", RegexOption.IGNORE_CASE)
+                return list
+                    .filterNot { epRegex.containsMatchIn(it.title) && it.slug.contains(":arch_") }
+                    .map { b ->
+                        val url = b.imageUrl.orEmpty()
+                        if (url.contains("archive.org/services/img/", ignoreCase = true)) b.copy(imageUrl = null) else b
+                    }
+                    .distinctBy { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+            }
+            val sanitized = decoded.copy(
+                channelPicks = decoded.channelPicks.distinctBy { ch ->
+                    YouTubeSpokenClient.canonicalChannelKey(ch.channelId ?: ch.slug, ch.title)
+                },
+                audiobookPicks = cleanBookList(decoded.audiobookPicks),
+                hindiAudiobooks = cleanBookList(decoded.hindiAudiobooks),
+                englishAudiobooks = cleanBookList(decoded.englishAudiobooks)
+            )
+            sanitized to row.cachedAt
         }
 
     suspend fun saveCachedHome(languageFilter: String, rec: HomeRecommendations) =
@@ -2033,7 +2365,23 @@ class RecommendationEngine(
                 track("home_audiobooks", rec.audiobookPicks.map { it.slug })
                 track("home_osho_best", rec.bestOshoCollections.map { it.slug })
                 track("home_mixes", rec.madeForYouMixes.map { it.id })
-                rec.previewCards.firstOrNull()?.let { track("home_preview", listOf(it.episode.seriesSlug)) }
+                track("home_preview", rec.previewCards.map { it.episode.slug })
+                track("home_yt_discourses", rec.youtubeDiscourses.map { it.slug })
+                track("home_osho_standouts", rec.standoutOshoEpisodes.map { it.slug })
+                val topHeroEp = HomeScoringRanker.pickFeaturedTodayEpisode(
+                    pool = (rec.trendingPodcasts + rec.channelEpisodes).distinctBy { it.slug },
+                    ctx = HeroRankingContext(
+                        timeBucket = rec.timeBucket,
+                        attentionMedianMs = rec.attentionMedianMs,
+                        hindiRatio = rec.hindiRatio,
+                        preferredThemes = rec.preferredThemes,
+                        bouncedCreatorKeys = rec.bouncedCreatorKeys,
+                        fatiguedHeroSlugs = rec.fatiguedHeroSlugs,
+                        recentHeroSlugs = rec.recentHeroSlugs
+                    )
+                )
+                topHeroEp?.slug?.let { track("home_hero", listOf(it)) }
+                rec.previewCards.firstOrNull()?.episode?.slug?.let { track("home_inquiry", listOf(it)) }
 
                 if (updates.isNotEmpty()) {
                     dao.upsertImpressions(updates)
@@ -2092,24 +2440,62 @@ class RecommendationEngine(
             )
             val activeGenres = RecommendationScoringBrain.buildGenreChipsUi(profile)
             val genreDist = RecommendationScoringBrain.buildGenreDistribution(profile)
+            val banditStatsMap = runCatching { dao.getCreatorBanditStats(200) }.getOrDefault(emptyList())
+                .associate { it.creatorKey.lowercase().trim() to (it.alpha to it.beta) }
+            val personalizationCtx = HomeScoringRanker.buildPersonalizationContext(
+                profile = profile,
+                progressList = progressList,
+                dislikedKeys = disliked,
+                seriesCatalogBySlug = seriesLookup,
+                followedChannelIds = followedChannels.map { it.channelId }.toSet(),
+                creatorBanditAlphaBeta = banditStatsMap
+            )
             val adoptedSlugs = buildAdoptedSlugSet(progressList, savedSeries, followedChannels)
 
             val bookLang = if (languageFilter == "hindi" || languageFilter == "english") languageFilter else "all"
+            val cachedBundleInstant = runCatching { discoveryRepository?.getCachedBundleSnapshot() }.getOrNull()
+            val instantBundleBooks = cachedBundleInstant?.audiobooks?.mapNotNull { dto ->
+                discoveryRepository?.let { repo -> with(repo) { dto.toDiscourseSeries() } }
+            }.orEmpty()
             val instantBooks = if (languageFilter == "channels") emptyList()
-            else YouTubeSpokenClient.curatedAudiobooksForLanguage(bookLang)
+            else (instantBundleBooks + YouTubeSpokenClient.curatedAudiobooksForLanguage(bookLang))
+                .distinctBy { it.slug }
                 .filterNot { it.slug in disliked }
 
+            val instantHindiBooks = instantBooks.filter {
+                it.language.contains("hindi", true) || it.slug.startsWith("yts:hindi:") || it.title.any { c -> c in '\u0900'..'\u097F' }
+            }
+            val instantEnglishBooks = instantBooks.filterNot {
+                it.language.contains("hindi", true) || it.slug.startsWith("yts:hindi:") || it.title.any { c -> c in '\u0900'..'\u097F' }
+            }
+            val instantBookPlaylists = instantBooks.filter { it.episodeCount >= 3 }
+
             val relatedChannels = extractChannelsFromRelatedGraph(relatedEdges)
+            val instantBundleChannels = cachedBundleInstant?.channels?.mapNotNull { dto ->
+                discoveryRepository?.let { repo -> with(repo) { dto.toDiscourseSeries() } }
+            }.orEmpty()
             val instantChannels = buildDynamicChannelPicks(
                 languageFilter = languageFilter,
                 followedChannels = followedChannels,
-                discoveredChannels = relatedChannels,
+                discoveredChannels = relatedChannels + instantBundleChannels,
                 resolvedAvatars = emptyMap(),
                 profile = profile,
                 impressionsByKey = impByItem,
                 dislikedKeys = disliked,
                 refreshNonce = prefs?.recommendationRefreshNonce ?: 0
             )
+            val instantTrending = cachedBundleInstant?.let { b ->
+                discoveryRepository?.let { repo ->
+                    with(repo) { (b.trendingPodcasts + b.podcastsFresh).map { it.toDiscourseEpisode() } }
+                }
+            }.orEmpty().distinctBy { it.slug }.take(20)
+            val instantYtDiscourses = cachedBundleInstant?.let { b ->
+                discoveryRepository?.let { repo ->
+                    with(repo) { b.youtubeDiscourses.map { it.toDiscourseEpisode() } }
+                }
+            }.orEmpty()
+            val instantShows = runCatching { dao.getDiscoveredShows(80).map { it.toDiscourseSeries() } }.getOrDefault(emptyList())
+            val instantChannelEps = runCatching { dao.getChannelFeedItemsList(40).map { it.toDiscourseEpisode() } }.getOrDefault(emptyList())
 
             val dedupedCatalog = deduplicateSeriesFamily(allSeries).filterNot { it.slug in disliked }
             val rankedOsho = rankOshoCatalog(
@@ -2147,14 +2533,39 @@ class RecommendationEngine(
             val (entityLabel, entityEps) = buildFeaturedEntityCarousel(entityEdges, cachedEpsAsEpisodes, profile, disliked, instantVariationSeed)
             val (likeSeedTitle, likeMix) = buildFeaturedLikeHighlight(progressList, mixes, rankedOsho, cachedEpsAsEpisodes, recentProgress, instantVariationSeed)
 
+            val fatiguedHeroInstant = impressions
+                .filter { it.shelfId == "home_hero" && it.engagedAt == null && (it.impressionCount >= 2 || (it.cooldownUntilAt ?: 0L) > System.currentTimeMillis()) }
+                .map { it.itemKey }
+                .toSet()
+            val recentHeroInstant = impressions
+                .filter { it.shelfId == "home_hero" && it.engagedAt == null && it.impressionCount >= 1 }
+                .map { it.itemKey }
+                .toSet()
+
+            val creatorBanditsInstant = runCatching { dao.getCreatorBanditStats(200) }.getOrDefault(emptyList())
+            val windowEpochInstant = SelfLearningBanditEngine.windowEpoch12h()
+            val watchRatioInstant = SelfLearningBanditEngine.computeWatchVsListenRatio(
+                creatorBanditsInstant,
+                SelfLearningBanditEngine.isNightWindow()
+            )
+            val banditMapInstant = creatorBanditsInstant.associate { it.creatorKey to (it.alpha to it.beta) }
+
             HomeRecommendations(
                 timeGreeting = greeting,
                 madeForYouMixes = mixes,
                 previewCards = emptyList(),
                 audiobookPicks = instantBooks,
-                hindiAudiobooks = YouTubeSpokenClient.curatedAudiobooksForLanguage("hindi"),
-                englishAudiobooks = YouTubeSpokenClient.curatedAudiobooksForLanguage("english"),
+                hindiAudiobooks = instantHindiBooks.ifEmpty { YouTubeSpokenClient.curatedAudiobooksForLanguage("hindi") },
+                englishAudiobooks = instantEnglishBooks.ifEmpty { YouTubeSpokenClient.curatedAudiobooksForLanguage("english") },
+                audiobookPlaylists = instantBookPlaylists,
                 channelPicks = instantChannels,
+                channelEpisodes = instantChannelEps,
+                trendingPodcasts = instantTrending,
+                discoveredShows = instantShows,
+                youtubeDiscourses = (instantYtDiscourses + cachedEpsAsEpisodes.filter {
+                    val role = YouTubeSpokenClient.channelRoleForHandle(it.creatorHandle.ifBlank { it.seriesSlug })
+                    SpokenContentPurityGate.isCleanDiscourseEpisode(it, role)
+                }).distinctBy { it.slug }.take(12),
                 bestOshoCollections = bestOsho,
                 becauseSeriesTitle = recentProgress?.seriesTitle,
                 becauseSeries = buildBecauseShelf(recentProgress, rankedOsho, relatedEdges, instantBooks, disliked),
@@ -2171,13 +2582,24 @@ class RecommendationEngine(
                 featuredEntityName = entityLabel,
                 featuredEntityEpisodes = entityEps,
                 featuredLikeSeedTitle = likeSeedTitle,
-                featuredLikeMix = likeMix
+                featuredLikeMix = likeMix,
+                timeBucket = timeBucket,
+                attentionMedianMs = profile.attentionProfile.contextualMedianMs,
+                hindiRatio = profile.hindiRatio,
+                preferredThemes = profile.topThemes.take(4),
+                bouncedCreatorKeys = profile.cooledDownCreators + profile.dislikedCreators,
+                fatiguedHeroSlugs = fatiguedHeroInstant,
+                recentHeroSlugs = recentHeroInstant,
+                windowEpoch12h = windowEpochInstant,
+                watchVsListenRatio = watchRatioInstant,
+                creatorBanditAlphaBeta = banditMapInstant
             )
         }
 
     suspend fun computeHomeRecommendations(
         languageFilter: String,
         forceRefresh: Boolean = false,
+        deprioritizeSlugs: Set<String> = emptySet(),
         onPartialUpdate: (HomeRecommendations) -> Unit = {}
     ): HomeRecommendations =
         withContext(Dispatchers.IO) {
@@ -2231,6 +2653,16 @@ class RecommendationEngine(
             )
             val activeGenres = RecommendationScoringBrain.buildGenreChipsUi(profile)
             val genreDist = RecommendationScoringBrain.buildGenreDistribution(profile)
+            val banditStatsMap = runCatching { dao.getCreatorBanditStats(200) }.getOrDefault(emptyList())
+                .associate { it.creatorKey.lowercase().trim() to (it.alpha to it.beta) }
+            val personalizationCtx = HomeScoringRanker.buildPersonalizationContext(
+                profile = profile,
+                progressList = progressList,
+                dislikedKeys = disliked,
+                seriesCatalogBySlug = seriesLookup,
+                followedChannelIds = followedChannels.map { it.channelId }.toSet(),
+                creatorBanditAlphaBeta = banditStatsMap
+            )
 
             // Seed up to 6 recent YouTube plays' relatedItems asynchronously & load persisted clean channels
             var relatedEdges = runCatching { dao.getAllRelatedEdges(200) }.getOrDefault(emptyList())
@@ -2257,13 +2689,18 @@ class RecommendationEngine(
                 adoptedSlugs = adoptedSlugs,
                 dislikedKeys = disliked,
                 relatedEdges = relatedEdges,
-                refreshNonce = refreshNonce
+                refreshNonce = refreshNonce,
+                deprioritizeSlugs = deprioritizeSlugs
             )
 
             val recentSeries = progressList.firstOrNull()
-            val quickListens = rankedOsho.filter { it.episodeCount in 1..15 }.take(12)
-            val deepDives = rankedOsho.filter { it.episodeCount >= 25 }.take(12)
-            val bestOsho = rankedOsho.take(8)
+            val oshoPoolForShelves = if (forceRefresh && refreshNonce > 0 && rankedOsho.size > 8) {
+                val offset = (refreshNonce * 4) % (rankedOsho.size - 4).coerceAtLeast(1)
+                (rankedOsho.drop(offset) + rankedOsho.take(offset)).distinctBy { it.slug }
+            } else rankedOsho
+            val quickListens = oshoPoolForShelves.filter { it.episodeCount in 1..15 }.take(12)
+            val deepDives = oshoPoolForShelves.filter { it.episodeCount >= 25 }.take(12)
+            val bestOsho = oshoPoolForShelves.take(8)
             val stats = computeStats(events, progressList)
             val bookLang = if (languageFilter == "hindi" || languageFilter == "english") languageFilter else "all"
             val initialBooks = if (languageFilter == "channels") emptyList()
@@ -2296,6 +2733,56 @@ class RecommendationEngine(
             }
             val mixes = buildCrossSourceMadeForYouMixes(rankedOsho, initialBooks, initialChannels, timeBucket, profile, variationSeed)
 
+            val initialDiscoveredShows = runCatching {
+                val rawInit = dao.getDiscoveredShows(80)
+                val badInit = rawInit.filter { ent ->
+                    !SpokenContentPurityGate.isStrictSpokenShowPlaylist(ent.toDiscourseSeries()) ||
+                        SpokenContentPurityGate.isSuspectedFanCompilationPlaylist(ent.title, ent.parentChannelName)
+                }.map { it.playlistSlug }
+                if (badInit.isNotEmpty()) {
+                    dao.deleteDiscoveredShowsBySlugs(badInit)
+                }
+                val cleanInit = rawInit.filterNot { it.playlistSlug in badInit }
+                    .map { it.toDiscourseSeries() }
+                    .filter { show ->
+                        show.slug !in disliked && (
+                            languageFilter == "all" || languageFilter == "channels" ||
+                                show.language.equals(languageFilter, ignoreCase = true) ||
+                                show.language.equals("playlist", ignoreCase = true)
+                            )
+                    }
+                val perCreator = HashMap<String, Int>()
+                buildList {
+                    cleanInit.forEach { s ->
+                        val k = (s.channelId ?: s.channelName ?: s.slug).lowercase()
+                        val cnt = perCreator[k] ?: 0
+                        if (cnt < 2) {
+                            add(s)
+                            perCreator[k] = cnt + 1
+                        }
+                    }
+                }.take(16)
+            }.getOrDefault(emptyList())
+
+            val fatiguedHeroSlugs = allImpressions
+                .filter { it.shelfId == "home_hero" && it.engagedAt == null && (it.impressionCount >= 2 || (it.cooldownUntilAt ?: 0L) > System.currentTimeMillis()) }
+                .map { it.itemKey }
+                .toSet()
+            val recentHeroSlugs = allImpressions
+                .filter { it.shelfId == "home_hero" && it.engagedAt == null && it.impressionCount >= 1 }
+                .map { it.itemKey }
+                .toSet()
+            val heroBouncedCreators = profile.cooledDownCreators + profile.dislikedCreators
+            val creatorBandits = runCatching { dao.getCreatorBanditStats(200) }.getOrDefault(emptyList())
+            val topicVectors = runCatching { dao.getUserTopicVectors(48) }.getOrDefault(emptyList())
+            val windowEpoch12h = SelfLearningBanditEngine.windowEpoch12h()
+            val isNightWin = SelfLearningBanditEngine.isNightWindow()
+            val watchVsListenRatio = SelfLearningBanditEngine.computeWatchVsListenRatio(creatorBandits, isNightWin)
+            val banditAlphaBetaMap = creatorBandits.associate { it.creatorKey to (it.alpha to it.beta) }
+            var ytmCategoriesSnapshot: List<YouTubePodcastCategoryChip> = emptyList()
+            var personalFeedSnapshot: List<DiscourseEpisode> = emptyList()
+            var ytmShowsSnapshot: List<DiscourseSeries> = emptyList()
+
             var currentSnapshot = HomeRecommendations(
                 timeGreeting = greeting,
                 madeForYouMixes = mixes,
@@ -2304,6 +2791,7 @@ class RecommendationEngine(
                 englishAudiobooks = YouTubeSpokenClient.curatedAudiobooksForLanguage("english"),
                 channelPicks = initialChannels,
                 discourseChannels = initialDiscourseChannels,
+                discoveredShows = initialDiscoveredShows,
                 bestOshoCollections = bestOsho,
                 becauseSeriesTitle = recentSeries?.seriesTitle,
                 becauseSeries = buildBecauseShelf(recentSeries, rankedOsho, relatedEdges, initialBooks, disliked),
@@ -2313,9 +2801,18 @@ class RecommendationEngine(
                 routinePlaylists = routinePlaylists,
                 activeUserGenres = activeGenres,
                 genreDistribution = genreDist,
-                becauseReasonLabel = buildBecauseReasonLabel(recentSeries, entityEdges)
+                becauseReasonLabel = buildBecauseReasonLabel(recentSeries, entityEdges),
+                timeBucket = timeBucket,
+                attentionMedianMs = profile.attentionProfile.contextualMedianMs,
+                hindiRatio = profile.hindiRatio,
+                preferredThemes = profile.topThemes.take(4),
+                bouncedCreatorKeys = heroBouncedCreators,
+                fatiguedHeroSlugs = fatiguedHeroSlugs,
+                recentHeroSlugs = recentHeroSlugs,
+                windowEpoch12h = windowEpoch12h,
+                watchVsListenRatio = watchVsListenRatio,
+                creatorBanditAlphaBeta = banditAlphaBetaMap
             )
-            onPartialUpdate(currentSnapshot)
 
             val publishMutex = Mutex()
             suspend fun publish(update: (HomeRecommendations) -> HomeRecommendations) {
@@ -2335,24 +2832,27 @@ class RecommendationEngine(
                 .map { it.trim() }
                 .filter { it.length >= 3 && !it.equals("Audiobook", true) && !it.equals("Podcast Channel", true) }
                 .distinct()
-            val rotatingEditorialDimensions = when {
-                languageFilter == "hindi" || (languageFilter == "all" && profile.hindiRatio > 0.62f) -> listOf(
-                    "munshi premchand godaan audiobook hindi",
-                    "syllabuswithrohit philosophy classic book hindi",
-                    "sansad tv documentary history heritage india"
-                )
-                else -> listOf(
-                    "academy of ideas carl jung philosophy lecture",
-                    "swami sarvapriyananda vedanta upanishad lecture",
-                    "fall of civilizations podcast documentary"
-                )
-            }
-            val editorialDim = rotatingEditorialDimensions[kotlin.math.abs(variationSeed) % rotatingEditorialDimensions.size]
+            val listenLaterTracks = runCatching { dao.getTracksForPlaylist(LISTEN_LATER_PLAYLIST_ID) }
+                .getOrDefault(emptyList())
+            val listenLaterCreators = listenLaterTracks.map { it.creatorName.ifBlank { it.seriesTitle }.trim() }
+                .filter { it.length >= 3 }
+                .distinct()
+            val synthesizedDynamicQueries = SelfLearningBanditEngine.synthesizeDynamicDiscoveryQueries(
+                searchHistory = searchHistory,
+                topicVectors = topicVectors,
+                followedChannels = followedChannels,
+                hindiRatio = profile.hindiRatio,
+                isNight = isNightWin,
+                maxQueries = 6
+            )
             val topicQueriesForYt = buildList {
                 profile.recentSearchQueries.firstOrNull()?.let { add(it) }
-                recentYtCreators.getOrNull(kotlin.math.abs(variationSeed) % recentYtCreators.size.coerceAtLeast(1))
+                listenLaterTracks.firstOrNull()?.episodeTitle?.take(48)?.let { add(it) }
+                (listenLaterCreators + recentYtCreators)
+                    .distinct()
+                    .let { pool -> pool.getOrNull(kotlin.math.abs(variationSeed) % pool.size.coerceAtLeast(1)) }
                     ?.let { creator -> add("$creator interview podcast") }
-                add(editorialDim)
+                addAll(synthesizedDynamicQueries)
                 topThemeDef?.searchSeedQuery?.let { add(it) }
                 secondThemeDef?.searchSeedQuery?.let { add(it) }
             }.distinct()
@@ -2409,7 +2909,7 @@ class RecommendationEngine(
                         val basePool = rankedOsho
                             .filterNot { s ->
                                 val imp = impByItem[s.slug]
-                                imp != null && imp.engagedAt == null && imp.impressionCount >= 4
+                                imp != null && imp.engagedAt == null && imp.impressionCount >= RecommendationScoringBrain.STICKY_MAX_IMPRESSIONS
                             }
                             .ifEmpty { rankedOsho }
                         val shift = if (basePool.size > 6) (variationSeed * 3) % basePool.size else 0
@@ -2502,8 +3002,39 @@ class RecommendationEngine(
                 }
 
                 val homeCreatorBudget = java.util.concurrent.ConcurrentHashMap<String, Int>()
+                val podcastHubDeferred = async {
+                    if (prefs?.offlineModeEnabled == true || languageFilter == "osho" || languageFilter == "audiobooks") {
+                        null
+                    } else {
+                        runCatching { youtubeClient.fetchYouTubeMusicPodcastsHub(forceRefresh = forceRefresh) }.getOrNull()
+                    }
+                }
+                val personalHomeFeedDeferred = async {
+                    if (prefs?.offlineModeEnabled == true || languageFilter == "osho" || languageFilter == "audiobooks") {
+                        emptyList()
+                    } else {
+                        runCatching {
+                            youtubeClient.fetchPersonalizedHomeFeed(
+                                loadMore = false,
+                                advanceOnRefresh = forceRefresh,
+                                themeSeeds = topicQueriesForYt
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                }
                 val remoteBundleDeferred = async {
-                    runCatching { discoveryRepository?.fetchBundleOrNull(forceRefresh = forceRefresh) }.getOrNull()
+                    runCatching {
+                        discoveryRepository?.fetchBundleOrNull(forceRefresh = forceRefresh)?.also { bundle ->
+                            val metrics = with(discoveryRepository) {
+                                (bundle.trendingPodcasts + bundle.podcastsFresh + bundle.youtubeDiscourses)
+                                    .distinctBy { it.slug }
+                                    .map { it.toRetentionMetricEntity() }
+                            }
+                            if (metrics.isNotEmpty()) {
+                                runCatching { dao.upsertEpisodeRetentionMetrics(metrics) }
+                            }
+                        }
+                    }.getOrNull()
                 }
                 val youtubeDiscoursesDeferred = async {
                     if (languageFilter == "channels" || languageFilter == "audiobooks" || languageFilter == "browse") {
@@ -2523,7 +3054,7 @@ class RecommendationEngine(
                         }
                         profile.recentSearchQueries.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
-                    val localDiscourses = if (remoteDiscourses.size >= 8) {
+                    val localDiscourses = if (!forceRefresh && remoteDiscourses.size >= 8) {
                         emptyList()
                     } else {
                         runCatching {
@@ -2541,7 +3072,7 @@ class RecommendationEngine(
                         keySelector = { it.slug }
                     )
                         .filter { ep ->
-                            ep.slug !in disliked &&
+                            !HomeScoringRanker.isEpisodeExcluded(ep, personalizationCtx) &&
                                 SpokenContentPurityGate.isCleanDiscourseEpisode(
                                     ep,
                                     YouTubeSpokenClient.channelRoleForHandle(ep.creatorHandle.ifBlank { ep.seriesSlug })
@@ -2578,50 +3109,171 @@ class RecommendationEngine(
                     rankedDiscourses
                 }
 
-                val booksDeferred = async {
-                    val remoteBooks = remoteBundleDeferred.await()?.let { bundle ->
-                        val repo = discoveryRepository ?: return@let emptyList()
-                        with(repo) { bundle.audiobooks.map { it.toDiscourseSeries() } }
-                            .filter { b -> bookLang == "all" || b.language.contains(bookLang, ignoreCase = true) }
-                    }.orEmpty()
-                    val ytBooksTask = async {
-                        if (languageFilter == "channels" || languageFilter == "osho" || remoteBooks.size >= 8) emptyList()
-                        else runCatching {
-                            youtubeClient.fetchRecommendedAudiobooks(
-                                language = bookLang,
-                                topicHint = topicHint,
-                                secondaryTopics = secondaryTopics,
-                                searchHints = profile.recentSearchQueries,
-                                variationSeed = variationSeed
-                            )
-                        }.getOrDefault(emptyList())
-                    }
-                    val libBooksTask = async {
-                        if (languageFilter == "channels" || languageFilter == "osho" || languageFilter == "hindi") emptyList()
-                        else runCatching { rssClient.fetchLibriVoxClassics(limit = 8) }.getOrDefault(emptyList())
-                    }
-                    val mergedRawBooks = HomeScoringRanker.mergeCandidatesPreservingOrder(
-                        primary = remoteBooks,
-                        secondary = libBooksTask.await() + ytBooksTask.await(),
-                        keySelector = { it.slug }
-                    )
-                    val rawBooks = youtubeClient.enrichBookCoversWithOpenLibrary(
-                        mergedRawBooks
-                            .filter {
-                                val role = YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
-                                SpokenContentPurityGate.isStrictAudiobookSeries(it, role)
+                val hindiBooksDeferred = async {
+                    val bookThemeHint = topThemeDef?.audiobookHint ?: topicHint
+                    val bookSearchHints = (profile.recentSearchQueries + listOfNotNull(secondThemeDef?.audiobookHint)).distinct()
+                    val res = if (languageFilter != "osho" && languageFilter != "channels") {
+                        val remoteHindi = remoteBundleDeferred.await()?.let { b ->
+                            discoveryRepository?.let { repo ->
+                                with(repo) { b.audiobooks.map { it.toDiscourseSeries() } }
+                                    .filter { it.language.contains("hindi", true) }
                             }
-                            .map { b -> b.copy(title = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(b.title)) }
-                    )
+                        }.orEmpty()
+                        val ytHindi = if (prefs?.offlineModeEnabled == true) emptyList() else {
+                            runCatching {
+                                youtubeClient.fetchRecommendedAudiobooks("hindi", bookThemeHint, secondaryTopics, bookSearchHints, variationSeed)
+                            }.getOrDefault(emptyList())
+                        }
+                        val cleanHindi = youtubeClient.enrichBookCoversWithOpenLibrary(
+                            HomeScoringRanker.mergeCandidatesPreservingOrder(
+                                primary = ytHindi,
+                                secondary = remoteHindi,
+                                keySelector = { it.slug }
+                            )
+                                .distinctBy { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+                                .filter {
+                                    SpokenContentPurityGate.isStrictAudiobookSeries(
+                                        it,
+                                        YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                    )
+                                }
+                                .map { b -> b.copy(title = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(b.title)) }
+                        )
+                        val raw = cleanHindi.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = false) }
+                            .ifEmpty { cleanHindi.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = true) } }
+                        RecommendationScoringBrain.rankWithStickyAndMmr(
+                            candidates = raw,
+                            impressionsByKey = impByItem,
+                            engagedKeys = adoptedSlugs,
+                            dislikedKeys = disliked,
+                            profile = profile,
+                            refreshNonce = refreshNonce,
+                            maxResults = 30,
+                            maxPerCreator = 4,
+                            itemKey = { it.slug },
+                            creatorKey = { it.channelName ?: it.channelId ?: it.title.take(18) },
+                            textForThemes = { "${it.title} ${it.channelName.orEmpty()}" },
+                            relatedLift = { b -> if (relatedEdges.any { e -> e.targetId == b.slug }) 1.0f else 0.15f },
+                            freshness = { 0.6f },
+                            languageFit = { 1f },
+                            titleKeyProvider = { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+                        )
+                    } else emptyList()
+                    if (res.isNotEmpty()) publish { it.copy(hindiAudiobooks = res) }
+                    res
+                }
+
+                val englishBooksDeferred = async {
+                    val bookThemeHint = topThemeDef?.audiobookHint ?: topicHint
+                    val bookSearchHints = (profile.recentSearchQueries + listOfNotNull(secondThemeDef?.audiobookHint)).distinct()
+                    val res = if (languageFilter != "osho" && languageFilter != "channels") {
+                        val remoteEnglish = remoteBundleDeferred.await()?.let { b ->
+                            discoveryRepository?.let { repo ->
+                                with(repo) { b.audiobooks.map { it.toDiscourseSeries() } }
+                                    .filter { !it.language.contains("hindi", true) }
+                            }
+                        }.orEmpty()
+                        val ytEnglishTask = async {
+                            if (prefs?.offlineModeEnabled == true) emptyList()
+                            else runCatching {
+                                youtubeClient.fetchRecommendedAudiobooks("english", bookThemeHint, secondaryTopics, bookSearchHints, variationSeed)
+                            }.getOrDefault(emptyList())
+                        }
+                        val libBooksTask = async {
+                            if (prefs?.offlineModeEnabled == true) emptyList()
+                            else runCatching { rssClient.fetchLibriVoxClassics(limit = 30) }.getOrDefault(emptyList())
+                        }
+                        val cleanEnglish = youtubeClient.enrichBookCoversWithOpenLibrary(
+                            HomeScoringRanker.mergeCandidatesPreservingOrder(
+                                primary = libBooksTask.await() + ytEnglishTask.await(),
+                                secondary = remoteEnglish,
+                                keySelector = { it.slug }
+                            )
+                                .distinctBy { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+                                .filter {
+                                    SpokenContentPurityGate.isStrictAudiobookSeries(
+                                        it,
+                                        YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                    )
+                                }
+                                .map { b -> b.copy(title = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(b.title)) }
+                        )
+                        val raw = cleanEnglish.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = false) }
+                            .ifEmpty { cleanEnglish.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = true) } }
+                        RecommendationScoringBrain.rankWithStickyAndMmr(
+                            candidates = raw,
+                            impressionsByKey = impByItem,
+                            engagedKeys = adoptedSlugs,
+                            dislikedKeys = disliked,
+                            profile = profile,
+                            refreshNonce = refreshNonce,
+                            maxResults = 34,
+                            maxPerCreator = 4,
+                            itemKey = { it.slug },
+                            creatorKey = { it.channelName ?: it.channelId ?: it.title.take(18) },
+                            textForThemes = { "${it.title} ${it.channelName.orEmpty()}" },
+                            relatedLift = { b -> if (relatedEdges.any { e -> e.targetId == b.slug }) 1.0f else 0.15f },
+                            freshness = { 0.6f },
+                            languageFit = { 1f },
+                            titleKeyProvider = { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+                        )
+                    } else emptyList()
+                    if (res.isNotEmpty()) publish { it.copy(englishAudiobooks = res) }
+                    res
+                }
+
+                val booksDeferred = async {
+                    val cleanPool = if (languageFilter == "channels" || languageFilter == "osho") {
+                        emptyList()
+                    } else {
+                        val hi = hindiBooksDeferred.await()
+                        val en = englishBooksDeferred.await()
+                        val remoteExtra = remoteBundleDeferred.await()?.let { bundle ->
+                            discoveryRepository?.let { repo ->
+                                with(repo) { bundle.audiobooks.map { it.toDiscourseSeries() } }
+                                    .filter { b -> bookLang == "all" || b.language.contains(bookLang, ignoreCase = true) }
+                            }
+                        }.orEmpty()
+                        val merged = when (bookLang) {
+                            "hindi" -> hi + remoteExtra
+                            "english" -> en + remoteExtra
+                            else -> {
+                                // Interleave Hindi and English cleanly so both appear near the top
+                                buildList {
+                                    val max = maxOf(hi.size, en.size)
+                                    for (i in 0 until max) {
+                                        if (profile.hindiRatio >= 0.45f) {
+                                            hi.getOrNull(i)?.let { add(it) }
+                                            en.getOrNull(i)?.let { add(it) }
+                                        } else {
+                                            en.getOrNull(i)?.let { add(it) }
+                                            hi.getOrNull(i)?.let { add(it) }
+                                        }
+                                    }
+                                    addAll(remoteExtra)
+                                }
+                            }
+                        }
+                        merged
+                            .distinctBy { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
+                            .filter {
+                                SpokenContentPurityGate.isStrictAudiobookSeries(
+                                    it,
+                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
+                                )
+                            }
+                    }
+                    val combinedPool = cleanPool.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = false) }
+                        .ifEmpty { cleanPool.filterNot { HomeScoringRanker.isSeriesExcluded(it, personalizationCtx, allowCompletedBooksFallback = true) } }
                     val rankedBooks = RecommendationScoringBrain.rankWithStickyAndMmr(
-                        candidates = rawBooks,
+                        candidates = combinedPool,
                         impressionsByKey = impByItem,
                         engagedKeys = adoptedSlugs,
                         dislikedKeys = disliked,
                         profile = profile,
                         refreshNonce = refreshNonce,
-                        maxResults = 16,
-                        maxPerCreator = 2,
+                        maxResults = 65,
+                        maxPerCreator = 5,
                         itemKey = { it.slug },
                         creatorKey = { it.channelName ?: it.channelId ?: it.title.take(18) },
                         textForThemes = { "${it.title} ${it.channelName.orEmpty()}" },
@@ -2632,8 +3284,8 @@ class RecommendationEngine(
                             if (bookLang == "all") if (isHindi) profile.hindiRatio else (1f - profile.hindiRatio) else 1f
                         },
                         globalUsedCreators = homeCreatorBudget,
-                        maxGlobalCreator = 4,
-                        titleKeyProvider = { it.title }
+                        maxGlobalCreator = 12,
+                        titleKeyProvider = { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
                     )
                     if (rankedBooks.isNotEmpty()) {
                         publish { cur ->
@@ -2646,70 +3298,8 @@ class RecommendationEngine(
                     rankedBooks
                 }
 
-                val hindiBooksDeferred = async {
-                    val res = if (languageFilter == "audiobooks") {
-                        val raw = youtubeClient.fetchRecommendedAudiobooks("hindi", topicHint, secondaryTopics, profile.recentSearchQueries, variationSeed)
-                            .filter {
-                                SpokenContentPurityGate.isStrictAudiobookSeries(
-                                    it,
-                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
-                                )
-                            }
-                        RecommendationScoringBrain.rankWithStickyAndMmr(
-                            candidates = raw,
-                            impressionsByKey = impByItem,
-                            engagedKeys = adoptedSlugs,
-                            dislikedKeys = disliked,
-                            profile = profile,
-                            refreshNonce = refreshNonce,
-                            maxResults = 14,
-                            maxPerCreator = 2,
-                            itemKey = { it.slug },
-                            creatorKey = { it.channelName ?: it.channelId ?: it.title.take(18) },
-                            textForThemes = { "${it.title} ${it.channelName.orEmpty()}" },
-                            relatedLift = { b -> if (relatedEdges.any { e -> e.targetId == b.slug }) 1.0f else 0.15f },
-                            freshness = { 0.6f },
-                            languageFit = { 1f },
-                            titleKeyProvider = { it.title }
-                        )
-                    } else emptyList()
-                    if (res.isNotEmpty()) publish { it.copy(hindiAudiobooks = res) }
-                    res
-                }
-
-                val englishBooksDeferred = async {
-                    val res = if (languageFilter == "audiobooks") {
-                        val raw = youtubeClient.fetchRecommendedAudiobooks("english", topicHint, secondaryTopics, profile.recentSearchQueries, variationSeed)
-                            .filter {
-                                SpokenContentPurityGate.isStrictAudiobookSeries(
-                                    it,
-                                    YouTubeSpokenClient.channelRoleForHandle(it.channelId ?: it.slug)
-                                )
-                            }
-                        RecommendationScoringBrain.rankWithStickyAndMmr(
-                            candidates = raw,
-                            impressionsByKey = impByItem,
-                            engagedKeys = adoptedSlugs,
-                            dislikedKeys = disliked,
-                            profile = profile,
-                            refreshNonce = refreshNonce,
-                            maxResults = 14,
-                            maxPerCreator = 2,
-                            itemKey = { it.slug },
-                            creatorKey = { it.channelName ?: it.channelId ?: it.title.take(18) },
-                            textForThemes = { "${it.title} ${it.channelName.orEmpty()}" },
-                            relatedLift = { b -> if (relatedEdges.any { e -> e.targetId == b.slug }) 1.0f else 0.15f },
-                            freshness = { 0.6f },
-                            languageFit = { 1f },
-                            titleKeyProvider = { it.title }
-                        )
-                    } else emptyList()
-                    if (res.isNotEmpty()) publish { it.copy(englishAudiobooks = res) }
-                    res
-                }
-
                 val playlistBooksDeferred = async {
-                    val res = if (languageFilter == "audiobooks") {
+                    val res = if (languageFilter != "osho" && languageFilter != "channels") {
                         youtubeClient.fetchAudiobookPlaylists("all").filter {
                             SpokenContentPurityGate.isStrictAudiobookSeries(
                                 it,
@@ -2792,19 +3382,41 @@ class RecommendationEngine(
                                 if (role != ChannelRole.AUDIOBOOK && role != ChannelRole.DISCOURSE) add(h)
                             }
                         }.distinct().take(if (languageFilter == "channels") 14 else 10)
-                        try {
+                        val channelRssEps = try {
                             youtubeClient.fetchChannelFeedViaRss(
                                 handles,
-                                perChannel = if (languageFilter == "channels") 3 else 2
+                                perChannel = if (languageFilter == "channels") 3 else 2,
+                                forceRefresh = forceRefresh
                             )
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (_: Exception) {
                             emptyList()
                         }
+                        val followedSeriesEps = if (prefs?.offlineModeEnabled != true) {
+                            savedSeries
+                                .filter { it.seriesSlug.startsWith("ytp:") }
+                                .take(4)
+                                .map { saved ->
+                                    async {
+                                        runCatching {
+                                            youtubeClient.fetchDetail(saved.seriesSlug).episodes
+                                                .take(3)
+                                                .map { ep ->
+                                                    ep.copy(recommendationReason = "From followed series ${saved.title}")
+                                                }
+                                        }.getOrDefault(emptyList())
+                                    }
+                                }
+                                .awaitAll()
+                                .flatten()
+                        } else emptyList()
+                        (followedSeriesEps + channelRssEps).distinctBy { it.slug }
                     } else emptyList()
+                    val followedSeriesSlugs = savedSeries.map { it.seriesSlug }.toHashSet()
                     val unseenFirst = res.filter { ep ->
                         if (ep.slug in disliked) return@filter false
+                        if (ep.seriesSlug in followedSeriesSlugs) return@filter true
                         val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
                         val role = YouTubeSpokenClient.channelRoleForHandle(cid)
                         if (!SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)) return@filter false
@@ -2821,9 +3433,10 @@ class RecommendationEngine(
                             }
                             else -> true
                         }
-                    }.sortedByDescending { ep ->
-                        SpokenContentPurityGate.computeRecencyScore(ep.publishedDate)
-                    }
+                    }.sortedWith(
+                        compareByDescending<DiscourseEpisode> { it.seriesSlug in followedSeriesSlugs }
+                            .thenByDescending { SpokenContentPurityGate.computeRecencyScore(it.publishedDate) }
+                    )
                     if (unseenFirst.isNotEmpty()) publish { it.copy(channelEpisodes = unseenFirst) }
                     unseenFirst
                 }
@@ -2865,8 +3478,12 @@ class RecommendationEngine(
                                     .getOrDefault(emptyList())
                             }
                         }
-                        val verifiedYt = if (remotePodcasts.size >= 10) {
-                            remotePodcasts
+                        val hubEps = podcastHubDeferred.await()?.episodes.orEmpty()
+                        val personalEps = personalHomeFeedDeferred.await()
+                        val freshLiveFeed = (personalEps + hubEps).distinctBy { it.slug }
+                        val baseMerged = HomeScoringRanker.mergeCandidatesPreservingOrder(freshLiveFeed, remotePodcasts) { it.slug }
+                        val verifiedYt = if (!forceRefresh && baseMerged.size >= 14) {
+                            baseMerged
                         } else {
                             val ytTrendTask = async {
                                 try {
@@ -2888,7 +3505,7 @@ class RecommendationEngine(
                                 val followedIds = followedChannels.map { it.channelId }.toSet()
                                 youtubeClient.inspectAndVerifyForHero(ytTrendTask.await(), followedIds, maxNetworkInspects = 3)
                             }.getOrDefault(emptyList())
-                            HomeScoringRanker.mergeCandidatesPreservingOrder(remotePodcasts, localYt) { it.slug }
+                            HomeScoringRanker.mergeCandidatesPreservingOrder(baseMerged, localYt) { it.slug }
                         }
                         (rssTask.await() + verifiedYt)
                             .distinctBy { it.slug }
@@ -2910,7 +3527,7 @@ class RecommendationEngine(
                         creatorKey = { it.language.ifBlank { it.seriesTitle } },
                         textForThemes = { "${it.title} ${it.seriesTitle}" },
                         relatedLift = { ep -> if (latestEdges.any { e -> e.targetId == ep.slug }) 1.0f else 0.2f },
-                        freshness = { ep -> HomeScoringRanker.blendedPodcastFreshness(ep.publishedDate, ep.viewCount) },
+                        freshness = { ep -> HomeScoringRanker.blendedPodcastFreshness(ep.publishedDate, ep.viewCount, ep.surgeRatio) },
                         languageFit = { ep ->
                             val isHindi = ep.title.any { c -> c in '\u0900'..'\u097F' } ||
                                 YouTubeSpokenClient.detectSpokenLanguageHint("${ep.title} ${ep.seriesTitle}") == "hindi"
@@ -2968,6 +3585,140 @@ class RecommendationEngine(
                     rankedTrending
                 }
 
+                val discoveredShowsDeferred = async {
+                    if (languageFilter == "osho" || languageFilter == "audiobooks") {
+                        return@async emptyList<DiscoveredShowEntity>()
+                    }
+                    val existing = runCatching { dao.getDiscoveredShows(100) }.getOrDefault(emptyList())
+                    val invalidSlugs = existing.filter { entity ->
+                        !SpokenContentPurityGate.isStrictSpokenShowPlaylist(entity.toDiscourseSeries()) ||
+                            SpokenContentPurityGate.isSuspectedFanCompilationPlaylist(entity.title, entity.parentChannelName)
+                    }.map { it.playlistSlug }
+                    if (invalidSlugs.isNotEmpty()) {
+                        runCatching { dao.deleteDiscoveredShowsBySlugs(invalidSlugs) }
+                    }
+                    val cleanExisting = existing.filterNot { it.playlistSlug in invalidSlugs }
+
+                    val remoteShows = remoteBundleDeferred.await()?.shows
+                        ?.map { with(discoveryRepository ?: return@map null) { it.toDiscoveredShowEntity() } }
+                        ?.filterNotNull()
+                        ?.filter { SpokenContentPurityGate.isStrictSpokenShowPlaylist(it.toDiscourseSeries()) }
+                        .orEmpty()
+                    val ytmRawShows = podcastHubDeferred.await()?.shows.orEmpty()
+                        .filter { SpokenContentPurityGate.isStrictSpokenShowPlaylist(it) }
+                    val ytmPodcastShows = ytmRawShows
+                        .map { show ->
+                            DiscoveredShowEntity(
+                                playlistSlug = show.slug,
+                                parentChannelSlug = show.channelId ?: "ytch:FEmusic_podcasts",
+                                parentChannelName = show.channelName ?: "YouTube Podcasts",
+                                title = show.title,
+                                language = languageFilter.ifBlank { "english" },
+                                episodeCount = show.episodeCount.coerceAtLeast(0),
+                                imageUrl = show.imageUrl,
+                                topicTagsCsv = "podcast",
+                                affinityScore = 0.84f,
+                                lastUpdatedAtMs = System.currentTimeMillis()
+                            )
+                        }
+                    val mergedRemoteShows = (ytmPodcastShows + remoteShows).distinctBy { it.playlistSlug }
+                    if (mergedRemoteShows.isNotEmpty()) {
+                        runCatching { dao.upsertDiscoveredShows(mergedRemoteShows) }
+                    }
+                    val combinedClean = (mergedRemoteShows + cleanExisting).distinctBy { it.playlistSlug }
+                    if (combinedClean.isNotEmpty()) {
+                        val quickSeries = combinedClean.map { it.toDiscourseSeries() }.take(16)
+                        publish { cur -> cur.copy(discoveredShows = quickSeries) }
+                    }
+                    val distinctCreators = combinedClean.distinctBy {
+                        it.parentChannelName.ifBlank { it.parentChannelSlug }.lowercase()
+                    }.size
+
+                    if (prefs?.offlineModeEnabled != true) {
+                        val missingArtwork = combinedClean.filter {
+                            it.imageUrl.isNullOrBlank() || it.imageUrl.contains("no_thumbnail", ignoreCase = true)
+                        }
+                        if (missingArtwork.isNotEmpty()) {
+                            val updatedArt = runCatching {
+                                kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                    youtubeClient.backfillMissingShowArtwork(missingArtwork)
+                                }
+                            }.getOrNull().orEmpty()
+                            if (updatedArt.isNotEmpty()) {
+                                val updatedBySlug = updatedArt.associateBy { it.playlistSlug }
+                                val refreshedQuick = combinedClean.map { (updatedBySlug[it.playlistSlug] ?: it).toDiscourseSeries() }.take(16)
+                                publish { cur -> cur.copy(discoveredShows = refreshedQuick) }
+                            }
+                        }
+                    }
+
+                    if (prefs?.offlineModeEnabled != true && (combinedClean.size < 8 || distinctCreators < 4 || forceRefresh)) {
+                        val targetHandles = buildList {
+                            followedChannels.forEach { fc ->
+                                val role = YouTubeSpokenClient.channelRoleForHandle(fc.channelId)
+                                if (role != ChannelRole.AUDIOBOOK && role != ChannelRole.DISCOURSE) add(fc.channelId)
+                            }
+                            YouTubeSpokenClient.CURATED_CHANNELS.filter { ch ->
+                                val role = YouTubeSpokenClient.channelRoleForHandle(ch.channelHandleOrId)
+                                role == ChannelRole.PODCASTER && (
+                                    languageFilter == "all" ||
+                                        languageFilter == "channels" ||
+                                        ch.language.equals(languageFilter, ignoreCase = true)
+                                    )
+                            }.forEach { add(it.channelHandleOrId) }
+                        }.distinctBy { it.lowercase() }
+                            .let { list ->
+                                val offset = if (list.size > 6) refreshNonce % list.size else 0
+                                (list.drop(offset) + list.take(offset)).take(8)
+                            }
+
+                        val genreSeeds = profile.topThemes.take(2).mapNotNull { gid ->
+                            OshoGenreTaxonomy.L2_BY_ID[gid]?.let { g ->
+                                if (languageFilter == "hindi") "${g.searchSeedHi} series playlist"
+                                else "${g.searchSeedEn} series episodes"
+                            }
+                        }
+                        val defaultShowQueries = when (languageFilter) {
+                            "hindi" -> listOf(
+                                "alif laila hindi audio story series playlist",
+                                "hindi history documentary series full episodes",
+                                "dastangoi hindi storytelling series",
+                                "indian politics history series playlist"
+                            )
+                            "english" -> listOf(
+                                "world history documentary series full episodes",
+                                "philosophy lecture series playlist",
+                                "civilizations history podcast series",
+                                "science cosmos documentary series"
+                            )
+                            else -> listOf(
+                                "hindi storytelling series alif laila dastangoi",
+                                "world history documentary series full episodes",
+                                "indian history kitabwala documentary series",
+                                "philosophy lecture series playlist"
+                            )
+                        }
+                        val queries = (genreSeeds + defaultShowQueries).distinct().take(4)
+                        val newlyCurated = runCatching {
+                            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                                youtubeClient.discoverCuratedSpokenShows(
+                                    targetChannelHandles = targetHandles,
+                                    topicQueries = queries,
+                                    languageFilter = languageFilter,
+                                    forceRefresh = forceRefresh
+                                )
+                            }
+                        }.getOrNull().orEmpty()
+                        val mergedAll = (newlyCurated + combinedClean).distinctBy { it.playlistSlug }
+                        if (mergedAll.isNotEmpty()) {
+                            publish { cur -> cur.copy(discoveredShows = mergedAll.map { it.toDiscourseSeries() }.take(16)) }
+                        }
+                        mergedAll
+                    } else {
+                        combinedClean
+                    }
+                }
+
                 previewsDeferred.await()
                 youtubeDiscoursesDeferred.await()
                 booksDeferred.await()
@@ -2977,6 +3728,41 @@ class RecommendationEngine(
                 resolvedAvatars = avatarsDeferred.await().first
                 channelEpsDeferred.await()
                 trendingDeferred.await()
+                ytmCategoriesSnapshot = runCatching { podcastHubDeferred.await()?.categories.orEmpty() }.getOrDefault(emptyList())
+                personalFeedSnapshot = runCatching {
+                    (personalHomeFeedDeferred.await() + podcastHubDeferred.await()?.episodes.orEmpty())
+                        .distinctBy { it.slug }
+                        .filterNot { HomeScoringRanker.isEpisodeExcluded(it, personalizationCtx) }
+                        .sortedByDescending { ep ->
+                            HomeScoringRanker.computePersonalizationBoost(
+                                title = ep.title,
+                                creator = ep.seriesTitle,
+                                language = ep.language,
+                                genres = listOf(ep.primaryGenreId) + ep.subGenres,
+                                creatorId = ep.creatorHandle,
+                                ctx = personalizationCtx
+                            )
+                        }
+                        .take(18)
+                }.getOrDefault(emptyList())
+                ytmShowsSnapshot = runCatching {
+                    podcastHubDeferred.await()?.shows.orEmpty()
+                        .filter { show ->
+                            SpokenContentPurityGate.isStrictSpokenShowPlaylist(show) &&
+                                !HomeScoringRanker.isSeriesExcluded(show, personalizationCtx)
+                        }
+                        .sortedByDescending { show ->
+                            HomeScoringRanker.computePersonalizationBoost(
+                                title = show.title,
+                                creator = show.channelName.orEmpty(),
+                                language = show.language,
+                                creatorId = show.channelId.orEmpty(),
+                                ctx = personalizationCtx
+                            )
+                        }
+                        .take(16)
+                }.getOrDefault(emptyList())
+                discoveredShowsDeferred.await()
             }
 
             // Persist any newly resolved channel avatars back into FollowedChannelEntity
@@ -3035,7 +3821,76 @@ class RecommendationEngine(
                     )
                 )
             }
+            val followedYtpShows = savedSeries
+                .filter { it.seriesSlug.startsWith("ytp:") }
+                .map { s ->
+                    DiscourseSeries(
+                        slug = s.seriesSlug,
+                        title = s.title,
+                        language = s.language.ifBlank { "series" },
+                        episodeCount = s.episodeCount,
+                        imageUrl = s.imageUrl,
+                        sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                        recommendationReason = "Following"
+                    )
+                }
+            val followedShowSlugSet = followedYtpShows.map { it.slug }.toHashSet()
+            val followedChNames = followedChannels.map { it.channelName.lowercase() }.toHashSet()
+            val discoveredShowSeries = runCatching {
+                val rawEntities = dao.getDiscoveredShows(100)
+                val staleIds = rawEntities.filter { ent ->
+                    !SpokenContentPurityGate.isStrictSpokenShowPlaylist(ent.toDiscourseSeries()) ||
+                        SpokenContentPurityGate.isSuspectedFanCompilationPlaylist(ent.title, ent.parentChannelName)
+                }.map { it.playlistSlug }
+                if (staleIds.isNotEmpty()) {
+                    dao.deleteDiscoveredShowsBySlugs(staleIds)
+                }
+                val cleanEntitiesBySlug = rawEntities
+                    .filterNot { it.playlistSlug in staleIds }
+                    .associateBy { it.playlistSlug }
+
+                val candidates = (followedYtpShows + cleanEntitiesBySlug.values.map { it.toDiscourseSeries() })
+                    .distinctBy { it.slug }
+                    .filter { show ->
+                        show.slug !in disliked &&
+                            (show.slug in followedShowSlugSet || SpokenContentPurityGate.isStrictSpokenShowPlaylist(show)) &&
+                            (languageFilter == "all" || languageFilter == "channels" ||
+                                show.language.equals(languageFilter, ignoreCase = true) ||
+                                show.language.equals("playlist", ignoreCase = true) ||
+                                show.slug in followedShowSlugSet)
+                    }
+                    .sortedByDescending { show ->
+                        val ent = cleanEntitiesBySlug[show.slug]
+                        val quality = ent?.affinityScore ?: 0.55f
+                        val isFollowedShow = if (show.slug in followedShowSlugSet) 1.5f else 0f
+                        val isFromFollowedCh = if ((show.channelName?.lowercase() ?: "") in followedChNames) 0.25f else 0f
+                        val topicMatch = if (profile.topThemes.any { gid ->
+                                ent?.topicTagsCsv?.contains(gid, ignoreCase = true) == true
+                            }
+                        ) 0.15f else 0f
+                        isFollowedShow + quality + isFromFollowedCh + topicMatch
+                    }
+
+                // Enforce channel diversity: max 2 shows per creator in recommendation pool
+                val perCreatorCounts = HashMap<String, Int>()
+                buildList {
+                    candidates.forEach { show ->
+                        val creatorKey = (show.channelId?.takeIf { it.isNotBlank() }
+                            ?: show.channelName?.takeIf { it.isNotBlank() }
+                            ?: show.slug).lowercase()
+                        val used = perCreatorCounts[creatorKey] ?: 0
+                        if (used < 2 || show.slug in followedShowSlugSet) {
+                            add(show)
+                            perCreatorCounts[creatorKey] = used + 1
+                        }
+                    }
+                }.take(16)
+            }.getOrDefault(emptyList())
             currentSnapshot = currentSnapshot.copy(
+                podcastCategories = ytmCategoriesSnapshot,
+                personalYouTubeFeed = personalFeedSnapshot,
+                ytmPodcastShows = ytmShowsSnapshot,
+                discoveredShows = discoveredShowSeries,
         trendingPodcasts = attributedTrending.map { ep ->
             ep.copy(
                 title = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(ep.title),
@@ -3062,7 +3917,9 @@ class RecommendationEngine(
                 featuredEntityName = featEntityName,
                 featuredEntityEpisodes = featEntityEps,
                 featuredLikeSeedTitle = likeSeedTitle,
-                featuredLikeMix = likeMix
+                featuredLikeMix = likeMix,
+                cacheSchemaVersion = CURRENT_CACHE_SCHEMA_VERSION,
+                refreshGeneration = refreshNonce
             )
             onPartialUpdate(currentSnapshot)
 
@@ -3208,7 +4065,8 @@ class RecommendationEngine(
         adoptedSlugs: Set<String>,
         dislikedKeys: Set<String>,
         relatedEdges: List<YouTubeRelatedEntity>,
-        refreshNonce: Int
+        refreshNonce: Int,
+        deprioritizeSlugs: Set<String> = emptySet()
     ): List<DiscourseSeries> {
         val relatedThemeSet = relatedEdges
             .flatMap { RecommendationScoringBrain.detectThemes("${it.title} ${it.uploaderName}") }
@@ -3220,6 +4078,7 @@ class RecommendationEngine(
             dislikedKeys = dislikedKeys,
             profile = profile,
             refreshNonce = refreshNonce,
+            deprioritizeSlugs = deprioritizeSlugs,
             maxResults = catalog.size.coerceAtLeast(1),
             maxPerCreator = 2,
             itemKey = { it.slug },
@@ -3287,12 +4146,21 @@ class RecommendationEngine(
         dislikedKeys: Set<String>,
         refreshNonce: Int
     ): List<DiscourseSeries> {
-        val curatedById = YouTubeSpokenClient.CURATED_CHANNELS.associateBy { it.channelHandleOrId }
+        val curatedByKey = HashMap<String, com.oshostream.app.data.remote.CuratedSpokenChannel>().apply {
+            YouTubeSpokenClient.CURATED_CHANNELS.forEach { ch ->
+                put(ch.channelHandleOrId.lowercase(), ch)
+                if (ch.channelId.isNotBlank()) put(ch.channelId.lowercase(), ch)
+            }
+        }
         val followedList = mutableListOf<DiscourseSeries>()
-        val seenHandles = HashSet<String>()
+        val seenKeys = HashSet<String>()
+
+        fun canonKey(rawId: String?, name: String): String =
+            YouTubeSpokenClient.canonicalChannelKey(rawId, name)
 
         followedChannels.forEach { fc ->
-            val cur = curatedById[fc.channelId]
+            val cur = curatedByKey[fc.channelId.lowercase()]
+            val cKey = canonKey(fc.channelId, fc.channelName)
             val inferredLang = cur?.language ?: YouTubeSpokenClient.detectSpokenLanguageHint(fc.channelName)
             val matchesFilter = when (languageFilter) {
                 "all", "channels", "audiobooks", "browse" -> true
@@ -3302,7 +4170,7 @@ class RecommendationEngine(
                 else inferredLang != "hindi" && fc.channelName.none { it in '\u0900'..'\u097F' }
                 else -> true
             }
-            if (matchesFilter && "ytch:${fc.channelId}" !in dislikedKeys && seenHandles.add(fc.channelId)) {
+            if (matchesFilter && "ytch:${fc.channelId}" !in dislikedKeys && seenKeys.add(cKey)) {
                 val liveAvatar = resolvedAvatars[fc.channelId] ?: youtubeClient.getCachedChannelAvatar(fc.channelId)
                 val label = if (cur != null) {
                     "Following • ${cur.subtitle}"
@@ -3323,17 +4191,42 @@ class RecommendationEngine(
         }
 
         val discoveryPool = mutableListOf<DiscourseSeries>()
+        // Prioritize curated anchors first so rich @handle entries win canonical dedupe over raw UC.../generic clones
+        YouTubeSpokenClient.podcasterChannelsForLanguage(languageFilter)
+            .forEach { cur ->
+                val cKey = canonKey(cur.channelHandleOrId, cur.title)
+                if (seenKeys.add(cKey)) {
+                    val avatar = resolvedAvatars[cur.channelHandleOrId]
+                        ?: youtubeClient.getCachedChannelAvatar(cur.channelHandleOrId)
+                        ?: resolvedAvatars[cur.channelId]
+                    discoveryPool.add(
+                        DiscourseSeries(
+                            slug = "ytch:${cur.channelHandleOrId}",
+                            title = cur.title,
+                            language = "${cur.language.replaceFirstChar { it.uppercase() }} • ${cur.subtitle}",
+                            episodeCount = 0,
+                            imageUrl = avatar,
+                            sourceType = ContentSource.YOUTUBE_CHANNEL,
+                            channelId = cur.channelHandleOrId,
+                            channelName = cur.title
+                        )
+                    )
+                }
+            }
+
         discoveredChannels.forEach { dc ->
             val handle = dc.channelId ?: dc.slug.removePrefix("ytch:")
+            val cKey = canonKey(handle, dc.title)
             val isTrustedCh = YouTubeSpokenClient.isCuratedHandle(handle) ||
                 dc.recommendationReason == "Recommended channel" ||
                 dc.recommendationReason == "Spoken podcast" ||
                 dc.recommendationReason.startsWith("Audited Podcast")
             val chRole = YouTubeSpokenClient.channelRoleForHandle(handle)
-            if (!SpokenContentPurityGate.isStrictPodcastChannel(dc, chRole) &&
-                (!isTrustedCh || chRole == ChannelRole.AUDIOBOOK || chRole == ChannelRole.DISCOURSE)
+            if (SpokenContentPurityGate.isHardExcludedNewsOutlet(handle, dc.title) ||
+                (!SpokenContentPurityGate.isStrictPodcastChannel(dc, chRole) &&
+                    (!isTrustedCh || chRole == ChannelRole.AUDIOBOOK || chRole == ChannelRole.DISCOURSE))
             ) return@forEach
-            val cur = curatedById[handle]
+            val cur = curatedByKey[handle.lowercase()]
             val text = "${dc.title} ${dc.language}"
             val hint = cur?.language ?: YouTubeSpokenClient.detectSpokenLanguageHint(text)
             val matchesLang = when (languageFilter) {
@@ -3341,26 +4234,9 @@ class RecommendationEngine(
                 "english" -> hint != "hindi" && dc.title.none { it in '\u0900'..'\u097F' }
                 else -> true
             }
-            if (matchesLang && seenHandles.add(handle)) {
+            if (matchesLang && seenKeys.add(cKey)) {
                 val av = dc.imageUrl?.takeIf { it.isNotBlank() } ?: resolvedAvatars[handle] ?: youtubeClient.getCachedChannelAvatar(handle)
                 discoveryPool.add(dc.copy(imageUrl = av))
-            }
-        }
-        YouTubeSpokenClient.podcasterChannelsForLanguage(languageFilter).forEach { cur ->
-            if (seenHandles.add(cur.channelHandleOrId)) {
-                val avatar = resolvedAvatars[cur.channelHandleOrId] ?: youtubeClient.getCachedChannelAvatar(cur.channelHandleOrId)
-                discoveryPool.add(
-                    DiscourseSeries(
-                        slug = "ytch:${cur.channelHandleOrId}",
-                        title = cur.title,
-                        language = "${cur.language.replaceFirstChar { it.uppercase() }} • ${cur.subtitle}",
-                        episodeCount = 0,
-                        imageUrl = avatar,
-                        sourceType = ContentSource.YOUTUBE_CHANNEL,
-                        channelId = cur.channelHandleOrId,
-                        channelName = cur.title
-                    )
-                )
             }
         }
 
@@ -3374,7 +4250,7 @@ class RecommendationEngine(
             maxResults = 14,
             maxPerCreator = 1,
             itemKey = { it.slug },
-            creatorKey = { it.channelId ?: it.slug },
+            creatorKey = { canonKey(it.channelId ?: it.slug, it.title) },
             textForThemes = { "${it.title} ${it.language}" },
             relatedLift = { ch -> RecommendationScoringBrain.channelDiscoveryLift(ch.language) },
             freshness = { ch -> RecommendationScoringBrain.channelDiscoveryFreshness(ch.language) },
@@ -3385,7 +4261,8 @@ class RecommendationEngine(
                 } else 1f
             }
         )
-        return followedList + rankedDiscover
+        return (followedList + rankedDiscover)
+            .distinctBy { canonKey(it.channelId ?: it.slug, it.title) }
     }
 
     private fun buildBecauseShelf(
@@ -3536,7 +4413,25 @@ class RecommendationEngine(
             }
         } else ep
 
-        val finalEp = if (fullEp.imageUrl.isNullOrBlank()) fullEp.copy(imageUrl = series.imageUrl) else fullEp
+        val canonicalSeriesSlug = detail.series.slug.ifBlank { series.slug }
+        val rawCanonicalTitle = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(
+            detail.series.title.ifBlank { series.title }
+        ).replace(Regex("""\s+\d{1,2}-\d{1,3}$"""), "").trim()
+        // Avoid displaying an unrelated box-set album title (e.g. "Prem Hai Dwar Prabhu Ka 01-04") beneath a named discourse talk
+        val seriesPrefix = rawCanonicalTitle.lowercase().split(' ').take(2).joinToString(" ")
+        val canonicalSeriesTitle = if (seriesPrefix.length >= 4 && !fullEp.title.lowercase().contains(seriesPrefix)) {
+            "Osho"
+        } else {
+            rawCanonicalTitle.ifBlank { fullEp.seriesTitle }
+        }
+        val mergedImg = fullEp.imageUrl?.takeIf { it.isNotBlank() }
+            ?: detail.series.imageUrl?.takeIf { it.isNotBlank() }
+            ?: series.imageUrl
+        val finalEp = fullEp.copy(
+            seriesSlug = canonicalSeriesSlug,
+            seriesTitle = canonicalSeriesTitle,
+            imageUrl = mergedImg
+        )
         if (finalEp.audioUrl.isBlank()) return null
 
         val rawSynopsis = finalEp.description
@@ -3582,36 +4477,119 @@ class RecommendationEngine(
         val events = dao.getListeningEventsExpanded(1000)
         val progressList = dao.getAllProgressList()
         val disliked = dao.getDislikedKeys().toHashSet()
+        val catalogMap = allSeries.associateBy { it.slug }
         val profile = buildInterestProfileFromDao(
-            seriesLookup = allSeries.associateBy { it.slug },
+            seriesLookup = catalogMap,
             timeBucket = RecommendationScoringBrain.bucketForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)),
             events = events,
             progressList = progressList,
             disliked = disliked
         )
+        val loadMoreCtx = HomeScoringRanker.buildPersonalizationContext(
+            profile = profile,
+            progressList = progressList,
+            dislikedKeys = disliked,
+            seriesCatalogBySlug = catalogMap
+        )
 
-        val existingSlugs = (currentSnapshot.trendingPodcasts + currentSnapshot.channelEpisodes + currentSnapshot.standoutOshoEpisodes)
-            .map { it.slug }
-            .toHashSet()
+        val pageOffset = currentSnapshot.feedPage.coerceAtLeast(1)
+        val existingSlugs = (
+            currentSnapshot.trendingPodcasts +
+                currentSnapshot.personalYouTubeFeed +
+                currentSnapshot.channelEpisodes +
+                currentSnapshot.standoutOshoEpisodes +
+                currentSnapshot.youtubeDiscourses
+            ).map { it.slug }.toHashSet()
+        val existingTitleKeys = (
+            currentSnapshot.trendingPodcasts +
+                currentSnapshot.personalYouTubeFeed +
+                currentSnapshot.standoutOshoEpisodes
+            ).mapNotNull { ep ->
+                RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title).takeIf { it.isNotBlank() }
+            }.toHashSet()
+
         val topicSeeds = profile.topThemes.mapNotNull {
             RecommendationScoringBrain.getThemeDef(it)?.searchSeedQuery
         }.ifEmpty {
             listOf("philosophy psychology conversation podcast", "mindset science deep talk")
         }
+        val seedPool = (currentSnapshot.personalYouTubeFeed + currentSnapshot.trendingPodcasts)
+            .filter { it.slug.startsWith("ytv:") }
+        val watchNextSeed = seedPool.getOrNull((pageOffset - 1) % seedPool.size.coerceAtLeast(1))?.slug
 
-        val nextPodcasts = runCatching {
-            youtubeClient.fetchMoreDiscoveryPodcasts(
-                languageFilter = languageFilter,
-                topicQueries = topicSeeds,
-                existingSlugs = existingSlugs,
-                limit = 14
-            )
-        }.getOrDefault(emptyList())
+        data class LoadMoreBatch(
+            val personalized: List<DiscourseEpisode>,
+            val podcasts: List<DiscourseEpisode>,
+            val watchNext: List<DiscourseEpisode>,
+            val shows: List<DiscourseSeries>
+        )
+        val (nextPersonalized, nextPodcasts, nextWatchNext, nextYtmShows) = coroutineScope {
+            val a = async {
+                runCatching {
+                    youtubeClient.fetchPersonalizedHomeFeed(loadMore = true, themeSeeds = topicSeeds)
+                }.getOrDefault(emptyList())
+            }
+            val b = async {
+                runCatching {
+                    youtubeClient.fetchMoreDiscoveryPodcasts(
+                        languageFilter = languageFilter,
+                        topicQueries = topicSeeds,
+                        existingSlugs = existingSlugs,
+                        limit = 16
+                    )
+                }.getOrDefault(emptyList())
+            }
+            val c = async {
+                if (watchNextSeed.isNullOrBlank()) emptyList()
+                else runCatching {
+                    youtubeClient.fetchWatchNextRecommendations(watchNextSeed, loadMore = false)
+                }.getOrDefault(emptyList())
+            }
+            val d = async {
+                runCatching {
+                    youtubeClient.fetchYouTubeMusicPodcastsHub(loadMore = true).shows
+                }.getOrDefault(emptyList())
+            }
+            LoadMoreBatch(a.await(), b.await(), c.await(), d.await())
+        }
 
-        val pageOffset = currentSnapshot.feedPage.coerceAtLeast(1)
+        val combinedNextPodcasts = (nextPersonalized + nextPodcasts + nextWatchNext)
+            .distinctBy { it.slug }
+            .filter { ep ->
+                ep.slug !in existingSlugs &&
+                    RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys &&
+                    !HomeScoringRanker.isEpisodeExcluded(ep, loadMoreCtx)
+            }
+            .sortedByDescending { ep ->
+                HomeScoringRanker.computePersonalizationBoost(
+                    title = ep.title,
+                    creator = ep.seriesTitle,
+                    language = ep.language,
+                    genres = listOf(ep.primaryGenreId) + ep.subGenres,
+                    creatorId = ep.creatorHandle,
+                    ctx = loadMoreCtx
+                )
+            }
+
+        val freshPersonalAppend = nextPersonalized
+            .filter { ep ->
+                ep.slug !in existingSlugs &&
+                    RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys &&
+                    !HomeScoringRanker.isEpisodeExcluded(ep, loadMoreCtx)
+            }
+        val existingShowSlugs = currentSnapshot.ytmPodcastShows.map { it.slug }.toHashSet()
+        val freshShowsAppend = nextYtmShows.filter { show ->
+            show.slug !in existingShowSlugs &&
+                SpokenContentPurityGate.isStrictSpokenShowPlaylist(show) &&
+                !HomeScoringRanker.isSeriesExcluded(show, loadMoreCtx)
+        }
+
         val usedOshoSeries = currentSnapshot.standoutOshoEpisodes.map { it.seriesSlug }.toHashSet()
         val candidateOshoSeries = deduplicateSeriesFamily(allSeries)
-            .filter { it.slug !in disliked && it.slug !in usedOshoSeries }
+            .filter {
+                !HomeScoringRanker.isSeriesExcluded(it, loadMoreCtx, allowCompletedBooksFallback = true) &&
+                    it.slug !in usedOshoSeries
+            }
             .drop((pageOffset - 1) * 4)
             .take(4)
 
@@ -3622,23 +4600,28 @@ class RecommendationEngine(
             val card = runCatching {
                 buildPreviewCardForSeries(series, profile.timeBucket, pageOffset, profile, emptyMap(), completedSlugs)
             }.getOrNull()
-            if (card != null && card.episode.slug !in existingSlugs) {
+            if (card != null && card.episode.slug !in existingSlugs && !HomeScoringRanker.isEpisodeExcluded(card.episode, loadMoreCtx)) {
                 nextOshoStandouts.add(card.episode)
             }
         }
 
-        val updatedTrending = (currentSnapshot.trendingPodcasts + nextPodcasts).distinctBy { it.slug }
+        val updatedTrending = (currentSnapshot.trendingPodcasts + combinedNextPodcasts).distinctBy { it.slug }
+        val updatedPersonal = (currentSnapshot.personalYouTubeFeed + freshPersonalAppend + nextWatchNext.take(4))
+            .distinctBy { it.slug }
+        val updatedYtmShows = (currentSnapshot.ytmPodcastShows + freshShowsAppend).distinctBy { it.slug }
         val updatedOsho = (currentSnapshot.standoutOshoEpisodes + nextOshoStandouts).distinctBy { it.slug }
         val updatedQuick = if (allSeries.isNotEmpty()) {
-            (currentSnapshot.quickListens + allSeries.filterNot { it.slug in disliked }.drop(pageOffset * 8).take(8))
+            (currentSnapshot.quickListens + allSeries.filterNot { HomeScoringRanker.isSeriesExcluded(it, loadMoreCtx, allowCompletedBooksFallback = true) }.drop(pageOffset * 8).take(8))
                 .distinctBy { it.slug }
         } else currentSnapshot.quickListens
 
         currentSnapshot.copy(
             trendingPodcasts = updatedTrending,
+            personalYouTubeFeed = updatedPersonal,
+            ytmPodcastShows = updatedYtmShows,
             standoutOshoEpisodes = updatedOsho,
             quickListens = updatedQuick,
-            hasMoreFeed = nextPodcasts.isNotEmpty() || nextOshoStandouts.isNotEmpty(),
+            hasMoreFeed = combinedNextPodcasts.isNotEmpty() || nextOshoStandouts.isNotEmpty() || freshShowsAppend.isNotEmpty(),
             feedPage = pageOffset + 1
         )
     }
@@ -4208,35 +5191,27 @@ class RecommendationEngine(
         vibeFilter: String = "best",
         homeFallbackPool: List<DiscourseEpisode> = emptyList(),
         limit: Int = 14,
-        refreshNonce: Int = 0
+        refreshNonce: Int = 0,
+        isLoadMore: Boolean = false
     ): Pair<List<DiscourseEpisode>, String> = withContext(Dispatchers.IO) {
-        val currentCanonicalCreator = RecommendationScoringBrain.resolveCanonicalCreator(currentEpisode)
-        val currentPrimaryTheme = RecommendationScoringBrain.detectThemes(
-            "${currentEpisode.seriesTitle} ${currentEpisode.title}"
-        ).firstOrNull().orEmpty()
-        val transitionSeeds = listOfNotNull(
-            currentCanonicalCreator.takeIf { it.isNotBlank() },
-            currentEpisode.seriesSlug.takeIf { it.isNotBlank() },
-            currentPrimaryTheme.takeIf { it.isNotBlank() }
-        )
-        val profile = buildInterestProfileFromDao(transitionSeedKeys = transitionSeeds)
-        val disliked = dao.getDislikedKeys().toHashSet()
+        val transitionSeeds = buildQueueTransitionSeeds(currentEpisode)
+        val profile = getQueueProfileCached(transitionSeeds)
+        val disliked = runCatching { dao.getDislikedKeys().toHashSet() }.getOrDefault(hashSetOf())
         val isYt = YouTubeSpokenClient.isYouTubeSlug(currentEpisode.slug) ||
             currentEpisode.seriesSlug.startsWith("yt") ||
             currentEpisode.audioUrl.startsWith("ytv:")
-        val ytVid = if (isYt) {
-            currentEpisode.slug
-                .removePrefix("ytv:")
-                .removePrefix("ytc_ep:")
-                .substringBefore(":")
-                .ifBlank { currentEpisode.audioUrl.removePrefix("ytv:").substringBefore(":") }
-                .takeIf { it.isNotBlank() }
-        } else null
+        val ytVid = extractYtVideoIdForQueue(currentEpisode)
 
-        val completedSlugs = dao.getAllProgressList()
+        val progressList = runCatching { dao.getAllProgressList() }.getOrDefault(emptyList())
+        val completedSlugs = progressList
             .filter { it.isCompleted }
             .map { it.episodeSlug }
             .toHashSet()
+        val upNextPersonalCtx = HomeScoringRanker.buildPersonalizationContext(
+            profile = profile,
+            progressList = progressList,
+            dislikedKeys = disliked
+        )
 
         val rawCreatorLabel = currentEpisode.seriesTitle
             .takeIf {
@@ -4252,21 +5227,41 @@ class RecommendationEngine(
         val boundedLimit = limit.coerceIn(10, 14)
 
         coroutineScope {
+            val watchNextDeferred = async {
+                if (ytVid != null && vibeFilter != "same_speaker") {
+                    runCatching {
+                        withTimeoutOrNull(3500L) {
+                            youtubeClient.fetchWatchNextRecommendations(
+                                videoIdOrSlug = ytVid,
+                                loadMore = isLoadMore,
+                                forceRefresh = !isLoadMore && refreshNonce > 0,
+                                preferMusicRadio = false
+                            )
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+            }
             val relatedDeferred = async {
                 if (ytVid != null && vibeFilter != "same_speaker") {
-                    runCatching { youtubeClient.fetchRelatedGraphForVideo(ytVid) }.getOrDefault(emptyList())
+                    runCatching {
+                        withTimeoutOrNull(3000L) {
+                            youtubeClient.fetchRelatedGraphForVideo(ytVid)
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
                 } else emptyList()
             }
             val scopedStoredGraphDeferred = async {
                 if (vibeFilter == "same_speaker") emptyList()
                 else {
-                    val sessionVids = dao.getListeningEventsExpanded(12)
-                        .take(5)
-                        .mapNotNull { ev ->
-                            ev.episodeSlug.takeIf { it.startsWith("ytv:") || it.startsWith("ytc_ep:") }
-                                ?.removePrefix("ytv:")?.removePrefix("ytc_ep:")?.substringBefore(":")
-                                ?.takeIf { it.length >= 6 }
-                        }
+                    val sessionVids = runCatching {
+                        dao.getListeningEventsExpanded(12)
+                            .take(5)
+                            .mapNotNull { ev ->
+                                ev.episodeSlug.takeIf { it.startsWith("ytv:") || it.startsWith("ytc_ep:") }
+                                    ?.removePrefix("ytv:")?.removePrefix("ytc_ep:")?.substringBefore(":")
+                                    ?.takeIf { it.length >= 6 }
+                            }
+                    }.getOrDefault(emptyList())
                     val sourceVids = (listOfNotNull(ytVid) + sessionVids).distinct()
                     if (sourceVids.isNotEmpty()) {
                         runCatching { dao.getRelatedEdgesForSources(sourceVids, 50) }.getOrDefault(emptyList())
@@ -4301,20 +5296,32 @@ class RecommendationEngine(
                 out.addAll(cachedDl)
 
                 // 2. Resolve canonical channel handle if missing so Same Speaker always reaches channel detail
+                val cleanCreatorSearchLabel = rawCreatorLabel
+                    .removeSuffix("...")
+                    .removeSuffix("…")
+                    .trim()
                 val explicitHandle = currentEpisode.creatorHandle.takeIf { it.isNotBlank() }
                     ?: currentEpisode.seriesSlug.takeIf { it.startsWith("ytch:") }?.removePrefix("ytch:")
                     ?: currentEpisode.language.takeIf { it.startsWith("@") || it.startsWith("UC") }
+                    ?: ytVid?.let { youtubeClient.peekCachedChannelHandle(it) }
                     ?: roomMatches.firstNotNullOfOrNull {
                         it.creatorHandle.takeIf { h -> h.isNotBlank() }
                             ?: it.seriesSlug.takeIf { s -> s.startsWith("ytch:") }?.removePrefix("ytch:")
                     }
-                    ?: if (vibeFilter == "same_speaker" && isYt && rawCreatorLabel.isNotBlank()) {
+                    ?: (if (vibeFilter == "same_speaker" && isYt && ytVid != null) {
                         runCatching {
-                            kotlinx.coroutines.withTimeoutOrNull(4000L) {
-                                youtubeClient.resolveChannelHandleForQuery(rawCreatorLabel)
+                            withTimeoutOrNull(3500L) {
+                                youtubeClient.resolveChannelSlugForVideo(ytVid)?.removePrefix("ytch:")
                             }
                         }.getOrNull()
-                    } else null
+                    } else null)
+                    ?: (if (vibeFilter == "same_speaker" && isYt && cleanCreatorSearchLabel.length >= 2) {
+                        runCatching {
+                            withTimeoutOrNull(4000L) {
+                                youtubeClient.resolveChannelHandleForQuery(cleanCreatorSearchLabel)
+                            }
+                        }.getOrNull()
+                    } else null)
 
                 val targetChannelSlug = when {
                     !explicitHandle.isNullOrBlank() -> "ytch:$explicitHandle"
@@ -4335,13 +5342,13 @@ class RecommendationEngine(
                 }
 
                 // 3. Dedicated video-search fallback when Same Speaker has < 8 items
-                if (vibeFilter == "same_speaker" && isYt && rawCreatorLabel.isNotBlank() &&
+                if (vibeFilter == "same_speaker" && isYt && cleanCreatorSearchLabel.length >= 2 &&
                     out.count { it.slug != currentEpisode.slug && it.slug !in excludeSlugs } < 8
                 ) {
                     runCatching {
                         kotlinx.coroutines.withTimeoutOrNull(5500L) {
                             youtubeClient.searchSpokenEpisodesForCreator(
-                                creatorName = rawCreatorLabel,
+                                creatorName = cleanCreatorSearchLabel,
                                 channelHandle = explicitHandle,
                                 excludeSlugs = setOf(currentEpisode.slug),
                                 limit = 16
@@ -4349,7 +5356,7 @@ class RecommendationEngine(
                         }.orEmpty()
                     }.getOrDefault(emptyList()).let(out::addAll)
                 }
-                out.distinctBy { it.slug }
+                out.distinctBy { it.slug } to explicitHandle
             }
             val filterSpecificRoomDeferred = async {
                 val out = mutableListOf<DiscourseEpisode>()
@@ -4387,7 +5394,9 @@ class RecommendationEngine(
             }
             val oshoStandoutDeferred = async {
                 if (vibeFilter == "same_speaker" && isYt) return@async emptyList()
-                val allSeries = runCatching { client.fetchCatalogSeries("all") }.getOrDefault(emptyList())
+                val allSeries = runCatching {
+                    withTimeoutOrNull(2500L) { client.fetchCatalogSeries("all") }.orEmpty()
+                }.getOrDefault(emptyList())
                 val filteredSeries = allSeries.filter { s ->
                     s.slug !in disliked && s.slug != currentEpisode.seriesSlug &&
                         (currentThemes.isEmpty() ||
@@ -4399,28 +5408,56 @@ class RecommendationEngine(
                 val out = mutableListOf<DiscourseEpisode>()
                 for (s in rotated.take(6)) {
                     val card = runCatching {
-                        buildPreviewCardForSeries(s, profile.timeBucket, 1, profile, emptyMap(), completedSlugs)
+                        withTimeoutOrNull(1200L) {
+                            buildPreviewCardForSeries(s, profile.timeBucket, 1, profile, emptyMap(), completedSlugs)
+                        }
                     }.getOrNull()
                     if (card != null) out.add(card.episode)
                 }
                 out
             }
 
+            val watchNextEps = watchNextDeferred.await()
             val directEdges = relatedDeferred.await()
-            val relatedIds = directEdges.map { it.targetId }.toHashSet()
+            val relatedIds = buildSet {
+                directEdges.forEach {
+                    add(it.targetId)
+                    add("ytv:${it.targetId}")
+                }
+                watchNextEps.forEach { ep ->
+                    add(ep.slug)
+                    HomeScoringRanker.extractRawVideoId(ep.slug)?.let { rawId ->
+                        add(rawId)
+                        add("ytv:$rawId")
+                    }
+                }
+            }
             val storedEdges = scopedStoredGraphDeferred.await()
-            val sameCreatorEps = sameCreatorDeferred.await()
+            val (sameCreatorRawEps, resolvedCreatorHandle) = sameCreatorDeferred.await()
+            val effectiveCurrentEp = if (!resolvedCreatorHandle.isNullOrBlank() && currentEpisode.creatorHandle.isBlank()) {
+                currentEpisode.copy(creatorHandle = resolvedCreatorHandle)
+            } else {
+                currentEpisode
+            }
+            val sameCreatorEps = if (!resolvedCreatorHandle.isNullOrBlank()) {
+                sameCreatorRawEps.map { ep ->
+                    if (ep.creatorHandle.isBlank()) ep.copy(creatorHandle = resolvedCreatorHandle) else ep
+                }
+            } else {
+                sameCreatorRawEps
+            }
             val roomAndFollowedEps = filterSpecificRoomDeferred.await()
             val oshoStandouts = oshoStandoutDeferred.await()
 
             val candidatePool = if (vibeFilter == "same_speaker") {
                 // Keep Same Speaker strictly scoped to creator candidates + creator items in fallback/cache!
                 val matchingFallback = homeFallbackPool.filter {
-                    RecommendationScoringBrain.isSameCreatorEpisode(currentEpisode, it)
+                    RecommendationScoringBrain.isSameCreatorEpisode(effectiveCurrentEp, it)
                 }
                 (sameCreatorEps + matchingFallback).distinctBy { it.slug }
             } else {
                 buildList {
+                    addAll(watchNextEps)
                     directEdges.forEach { add(edgeToEpisode(it)) }
                     addAll(sameCreatorEps)
                     addAll(roomAndFollowedEps)
@@ -4432,11 +5469,12 @@ class RecommendationEngine(
 
             fun matchesVibe(ep: DiscourseEpisode): Boolean {
                 if (ep.slug == currentEpisode.slug || ep.slug in excludeSlugs || ep.slug in completedSlugs) return false
+                if (ep.slug in disliked || ep.seriesSlug in disliked) return false
                 return when (vibeFilter) {
-                    "same_speaker" -> RecommendationScoringBrain.isSameCreatorEpisode(currentEpisode, ep)
+                    "same_speaker" -> RecommendationScoringBrain.isSameCreatorEpisode(effectiveCurrentEp, ep)
                     "short" -> ep.durationMs in 180_000L..1_500_000L
                     "deep" -> ep.durationMs >= 2_700_000L
-                    else -> RecommendationScoringBrain.detectThemes("${ep.seriesTitle} ${ep.title}").any { it in currentThemes }
+                    else -> true
                 }
             }
 
@@ -4444,8 +5482,8 @@ class RecommendationEngine(
             val needsLiveDiscovery = vibeFilter != "same_speaker" && (
                 (vibeFilter == "deep" && filterMatchesCount < 8) ||
                     (vibeFilter == "short" && filterMatchesCount < 6) ||
-                    (vibeFilter == "best" && (directEdges.size < 4 || filterMatchesCount < 8)) ||
-                    refreshNonce > 0
+                    (vibeFilter == "best" && filterMatchesCount < 6) ||
+                    (refreshNonce > 0 && filterMatchesCount < 14)
                 )
 
             val enrichedPool = if (needsLiveDiscovery) {
@@ -4475,7 +5513,7 @@ class RecommendationEngine(
                 ).distinct().joinToString(" ").ifBlank { "philosophy mindfulness podcast deep talk" }
                 val langHint = if (curIsHindi || profile.hindiRatio > 0.65f) "hindi" else if (profile.hindiRatio < 0.35f) "english" else "all"
                 val discovered = runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(5500L) {
+                    withTimeoutOrNull(3800L) {
                         youtubeClient.fetchMoreDiscoveryPodcasts(
                             languageFilter = langHint,
                             topicQueries = listOf(querySeed),
@@ -4487,48 +5525,47 @@ class RecommendationEngine(
                 candidatePool + discovered
             } else candidatePool
 
-            var ranked = RecommendationScoringBrain.rankQueueRecommendations(
-                currentEpisode = currentEpisode,
-                candidates = enrichedPool,
-                profile = profile,
-                dislikedKeys = disliked,
-                excludeSlugs = excludeSlugs + completedSlugs,
-                relatedTargetIds = relatedIds,
-                vibeFilter = vibeFilter,
-                maxResults = boundedLimit,
-                refreshNonce = refreshNonce
-            )
+            val filteredCandidatePool = enrichedPool.filterNot { ep ->
+                HomeScoringRanker.isEpisodeExcluded(
+                    ep = ep,
+                    ctx = upNextPersonalCtx,
+                    allowCompletedFallback = (vibeFilter == "same_speaker")
+                )
+            }.ifEmpty { enrichedPool }
 
-            // If user already heard several talks (playedHistory/completedSlugs) and strict exclusion left <2 results,
-            // widen within the SAME strict filter by keeping only currentEpisode + disliked excluded
-            if (ranked.isEmpty() && vibeFilter != "best") {
-                ranked = RecommendationScoringBrain.rankQueueRecommendations(
-                    currentEpisode = currentEpisode,
+            val ranked = rankQueueWithSafeRelaxation(
+                currentEpisode = effectiveCurrentEp,
+                candidates = filteredCandidatePool,
+                profile = profile,
+                disliked = disliked,
+                excludeSlugs = excludeSlugs,
+                completedSlugs = completedSlugs,
+                relatedIds = relatedIds,
+                vibeFilter = vibeFilter,
+                limit = boundedLimit,
+                refreshNonce = refreshNonce
+            ).let { strictRanked ->
+                if (strictRanked.isNotEmpty() || filteredCandidatePool === enrichedPool) strictRanked
+                else rankQueueWithSafeRelaxation(
+                    currentEpisode = effectiveCurrentEp,
                     candidates = enrichedPool,
                     profile = profile,
-                    dislikedKeys = disliked,
-                    excludeSlugs = setOf(currentEpisode.slug),
-                    relatedTargetIds = relatedIds,
+                    disliked = disliked,
+                    excludeSlugs = excludeSlugs,
+                    completedSlugs = completedSlugs,
+                    relatedIds = relatedIds,
                     vibeFilter = vibeFilter,
-                    maxResults = boundedLimit,
+                    limit = boundedLimit,
                     refreshNonce = refreshNonce
                 )
             }
 
-            val creatorLabel = rawCreatorLabel.ifBlank { "your listening" }
-            val attentionMins = (profile.attentionProfile.globalAttentionMedianMs / 60_000L).coerceAtLeast(1L)
-            val reason = when {
-                vibeFilter == "same_speaker" && ranked.isEmpty() ->
-                    "No other episodes from $creatorLabel found"
-                vibeFilter == "same_speaker" ->
-                    "More from $creatorLabel"
-                vibeFilter == "short" ->
-                    "Quick talks (under 25m)"
-                vibeFilter == "deep" ->
-                    "Deep immersions (45m+) • ${attentionMins}m pace"
-                else ->
-                    "Inspired by $creatorLabel"
-            }
+            val reason = queueReasonText(
+                vibeFilter = vibeFilter,
+                rawCreatorLabel = rawCreatorLabel,
+                rankedEmpty = ranked.isEmpty(),
+                attentionMedianMs = profile.attentionProfile.globalAttentionMedianMs
+            )
             ranked to reason
         }
     }

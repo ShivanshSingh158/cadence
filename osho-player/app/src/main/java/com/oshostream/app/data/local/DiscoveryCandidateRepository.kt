@@ -33,7 +33,14 @@ data class DiscoveryBundleEpisodeDto(
     @SerialName("thumbnail_url") val thumbnailUrl: String = "",
     @SerialName("creator_handle") val creatorHandle: String = "",
     @SerialName("velocity_score") val velocityScore: Double = 0.0,
-    @SerialName("is_hero_eligible") val isHeroEligible: Boolean = false
+    @SerialName("surge_ratio") val surgeRatio: Float = 1.0f,
+    @SerialName("is_hero_eligible") val isHeroEligible: Boolean = false,
+    @SerialName("is_visual_podcast") val isVisualPodcast: Boolean = false,
+    @SerialName("retention_score") val retentionScore: Float = 0.45f,
+    @SerialName("most_replayed_peak") val mostReplayedPeak: Float = 0.50f,
+    @SerialName("like_count") val likeCount: Long = 0L,
+    @SerialName("comment_count") val commentCount: Long = 0L,
+    @SerialName("chapter_count") val chapterCount: Int = 0
 )
 
 @Serializable
@@ -50,6 +57,19 @@ data class DiscoveryBundleSeriesDto(
 )
 
 @Serializable
+data class DiscoveryBundleShowDto(
+    val slug: String = "",
+    @SerialName("parent_channel_slug") val parentChannelSlug: String = "",
+    @SerialName("parent_channel_name") val parentChannelName: String = "",
+    val title: String = "",
+    val language: String = "hindi",
+    @SerialName("episode_count") val episodeCount: Int = 0,
+    @SerialName("artwork_url") val artworkUrl: String = "",
+    @SerialName("topic_tags") val topicTags: String = "",
+    @SerialName("quality_score") val qualityScore: Float = 0.72f
+)
+
+@Serializable
 data class DiscoveryHomeBundleDto(
     @SerialName("schema_version") val schemaVersion: Int = 2,
     @SerialName("generated_at") val generatedAt: String = "",
@@ -60,6 +80,7 @@ data class DiscoveryHomeBundleDto(
     val audiobooks: List<DiscoveryBundleSeriesDto> = emptyList(),
     val channels: List<DiscoveryBundleSeriesDto> = emptyList(),
     @SerialName("discourse_channels") val discourseChannels: List<DiscoveryBundleSeriesDto> = emptyList(),
+    val shows: List<DiscoveryBundleShowDto> = emptyList(),
     @SerialName("similar_by_slug") val similarBySlug: Map<String, List<String>> = emptyMap()
 )
 
@@ -170,6 +191,10 @@ class DiscoveryCandidateRepository(
         return bundle.similarBySlug[clean].orEmpty()
     }
 
+    suspend fun getCachedBundleSnapshot(): DiscoveryHomeBundleDto? = withContext(Dispatchers.IO) {
+        memoryCached?.first ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE)
+    }
+
     private suspend fun loadStaleIfAcceptable(now: Long): DiscoveryHomeBundleDto? {
         val candidate = memoryCached?.first ?: diskCache?.getStale<DiscoveryHomeBundleDto>(CACHE_KEY_BUNDLE) ?: return null
         return if (!isGeneratedAtExpired(candidate.generatedAt, now)) candidate else null
@@ -200,7 +225,41 @@ class DiscoveryCandidateRepository(
         sourceType = if (role == "DISCOURSE") ContentSource.YOUTUBE_VIDEO else ContentSource.YOUTUBE_CHANNEL,
         publishedDate = publishedAt,
         creatorHandle = creatorHandle,
-        viewCount = viewCount
+        viewCount = viewCount,
+        velocityScore = velocityScore,
+        surgeRatio = surgeRatio.coerceIn(0.2f, 6.0f),
+        isHeroEligible = isHeroEligible,
+        isVisualPodcast = isVisualPodcast || (role == "PODCASTER"),
+        retentionScore = retentionScore.coerceIn(0f, 1f),
+        mostReplayedPeak = mostReplayedPeak.coerceIn(0f, 1f),
+        chapterCount = chapterCount.coerceAtLeast(0)
+    )
+
+    internal fun DiscoveryBundleEpisodeDto.toRetentionMetricEntity(): EpisodeRetentionMetricEntity =
+        EpisodeRetentionMetricEntity(
+            slug = slug,
+            viewCount = viewCount,
+            likeCount = likeCount,
+            commentCount = commentCount,
+            durationMs = durationMs,
+            surgeRatio = surgeRatio.coerceIn(0.2f, 6.0f),
+            mostReplayedPeakScore = mostReplayedPeak.coerceIn(0f, 1f),
+            chapterCount = chapterCount.coerceAtLeast(0),
+            retentionScore = retentionScore.coerceIn(0f, 1f),
+            fetchedAt = System.currentTimeMillis()
+        )
+
+    internal fun DiscoveryBundleShowDto.toDiscoveredShowEntity(): DiscoveredShowEntity = DiscoveredShowEntity(
+        playlistSlug = slug,
+        parentChannelSlug = parentChannelSlug,
+        parentChannelName = parentChannelName,
+        title = DisplayMetaFormatter.sanitizeTitle(title),
+        language = language.ifBlank { "hindi" },
+        episodeCount = episodeCount,
+        imageUrl = artworkUrl.ifBlank { null },
+        topicTagsCsv = topicTags,
+        affinityScore = qualityScore.coerceIn(0.45f, 0.99f),
+        lastUpdatedAtMs = System.currentTimeMillis()
     )
 
     internal fun DiscoveryBundleSeriesDto.toDiscourseSeries(): DiscourseSeries {

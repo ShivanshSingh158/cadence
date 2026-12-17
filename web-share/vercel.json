@@ -10,6 +10,14 @@
       "destination": "/discovery/latest_v2.json"
     },
     {
+      "source": "/api/shorten",
+      "destination": "/api/shorten"
+    },
+    {
+      "source": "/api/og",
+      "destination": "/api/og"
+    },
+    {
       "source": "/(s|e|p|m)/(.*)",
       "destination": "/api/share?kind=$1&slug=$2"
     },

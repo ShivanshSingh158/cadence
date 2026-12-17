@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -325,13 +327,17 @@ fun CadenceOverflowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
-    contentDescriptionOverride: String? = null
+    contentDescriptionOverride: String? = null,
+    flushEnd: Boolean = false
 ) {
     val colors = CadenceTheme.colors
     val label = contentDescriptionOverride ?: "More options for $itemTitle"
     Box(
         modifier = modifier
-            .size(48.dp)
+            .then(
+                if (flushEnd) Modifier.size(width = 32.dp, height = 40.dp)
+                else Modifier.size(48.dp)
+            )
             .clip(CircleShape)
             .background(if (expanded) colors.surface2 else Color.Transparent)
             .semantics(mergeDescendants = true) {
@@ -340,13 +346,13 @@ fun CadenceOverflowButton(
                 stateDescription = if (expanded) "Menu open" else "Menu closed"
             }
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+        contentAlignment = if (flushEnd) Alignment.CenterEnd else Alignment.Center
     ) {
         Icon(
             imageVector = CadenceIcons.More,
             contentDescription = null,
             tint = if (expanded) colors.textPrimary else colors.textSecondary,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(if (flushEnd) 18.dp else 22.dp)
         )
     }
 }
@@ -361,7 +367,8 @@ fun CadenceFollowButton(
     isFollowed: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isLoading: Boolean = false
+    isLoading: Boolean = false,
+    fillWidth: Boolean = false
 ) {
     val colors = CadenceTheme.colors
     val motion = CadenceTheme.motion
@@ -395,7 +402,11 @@ fun CadenceFollowButton(
             color = bg,
             shape = CircleShape,
             border = BorderStroke(0.75.dp, borderColor),
-            modifier = Modifier.defaultMinSize(minWidth = 96.dp, minHeight = 40.dp)
+            modifier = if (fillWidth) {
+                Modifier.fillMaxWidth().height(48.dp)
+            } else {
+                Modifier.defaultMinSize(minWidth = 96.dp, minHeight = 40.dp)
+            }
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

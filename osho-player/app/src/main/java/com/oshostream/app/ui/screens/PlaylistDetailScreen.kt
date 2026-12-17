@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -102,6 +105,8 @@ import com.oshostream.app.ui.components.rememberDelayedSkeletonVisible
 import com.oshostream.app.ui.design.CadenceTheme
 import com.oshostream.app.ui.design.LocalBottomDockInset
 import com.oshostream.app.ui.design.LocalReducedMotion
+import com.oshostream.app.ui.design.cadenceBoundedWidth
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 import com.oshostream.app.ui.components.OshoActionPill
 import com.oshostream.app.ui.components.OshoBottomSheet
 import com.oshostream.app.ui.components.OshoCollageArtwork
@@ -234,190 +239,237 @@ fun PlaylistDetailScreen(
     )
 
     val reducedMotion = LocalReducedMotion.current
+    val windowMetrics = rememberCadenceWindowMetrics()
+    val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
+
+    val plHeroBlock: @Composable (Boolean) -> Unit = { includeStatusPad ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { heroHeightPx = it.size.height }
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to OshoColors.AccentGlow.copy(alpha = 0.14f),
+                        0.45f to OshoColors.SurfaceCardL1,
+                        1.0f to OshoColors.CanvasObsidian
+                    )
+                )
+                .then(
+                    if (includeStatusPad) {
+                        Modifier
+                            .statusBarsPadding()
+                            .padding(top = 60.dp, bottom = 18.dp)
+                    } else {
+                        Modifier.padding(top = 12.dp, bottom = 18.dp)
+                    }
+                )
+        ) {
+            val collageUrls = remember(orderedTracks, pl.coverImageUrl) {
+                val urls = orderedTracks.mapNotNull { it.imageUrl?.takeIf(String::isNotBlank) }.distinct()
+                if (urls.isNotEmpty()) urls.take(4)
+                else listOfNotNull(pl.coverImageUrl?.takeIf(String::isNotBlank))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = OshoSpacing.ScreenGutter),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (windowMetrics.isTablet) 172.dp else 154.dp)
+                        .clip(RoundedCornerShape(OshoRadius.Hero))
+                        .background(OshoColors.SurfaceElevatedL2)
+                        .border(0.8.dp, OshoColors.DividerHairline, RoundedCornerShape(OshoRadius.Hero)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (collageUrls.isNotEmpty()) {
+                        OshoCollageArtwork(
+                            imageUrls = collageUrls,
+                            fallbackTitle = pl.name,
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 20
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            contentDescription = null,
+                            tint = OshoColors.AccentGlow,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (pl.isRoutineGenerated) "SAVED MIX PLAYLIST" else "PERSONAL PLAYLIST",
+                    color = OshoColors.AccentGlow,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = pl.name,
+                    style = OshoTypography.pageTitle,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showEditDetailsSheet = true }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                Text(
+                    text = pl.description.ifBlank { "Tap to add a short note or theme" },
+                    color = if (pl.description.isNotBlank()) OshoColors.TextSecondary else OshoColors.TextTertiary,
+                    fontSize = 12.5.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { showEditDetailsSheet = true }
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val talkLabel = "${orderedTracks.size} talk${if (orderedTracks.size == 1) "" else "s"}"
+                val runtimeLabel = if (totalDurationMs > 0L) " • ${formatDuration(totalDurationMs)}" else ""
+                Text(
+                    text = "$talkLabel$runtimeLabel",
+                    style = OshoTypography.meta.merge(OshoTypography.tabular),
+                    color = OshoColors.TextTertiary
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OshoActionPill(
+                        label = when {
+                            isPlaylistPlayingNow && isPlayingCurrent -> "Pause"
+                            isPlaylistPlayingNow -> "Resume"
+                            else -> "Play"
+                        },
+                        icon = if (isPlaylistPlayingNow && isPlayingCurrent) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        filled = true,
+                        modifier = Modifier.alpha(if (orderedTracks.isNotEmpty()) 1f else 0.45f),
+                        onClick = {
+                            if (orderedTracks.isNotEmpty()) {
+                                if (isPlaylistPlayingNow) onTogglePlayPause() else onPlayAll(false, 0, null)
+                            } else {
+                                showAddTracksSheet = true
+                            }
+                        }
+                    )
+                    OshoActionPill(
+                        label = "Shuffle",
+                        icon = Icons.Default.Shuffle,
+                        filled = false,
+                        modifier = Modifier.alpha(if (orderedTracks.isNotEmpty()) 1f else 0.45f),
+                        onClick = {
+                            if (orderedTracks.isNotEmpty()) onPlayAll(true, 0, null)
+                        }
+                    )
+                    if (orderedTracks.isEmpty()) {
+                        OshoActionPill(
+                            label = "Add talks",
+                            icon = Icons.Default.Add,
+                            filled = false,
+                            onClick = { showAddTracksSheet = true }
+                        )
+                    }
+                }
+                if (orderedTracks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CadenceFilterChip(
+                            label = if (showFilterBar) "Hide filter" else "Filter",
+                            selected = showFilterBar || filterQuery.isNotBlank(),
+                            onClick = {
+                                showFilterBar = !showFilterBar
+                                if (!showFilterBar) filterQuery = ""
+                            }
+                        )
+                        CadenceFilterChip(
+                            label = when (pl.sortOrderMode) {
+                                "title" -> "Sort: A–Z"
+                                "duration" -> "Sort: Duration"
+                                "added_desc" -> "Sort: Newest"
+                                "unplayed_first" -> "Sort: Unplayed"
+                                else -> "Sort: Custom"
+                            },
+                            selected = pl.sortOrderMode != "custom",
+                            onClick = { showSortSheet = true }
+                        )
+                        if (orderedTracks.size > 1) {
+                            CadenceFilterChip(
+                                label = if (isReorderMode) "Done" else "Reorder",
+                                selected = isReorderMode,
+                                onClick = {
+                                    if (!isReorderMode) {
+                                        filterQuery = ""
+                                        showFilterBar = false
+                                        if (pl.sortOrderMode != "custom") onChangeSortMode("custom")
+                                    }
+                                    isReorderMode = !isReorderMode
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CadenceTheme.colors.canvas)
+            .background(CadenceTheme.colors.canvas),
+        contentAlignment = Alignment.TopCenter
     ) {
-        val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
+        Box(
+            modifier = Modifier
+                .cadenceBoundedWidth(windowMetrics.contentMaxWidth)
+                .fillMaxHeight()
+        ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (windowMetrics.useTwoPane) {
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = dockPad)
+                ) {
+                    CadenceDetailTopBar(
+                        title = pl.name,
+                        showCollapsedTitle = false,
+                        onBack = onBack,
+                        moreExpanded = showMenuSheet,
+                        onMoreClick = { showMenuSheet = true }
+                    )
+                    plHeroBlock(false)
+                }
+            }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = dockPad)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            contentPadding = PaddingValues(
+                top = if (windowMetrics.useTwoPane) 24.dp else 0.dp,
+                bottom = dockPad
+            )
         ) {
-            item(key = "pl_hero") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { heroHeightPx = it.size.height }
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(OshoColors.SurfaceCardL1, OshoColors.CanvasObsidian)
-                            )
-                        )
-                        .statusBarsPadding()
-                        .padding(top = 60.dp, bottom = 18.dp)
-                ) {
-                    val collageUrls = remember(orderedTracks, pl.coverImageUrl) {
-                        val urls = orderedTracks.mapNotNull { it.imageUrl?.takeIf(String::isNotBlank) }.distinct()
-                        if (urls.isNotEmpty()) urls.take(4)
-                        else listOfNotNull(pl.coverImageUrl?.takeIf(String::isNotBlank))
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = OshoSpacing.ScreenGutter),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(154.dp)
-                                .clip(RoundedCornerShape(OshoRadius.Hero))
-                                .background(OshoColors.SurfaceElevatedL2)
-                                .border(0.8.dp, OshoColors.DividerHairline, RoundedCornerShape(OshoRadius.Hero)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (collageUrls.isNotEmpty()) {
-                                OshoCollageArtwork(
-                                    imageUrls = collageUrls,
-                                    fallbackTitle = pl.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    cornerRadius = 20
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
-                                    contentDescription = null,
-                                    tint = OshoColors.AccentGlow,
-                                    modifier = Modifier.size(56.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = if (pl.isRoutineGenerated) "SAVED MIX PLAYLIST" else "PERSONAL PLAYLIST",
-                            color = OshoColors.AccentGlow,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = pl.name,
-                            style = OshoTypography.pageTitle,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showEditDetailsSheet = true }
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                        Text(
-                            text = pl.description.ifBlank { "Tap to add a short note or theme" },
-                            color = if (pl.description.isNotBlank()) OshoColors.TextSecondary else OshoColors.TextTertiary,
-                            fontSize = 12.5.sp,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { showEditDetailsSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 3.dp)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val talkLabel = "${orderedTracks.size} talk${if (orderedTracks.size == 1) "" else "s"}"
-                        val runtimeLabel = if (totalDurationMs > 0L) " • ${formatDuration(totalDurationMs)}" else ""
-                        Text(
-                            text = "$talkLabel$runtimeLabel",
-                            style = OshoTypography.meta.merge(OshoTypography.tabular),
-                            color = OshoColors.TextTertiary
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OshoActionPill(
-                                label = when {
-                                    isPlaylistPlayingNow && isPlayingCurrent -> "Pause"
-                                    isPlaylistPlayingNow -> "Resume"
-                                    else -> "Play"
-                                },
-                                icon = if (isPlaylistPlayingNow && isPlayingCurrent) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                filled = true,
-                                modifier = Modifier.alpha(if (orderedTracks.isNotEmpty()) 1f else 0.45f),
-                                onClick = {
-                                    if (orderedTracks.isNotEmpty()) {
-                                        if (isPlaylistPlayingNow) onTogglePlayPause() else onPlayAll(false, 0, null)
-                                    } else {
-                                        showAddTracksSheet = true
-                                    }
-                                }
-                            )
-                            OshoActionPill(
-                                label = "Shuffle",
-                                icon = Icons.Default.Shuffle,
-                                filled = false,
-                                modifier = Modifier.alpha(if (orderedTracks.isNotEmpty()) 1f else 0.45f),
-                                onClick = {
-                                    if (orderedTracks.isNotEmpty()) onPlayAll(true, 0, null)
-                                }
-                            )
-                            if (orderedTracks.isEmpty()) {
-                                OshoActionPill(
-                                    label = "Add talks",
-                                    icon = Icons.Default.Add,
-                                    filled = false,
-                                    onClick = { showAddTracksSheet = true }
-                                )
-                            }
-                        }
-                        if (orderedTracks.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CadenceFilterChip(
-                                    label = if (showFilterBar) "Hide filter" else "Filter",
-                                    selected = showFilterBar || filterQuery.isNotBlank(),
-                                    onClick = {
-                                        showFilterBar = !showFilterBar
-                                        if (!showFilterBar) filterQuery = ""
-                                    }
-                                )
-                                CadenceFilterChip(
-                                    label = when (pl.sortOrderMode) {
-                                        "title" -> "Sort: A–Z"
-                                        "duration" -> "Sort: Duration"
-                                        "added_desc" -> "Sort: Newest"
-                                        "unplayed_first" -> "Sort: Unplayed"
-                                        else -> "Sort: Custom"
-                                    },
-                                    selected = pl.sortOrderMode != "custom",
-                                    onClick = { showSortSheet = true }
-                                )
-                                if (orderedTracks.size > 1) {
-                                    CadenceFilterChip(
-                                        label = if (isReorderMode) "Done" else "Reorder",
-                                        selected = isReorderMode,
-                                        onClick = {
-                                            if (!isReorderMode) {
-                                                filterQuery = ""
-                                                showFilterBar = false
-                                                if (pl.sortOrderMode != "custom") onChangeSortMode("custom")
-                                            }
-                                            isReorderMode = !isReorderMode
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
+            if (!windowMetrics.useTwoPane) {
+                item(key = "pl_hero") {
+                    plHeroBlock(true)
                 }
             }
 
@@ -747,16 +799,20 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+        }
 
         // 3-slot detail top bar (48 dp Back, collapsed title, 48 dp More)
-        CadenceDetailTopBar(
-            title = pl.name,
-            showCollapsedTitle = isScrolledPastHero,
-            onBack = onBack,
-            moreExpanded = showMenuSheet,
-            onMoreClick = { showMenuSheet = true },
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+        if (!windowMetrics.useTwoPane) {
+            CadenceDetailTopBar(
+                title = pl.name,
+                showCollapsedTitle = isScrolledPastHero,
+                onBack = onBack,
+                moreExpanded = showMenuSheet,
+                onMoreClick = { showMenuSheet = true },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+        }
     }
 
     if (showAddTracksSheet) {

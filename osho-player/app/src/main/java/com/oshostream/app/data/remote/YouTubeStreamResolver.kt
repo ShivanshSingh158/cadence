@@ -15,11 +15,50 @@ object YouTubeStreamResolver {
         )
     }
 
-    fun selectBestVideoTracks(tracks: List<VideoTrackOption>, maxHeight: Int = 1080): List<VideoTrackOption> {
+    fun selectBestVideoTracks(
+        tracks: List<VideoTrackOption>,
+        maxHeight: Int = 2160,
+        preferVp9: Boolean = true
+    ): List<VideoTrackOption> {
         if (tracks.isEmpty()) return emptyList()
-        return tracks
-            .filter { it.height in 144..maxHeight }
-            .distinctBy { it.resolutionLabel }
-            .sortedByDescending { it.height }
+        val eligible = tracks.filter { it.height in 240..maxHeight }
+        if (eligible.isEmpty()) return emptyList()
+
+        val byHeight = eligible.groupBy { it.height }
+        val heights = byHeight.keys.sorted()
+
+        val webmPool = if (preferVp9) {
+            heights.mapNotNull { h ->
+                byHeight[h].orEmpty()
+                    .filter {
+                        val mime = it.mimeType.lowercase()
+                        val cdc = it.codecs.lowercase()
+                        (mime == "video/webm" || cdc.startsWith("vp")) && !cdc.startsWith("av01")
+                    }
+                    .maxByOrNull { it.fps * 10_000_000L + it.bitrateBps }
+            }
+        } else emptyList()
+
+        val mp4Pool = heights.mapNotNull { h ->
+            byHeight[h].orEmpty()
+                .filter {
+                    val mime = it.mimeType.lowercase()
+                    val cdc = it.codecs.lowercase()
+                    !cdc.startsWith("av01") &&
+                        !cdc.startsWith("vp") &&
+                        (mime == "video/mp4" || cdc.startsWith("avc") || cdc.contains("h264")) &&
+                        (cdc.isBlank() || cdc.startsWith("avc") || cdc.contains("h264"))
+                }
+                .maxByOrNull { it.fps * 10_000_000L + it.bitrateBps }
+        }
+
+        val webmMaxH = webmPool.maxOfOrNull { it.height } ?: 0
+        val mp4MaxH = mp4Pool.maxOfOrNull { it.height } ?: 0
+        val chosen = when {
+            webmPool.size >= 3 || (webmPool.size >= 2 && webmMaxH >= mp4MaxH) -> webmPool
+            mp4Pool.isNotEmpty() -> mp4Pool
+            else -> webmPool
+        }
+        return chosen.sortedBy { it.height }
     }
 }

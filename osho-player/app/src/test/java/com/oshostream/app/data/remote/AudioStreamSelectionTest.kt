@@ -161,12 +161,21 @@ class AudioStreamSelectionTest {
     }
 
     @Test
-    fun pickBestAudioStream_prefersVoiceOptimal128kOverHeavy256kForInstantSeek() {
+    fun pickBestAudioStream_prefersHighestQuality256kAndOpusWhenNotDataSaver() {
         val heavy256k = buildStream(
             id = "orig-141",
             url = "https://example.com/audio_256k.m4a",
             format = MediaFormat.M4A,
             bitrate = 256_000,
+            trackType = AudioTrackType.ORIGINAL,
+            trackName = "English original",
+            locale = Locale.ENGLISH
+        )
+        val opus160k = buildStream(
+            id = "orig-251",
+            url = "https://example.com/audio_160k.webm",
+            format = MediaFormat.WEBMA_OPUS,
+            bitrate = 160_000,
             trackType = AudioTrackType.ORIGINAL,
             trackName = "English original",
             locale = Locale.ENGLISH
@@ -181,10 +190,52 @@ class AudioStreamSelectionTest {
             locale = Locale.ENGLISH
         )
 
-        val picked = YouTubeSpokenClient.pickBestAudioStream(
-            listOf(heavy256k, optimal128k),
+        val pickedHq = YouTubeSpokenClient.pickBestAudioStream(
+            listOf(heavy256k, opus160k, optimal128k),
             dataSaver = false
         )
-        assertEquals("https://example.com/audio_128k.m4a", picked?.content)
+        assertEquals("https://example.com/audio_256k.m4a", pickedHq?.content)
+
+        val pickedOpusHq = YouTubeSpokenClient.pickBestAudioStream(
+            listOf(opus160k, optimal128k),
+            dataSaver = false
+        )
+        assertEquals("https://example.com/audio_160k.webm", pickedOpusHq?.content)
+
+        val pickedSaver = YouTubeSpokenClient.pickBestAudioStream(
+            listOf(heavy256k, opus160k, optimal128k),
+            dataSaver = true
+        )
+        assertEquals("https://example.com/audio_128k.m4a", pickedSaver?.content)
+    }
+
+    @Test
+    fun extractMuxedAudioFallbackTracks_selectsBestMuxedTrackWhenAdaptiveAudioEmpty() {
+        val muxed360 = org.schabi.newpipe.extractor.stream.VideoStream.Builder()
+            .setId("18")
+            .setContent("https://example.com/muxed_360.mp4", true)
+            .setMediaFormat(MediaFormat.MPEG_4)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setResolution("360p")
+            .setIsVideoOnly(false)
+            .build()
+        val muxed720 = org.schabi.newpipe.extractor.stream.VideoStream.Builder()
+            .setId("22")
+            .setContent("https://example.com/muxed_720.mp4", true)
+            .setMediaFormat(MediaFormat.MPEG_4)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setResolution("720p")
+            .setIsVideoOnly(false)
+            .build()
+
+        val hqFallback = YouTubeSpokenClient.extractMuxedAudioFallbackTracks(
+            videoStreams = listOf(muxed720, muxed360),
+            dataSaver = false,
+            durationMs = 7026_000L
+        )
+        assertEquals(1, hqFallback.size)
+        assertEquals("https://example.com/muxed_360.mp4", hqFallback.first().streamUrl)
+        assertEquals(-1, hqFallback.first().initStart)
+        assertEquals(7026_000L, hqFallback.first().durationMs)
     }
 }

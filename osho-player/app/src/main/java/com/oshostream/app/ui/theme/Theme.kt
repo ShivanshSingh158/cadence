@@ -159,12 +159,12 @@ fun CadenceTheme(content: @Composable () -> Unit) {
 object OshoMotion {
     val CrispEase: Easing = CadenceMotion.CrispEase
     val ExitEase: Easing = CadenceMotion.ExitEase
-    val PressSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 560f)
-    val DetentSpring = spring<Float>(dampingRatio = 0.90f, stiffness = 420f)
-    val SheetSpring = spring<Float>(dampingRatio = 1.0f, stiffness = 420f)
-    val SheetEnterSpring = spring<IntOffset>(dampingRatio = 1.0f, stiffness = 380f)
-    val DetailPushSpring = spring<IntOffset>(dampingRatio = 1.0f, stiffness = 400f)
-    val ListSpring = spring<IntOffset>(dampingRatio = 0.95f, stiffness = 440f)
+    val PressSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 580f)
+    val DetentSpring = spring<Float>(dampingRatio = 0.92f, stiffness = 460f)
+    val SheetSpring = spring<Float>(dampingRatio = 0.95f, stiffness = 450f)
+    val SheetEnterSpring = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 460f)
+    val DetailPushSpring = spring<IntOffset>(dampingRatio = 0.96f, stiffness = 480f)
+    val ListSpring = spring<IntOffset>(dampingRatio = 0.94f, stiffness = 460f)
     val LayoutSizeSpring = spring<IntSize>(dampingRatio = 1.0f, stiffness = 400f)
     const val FastFadeMs = CadenceMotion.StateMs
     const val TabEnterMs = CadenceMotion.TabSwitchMs
@@ -263,7 +263,7 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
             palette = it
             return@LaunchedEffect
         }
-        val extracted = withContext(Dispatchers.IO) {
+        val bmp = withContext(Dispatchers.IO) {
             runCatching {
                 val loader = Coil.imageLoader(context)
                 // Fast-path: extract swatch from already-cached bitmap if possible (0 disk/network work)
@@ -271,7 +271,7 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
                     loader.memoryCache?.get(MemoryCache.Key("${imageUrl}_$sz"))?.bitmap
                 }
                 if (cachedMem != null && cachedMem.config != Bitmap.Config.HARDWARE) {
-                    return@runCatching extractDarkSwatchColors(cachedMem)
+                    return@runCatching cachedMem
                 }
                 val req = ImageRequest.Builder(context)
                     .data(imageUrl)
@@ -281,9 +281,13 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
                     .allowHardware(false)
                     .build()
                 val res = loader.execute(req) as? SuccessResult ?: return@runCatching null
-                val bmp = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
-                extractDarkSwatchColors(bmp)
+                (res.drawable as? BitmapDrawable)?.bitmap
             }.getOrNull()
+        }
+        val extracted = bmp?.let {
+            withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { extractDarkSwatchColors(it) }.getOrNull()
+            }
         }
         if (extracted != null) {
             artworkPaletteCache.put(imageUrl, extracted)
@@ -291,4 +295,30 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
         }
     }
     return palette
+}
+
+suspend fun prewarmDynamicArtworkColors(context: android.content.Context, imageUrl: String?) {
+    if (imageUrl.isNullOrBlank() || artworkPaletteCache.get(imageUrl) != null) return
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val loader = Coil.imageLoader(context)
+            val cachedMem = listOf(160, 240, 320, 360, 720).firstNotNullOfOrNull { sz ->
+                loader.memoryCache?.get(MemoryCache.Key("${imageUrl}_$sz"))?.bitmap
+            }
+            if (cachedMem != null && cachedMem.config != Bitmap.Config.HARDWARE) {
+                artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(cachedMem))
+                return@runCatching
+            }
+            val req = ImageRequest.Builder(context)
+                .data(imageUrl)
+                .size(48)
+                .precision(Precision.INEXACT)
+                .diskCacheKey(imageUrl)
+                .allowHardware(false)
+                .build()
+            val res = loader.execute(req) as? SuccessResult ?: return@runCatching
+            val bmp = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
+            artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(bmp))
+        }
+    }
 }

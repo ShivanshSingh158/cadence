@@ -39,38 +39,6 @@ object CadenceTheme {
     val icons: CadenceIcons = CadenceIcons
 }
 
-private val CadenceMaterialDarkColors = darkColorScheme(
-    primary = DarkCadenceColors.primaryCta,
-    onPrimary = DarkCadenceColors.onPrimaryCta,
-    primaryContainer = DarkCadenceColors.accentMuted,
-    onPrimaryContainer = DarkCadenceColors.textPrimary,
-    secondary = DarkCadenceColors.accent,
-    onSecondary = DarkCadenceColors.onPrimaryCta,
-    background = DarkCadenceColors.canvas,
-    onBackground = DarkCadenceColors.textPrimary,
-    surface = DarkCadenceColors.surface1,
-    onSurface = DarkCadenceColors.textPrimary,
-    surfaceVariant = DarkCadenceColors.surface2,
-    onSurfaceVariant = DarkCadenceColors.textSecondary,
-    outline = DarkCadenceColors.divider,
-    error = DarkCadenceColors.error,
-    onError = DarkCadenceColors.onPrimaryCta
-)
-
-private val CadenceMaterialTypography = Typography(
-    displaySmall = DefaultCadenceTypography.display,
-    headlineMedium = DefaultCadenceTypography.pageTitle,
-    headlineSmall = DefaultCadenceTypography.sectionTitle,
-    titleMedium = DefaultCadenceTypography.mediaTitle,
-    titleSmall = DefaultCadenceTypography.mediaTitle,
-    bodyLarge = DefaultCadenceTypography.body,
-    bodyMedium = DefaultCadenceTypography.body,
-    bodySmall = DefaultCadenceTypography.metadata,
-    labelLarge = DefaultCadenceTypography.buttonLabel,
-    labelMedium = DefaultCadenceTypography.chipLabel,
-    labelSmall = DefaultCadenceTypography.microLabel
-)
-
 @Composable
 fun CadenceThemeProvider(
     colors: CadenceColorScheme = DarkCadenceColors,
@@ -81,6 +49,40 @@ fun CadenceThemeProvider(
     content: @Composable () -> Unit
 ) {
     val motionPrefs = rememberSystemMotionPreferences(localReducedMotionOverride)
+    val materialColors = androidx.compose.runtime.remember(colors) {
+        darkColorScheme(
+            primary = colors.primaryCta,
+            onPrimary = colors.onPrimaryCta,
+            primaryContainer = colors.accentMuted,
+            onPrimaryContainer = colors.textPrimary,
+            secondary = colors.accent,
+            onSecondary = colors.onPrimaryCta,
+            background = colors.canvas,
+            onBackground = colors.textPrimary,
+            surface = colors.surface1,
+            onSurface = colors.textPrimary,
+            surfaceVariant = colors.surface2,
+            onSurfaceVariant = colors.textSecondary,
+            outline = colors.divider,
+            error = colors.error,
+            onError = colors.onPrimaryCta
+        )
+    }
+    val materialTypography = androidx.compose.runtime.remember(typography) {
+        Typography(
+            displaySmall = typography.display,
+            headlineMedium = typography.pageTitle,
+            headlineSmall = typography.sectionTitle,
+            titleMedium = typography.mediaTitle,
+            titleSmall = typography.mediaTitle,
+            bodyLarge = typography.body,
+            bodyMedium = typography.body,
+            bodySmall = typography.metadata,
+            labelLarge = typography.buttonLabel,
+            labelMedium = typography.chipLabel,
+            labelSmall = typography.microLabel
+        )
+    }
     CompositionLocalProvider(
         LocalCadenceColors provides colors,
         LocalCadenceTypography provides typography,
@@ -90,8 +92,8 @@ fun CadenceThemeProvider(
         LocalReducedMotion provides motionPrefs.reducedMotion
     ) {
         MaterialTheme(
-            colorScheme = CadenceMaterialDarkColors,
-            typography = CadenceMaterialTypography,
+            colorScheme = materialColors,
+            typography = materialTypography,
             content = content
         )
     }

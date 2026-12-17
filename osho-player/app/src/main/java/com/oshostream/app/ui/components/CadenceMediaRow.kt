@@ -3,6 +3,8 @@ package com.oshostream.app.ui.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -57,8 +62,10 @@ fun CadenceMediaRow(
     onMoreClick: (() -> Unit)? = null,
     moreExpanded: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    onPressDown: (() -> Unit)? = null,
     trailingAction: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val currentOnPressDown by rememberUpdatedState(onPressDown)
     val colors = CadenceTheme.colors
     val spacing = CadenceTheme.spacing
     val active = isCurrent || isPlaying
@@ -86,6 +93,18 @@ fun CadenceMediaRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
+            .let { baseMod ->
+                if (onPressDown == null) {
+                    baseMod
+                } else {
+                    baseMod.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            currentOnPressDown?.invoke()
+                        }
+                    }
+                }
+            }
     ) {
         Row(
             modifier = Modifier

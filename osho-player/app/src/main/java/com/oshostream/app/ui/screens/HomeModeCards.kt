@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,10 +42,9 @@ import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.ui.components.CadenceArtwork
 import com.oshostream.app.ui.components.CadenceMediaAspectFrame
 import com.oshostream.app.ui.components.CadenceOverflowButton
+import com.oshostream.app.ui.components.isLandscapeVideoMedia
 import com.oshostream.app.ui.design.CadenceTheme
 import com.oshostream.app.ui.util.DisplayMetaFormatter
-import com.oshostream.app.ui.util.cleanEditorialTitle
-import com.oshostream.app.ui.util.formatMediaDuration
 
 @Composable
 internal fun HomeModeContextStrip(
@@ -154,13 +154,14 @@ internal fun HomeDiscourseTalkCard(
                 cornerRadius = 0.dp,
                 isCurrent = isCurrent,
                 isPlaying = isPlaying,
+                showHairline = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             )
             Surface(
                 color = colors.canvas.copy(alpha = 0.86f),
-                shape = CadenceTheme.shapes.control,
+                shape = CadenceTheme.shapes.pill,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(10.dp)
@@ -205,6 +206,7 @@ internal fun HomeDiscourseTalkCard(
                 text = cleanedTitle,
                 style = CadenceTheme.typography.mediaTitle,
                 color = if (isCurrent) colors.accent else colors.textPrimary,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -223,7 +225,8 @@ internal fun HomeDiscourseTalkCard(
                 )
                 CadenceOverflowButton(
                     itemTitle = cleanedTitle,
-                    onClick = onMoreClick
+                    onClick = onMoreClick,
+                    flushEnd = true
                 )
             }
         }
@@ -320,6 +323,7 @@ internal fun HomePodcastDropCard(
             cornerRadius = 0.dp,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
+            showHairline = false,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
@@ -332,6 +336,7 @@ internal fun HomePodcastDropCard(
                 text = cleanedTitle,
                 style = CadenceTheme.typography.mediaTitle,
                 color = if (isCurrent) colors.accent else colors.textPrimary,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(end = 6.dp)
@@ -374,7 +379,8 @@ internal fun HomePodcastDropCard(
                     }
                     CadenceOverflowButton(
                         itemTitle = cleanedTitle,
-                        onClick = onMoreClick
+                        onClick = onMoreClick,
+                        flushEnd = true
                     )
                 }
             }
@@ -385,6 +391,13 @@ internal fun HomePodcastDropCard(
 /**
  * Clean 2:3 book cover card for Audiobooks & Complete Book Series with author & language metadata.
  */
+internal fun isTruePortraitBookCover(book: DiscourseSeries): Boolean {
+    val u = book.imageUrl.orEmpty()
+    return u.contains("covers.openlibrary.org", ignoreCase = true) ||
+        u.contains("books.google.com", ignoreCase = true) ||
+        u.contains("googleusercontent.com", ignoreCase = true)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeBookCoverCard(
@@ -393,10 +406,15 @@ internal fun HomeBookCoverCard(
     isPlaying: Boolean,
     onOpen: () -> Unit,
     onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    usePortraitRatio: Boolean? = null
 ) {
     val colors = CadenceTheme.colors
     val cleanedTitle = DisplayMetaFormatter.sanitizeTitle(book.title)
+        .substringBefore("—")
+        .substringBefore(" - ")
+        .trim()
+        .ifBlank { DisplayMetaFormatter.sanitizeTitle(book.title) }
     val rawAuthor = book.channelName
         ?.substringBefore('•')
         ?.trim()
@@ -404,14 +422,20 @@ internal fun HomeBookCoverCard(
         ?.let { DisplayMetaFormatter.sanitizeTitle(it) }
         ?: "Audiobook"
     val metaLine = DisplayMetaFormatter.formatBookMeta(
-        author = rawAuthor,
+        author = "",
         episodeCount = book.episodeCount,
         language = book.language
     )
 
+    val effectiveSource = inferSourceTypeFromSlug(book.slug, book.sourceType)
+    val nativePortrait = isTruePortraitBookCover(book)
+    val isPortraitBook = usePortraitRatio ?: (nativePortrait || book.imageUrl.isNullOrBlank())
+    val cardWidth = if (isPortraitBook) 144.dp else 216.dp
+    val frameAspect = if (isPortraitBook) 2f / 3f else 16f / 9f
+
     Column(
         modifier = modifier
-            .width(148.dp)
+            .width(cardWidth)
             .clip(CadenceTheme.shapes.card)
             .combinedClickable(
                 onClick = onOpen,
@@ -420,24 +444,25 @@ internal fun HomeBookCoverCard(
     ) {
         CadenceMediaAspectFrame(
             imageUrl = book.imageUrl,
-            sourceType = inferSourceTypeFromSlug(book.slug, book.sourceType),
+            sourceType = effectiveSource,
             fallbackTitle = cleanedTitle,
-            isContainerLandscape = false,
+            isContainerLandscape = !isPortraitBook,
             slug = book.slug,
-            fitContent = false,
+            fitContent = !isPortraitBook && nativePortrait,
             cornerRadius = CadenceTheme.shapes.artworkRadius,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
+                .aspectRatio(frameAspect)
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = cleanedTitle,
             style = CadenceTheme.typography.mediaTitle,
             color = if (isCurrent) colors.accent else colors.textPrimary,
-            maxLines = 2,
+            minLines = 1,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(2.dp))
@@ -445,6 +470,7 @@ internal fun HomeBookCoverCard(
             text = rawAuthor,
             style = CadenceTheme.typography.metadata,
             color = colors.textSecondary,
+            minLines = 1,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -457,13 +483,15 @@ internal fun HomeBookCoverCard(
                 text = metaLine,
                 style = CadenceTheme.typography.microLabel,
                 color = colors.textMuted,
+                minLines = 1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             CadenceOverflowButton(
                 itemTitle = cleanedTitle,
-                onClick = onMoreClick
+                onClick = onMoreClick,
+                flushEnd = true
             )
         }
     }

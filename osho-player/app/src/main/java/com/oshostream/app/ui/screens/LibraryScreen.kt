@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -88,6 +90,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +136,8 @@ import com.oshostream.app.ui.components.CadenceOverflowButton
 import com.oshostream.app.ui.components.CadenceSecondaryButton
 import com.oshostream.app.ui.components.DiscourseArtwork
 import com.oshostream.app.ui.design.CadenceTheme
+import com.oshostream.app.ui.design.cadenceBoundedWidth
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 import com.oshostream.app.ui.design.LocalBottomDockInset
 import com.oshostream.app.ui.design.rememberCadenceScreenGutter
 import com.oshostream.app.ui.components.OshoActionPill
@@ -163,6 +169,7 @@ import com.oshostream.app.ui.theme.OshoMotion
 import com.oshostream.app.ui.theme.OshoRadius
 import com.oshostream.app.ui.theme.OshoSpacing
 import com.oshostream.app.ui.theme.OshoTypography
+import com.oshostream.app.ui.util.DisplayMetaFormatter
 import com.oshostream.app.ui.util.QuoteCardSharer
 import com.oshostream.app.ui.util.formatDuration
 import com.oshostream.app.ui.util.formatRemaining
@@ -281,6 +288,10 @@ fun LibraryScreen(
     onRestoreBackupOrOpmlUri: (android.net.Uri) -> Unit = {},
     onShareSeries: (DiscourseSeries) -> Unit = {},
     onSharePlaylist: (CustomPlaylistEntity, List<DiscourseEpisode>) -> Unit = { _, _ -> },
+    onShareBookmarkQuote: ((BookmarkEntity) -> Unit)? = null,
+    onLinkYouTubeAccount: (cookieHeader: String, label: String) -> Unit = { _, _ -> },
+    onDisconnectYouTubeAccount: () -> Unit = {},
+    onSyncYouTubeLibrary: () -> Unit = {},
     openSettingsTick: Int = 0
 ) {
     val context = LocalContext.current
@@ -311,7 +322,6 @@ fun LibraryScreen(
 
     var historySubMode by rememberSaveable { mutableStateOf("active") }
     var savedChannelMode by rememberSaveable { mutableStateOf("all") }
-    var savedSubFilter by remember { mutableStateOf("all") }
     var bookmarkSubFilter by remember { mutableStateOf("all") }
 
     val normalizedTabKey = when (selectedTabKey) {
@@ -358,7 +368,6 @@ fun LibraryScreen(
         continueListening,
         followedChannels,
         savedSeries,
-        savedSubFilter,
         customPlaylists,
         pinnedItemKeys,
         downloads,
@@ -376,7 +385,7 @@ fun LibraryScreen(
             }
             val activeBase = incompleteBase.filter { p ->
                 val remMs = if (p.durationMs > 0L) (p.durationMs - p.positionMs) else Long.MAX_VALUE
-                p.positionMs >= 15_000L && remMs > 45_000L && p.lastPlayedAt >= resumeCutoff
+                p.positionMs >= 60_000L && remMs > 45_000L && p.lastPlayedAt >= resumeCutoff
             }
             val staleBase = incompleteBase.filter { it !in activeBase }
             val activeSorted = when (sortMode) {
@@ -404,15 +413,7 @@ fun LibraryScreen(
             }
 
             val savedBase = savedSeries.filter { s ->
-                val src = sourceFromSlug(s.seriesSlug, "")
-                val subMatch = when (savedSubFilter) {
-                    "osho" -> src == ContentSource.OSHO_WORLD
-                    "audiobooks" -> src == ContentSource.YOUTUBE_VIDEO || s.seriesSlug.startsWith("yts:")
-                    "hindi" -> s.language.contains("hindi", true)
-                    "english" -> s.language.contains("english", true)
-                    else -> true
-                }
-                subMatch && (q.isBlank() || s.title.lowercase().contains(q) || s.language.lowercase().contains(q))
+                q.isBlank() || s.title.lowercase().contains(q) || s.language.lowercase().contains(q)
             }
             val savedSorted = when (sortMode) {
                 LibrarySortMode.TITLE -> savedBase.sortedBy { it.title.lowercase() }
@@ -547,12 +548,19 @@ fun LibraryScreen(
     val filteredBookmarks = derivedLists.filteredBookmarks
     val expandedSeriesGroups = remember { mutableStateMapOf<String, Boolean>() }
 
-    Column(
+    val libraryWindowMetrics = rememberCadenceWindowMetrics()
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(OshoColors.CanvasObsidian)
-            .statusBarsPadding()
+            .statusBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .cadenceBoundedWidth(libraryWindowMetrics.contentMaxWidth)
+                .fillMaxHeight()
+        ) {
         Spacer(modifier = Modifier.height(10.dp))
         OshoTopTabHeader(
             title = "Your Library",
@@ -594,7 +602,7 @@ fun LibraryScreen(
             OshoInlineSearchField(
                 value = libraryQuery,
                 onValueChange = { libraryQuery = it },
-                placeholder = "Filter library, talks, channels, or bookmarks...",
+                placeholder = "Search your library...",
                 modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter, vertical = 10.dp)
             )
         }
@@ -624,38 +632,50 @@ fun LibraryScreen(
                     color = OshoColors.SurfaceControlTint,
                     shape = CircleShape,
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(CircleShape)
                         .oshoPressClickable(pressedScale = 0.94f) { showSortSheet = true }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Default.SwapVert, contentDescription = "Sort", tint = Color.White, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = sortMode.shortLabel + if (sortDescending) " ↓" else " ↑",
+                            text = sortMode.shortLabel,
                             color = OshoColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                        Icon(
+                            imageVector = if (sortDescending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                            contentDescription = if (sortDescending) "Descending" else "Ascending",
+                            tint = OshoColors.TextSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
-                Surface(
-                    color = if (isGridView) Color.White else OshoColors.SurfaceControlTint,
-                    shape = CircleShape,
+                Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .oshoPressClickable(pressedScale = 0.92f) { onToggleGridView() }
+                        .oshoPressClickable(pressedScale = 0.92f) { onToggleGridView() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                            contentDescription = "Switch view",
-                            tint = if (isGridView) OshoColors.CanvasObsidian else Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    Surface(
+                        color = if (isGridView) Color.White else OshoColors.SurfaceControlTint,
+                        shape = CircleShape,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                                contentDescription = "Switch view",
+                                tint = if (isGridView) OshoColors.CanvasObsidian else Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -771,84 +791,110 @@ fun LibraryScreen(
                         // Rule of One: Compact Smart Collections (Zero duplicate hero cards or 19-row unfinished dumps)
                         val resumePick = activeProgress.firstOrNull { it.episodeSlug != activeEpisodeSlug }
                             ?: activeProgress.firstOrNull()
-                        val showSmartBlock = resumePick != null || bookmarks.isNotEmpty() || downloads.isNotEmpty() || downloadProgressMap.isNotEmpty()
+                        val listenLaterList = tracksByPlaylist[com.oshostream.app.data.local.LISTEN_LATER_PLAYLIST_ID].orEmpty()
+                        val showSmartBlock = resumePick != null || listenLaterList.isNotEmpty() || bookmarks.isNotEmpty() || downloads.isNotEmpty() || downloadProgressMap.isNotEmpty()
                         if (showSmartBlock) {
                             item(key = "all_smart_folders") {
+                                val smartTiles = buildList<@Composable (Modifier) -> Unit> {
+                                    if (listenLaterList.isNotEmpty()) {
+                                        add { mod ->
+                                            CompactSmartTile(
+                                                title = "Listen Later",
+                                                subtitle = "${listenLaterList.size} saved",
+                                                icon = Icons.Default.Bookmark,
+                                                accentBg = Color(0xFF1F3347),
+                                                onClick = { onOpenPlaylist(com.oshostream.app.data.local.LISTEN_LATER_PLAYLIST_ID) },
+                                                modifier = mod
+                                            )
+                                        }
+                                    }
+                                    if (resumePick != null) {
+                                        val isResumeCurrent = resumePick.episodeSlug == activeEpisodeSlug
+                                        val remText = formatRemaining(resumePick.positionMs, resumePick.durationMs)
+                                        val resumeSub = if (!isResumeCurrent && remText.isNotBlank()) remText else "${activeProgress.size} active"
+                                        add { mod ->
+                                            CompactSmartTile(
+                                                title = "Continue",
+                                                subtitle = resumeSub,
+                                                icon = Icons.Default.History,
+                                                accentBg = Color(0xFF1F3A3D),
+                                                isCurrent = isResumeCurrent,
+                                                onClick = { onSelectTabKey("progress") },
+                                                onQuickAction = {
+                                                    if (isResumeCurrent) onTogglePlayPause() else onResumeProgress(resumePick)
+                                                },
+                                                modifier = mod
+                                            )
+                                        }
+                                    }
+                                    if (bookmarks.isNotEmpty()) {
+                                        add { mod ->
+                                            CompactSmartTile(
+                                                title = "Moments",
+                                                subtitle = "${bookmarks.size} saved",
+                                                icon = Icons.Default.Bookmark,
+                                                accentBg = Color(0xFF2B2444),
+                                                onClick = { onSelectTabKey("moments") },
+                                                modifier = mod
+                                            )
+                                        }
+                                    }
+                                    if (downloads.isNotEmpty() || downloadProgressMap.isNotEmpty()) {
+                                        val dlSub = if (downloadProgressMap.isNotEmpty()) {
+                                            "${downloadProgressMap.size} active"
+                                        } else {
+                                            "${downloads.size} • %.0f MB".format(downloadsTotalMb)
+                                        }
+                                        add { mod ->
+                                            CompactSmartTile(
+                                                title = "Downloads",
+                                                subtitle = dlSub,
+                                                icon = Icons.Default.DownloadDone,
+                                                accentBg = Color(0xFF1A3A2B),
+                                                onClick = { onSelectTabKey("downloads") },
+                                                modifier = mod
+                                            )
+                                        }
+                                    }
+                                }
                                 Column(
                                     modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (resumePick != null) {
-                                        val isResumeCurrent = resumePick.episodeSlug == activeEpisodeSlug
-                                        val remText = formatRemaining(resumePick.positionMs, resumePick.durationMs)
-                                        val latestOwner = resumePick.episodeTitle
-                                        val resumeSub = buildString {
-                                            append("${activeProgress.size} in progress")
-                                            if (!isResumeCurrent && latestOwner.isNotBlank()) {
-                                                append(" • $latestOwner")
-                                                if (remText.isNotBlank()) append(" ($remText)")
+                                    val smartCols = libraryWindowMetrics.gridColumns.coerceAtMost(4)
+                                    smartTiles.chunked(smartCols).forEach { rowTiles ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowTiles.forEach { renderTile ->
+                                                renderTile(Modifier.weight(1f))
+                                            }
+                                            repeat(smartCols - rowTiles.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
-                                        SmartPinnedLibraryRow(
-                                            title = "Resume Listening",
-                                            subtitle = resumeSub,
-                                            icon = Icons.Default.History,
-                                            accentBg = Color(0xFF1F3A3D),
-                                            imageUrl = resumePick.imageUrl,
-                                            isCurrent = isResumeCurrent,
-                                            isPlaying = isResumeCurrent && isPlayerPlaying,
-                                            onClick = { onSelectTabKey("progress") },
-                                            trailingAction = {
-                                                OshoPlayCircleButton(
-                                                    isPlaying = isResumeCurrent && isPlayerPlaying,
-                                                    isCurrent = isResumeCurrent,
-                                                    onClick = {
-                                                        if (isResumeCurrent) onTogglePlayPause() else onResumeProgress(resumePick)
-                                                    }
-                                                )
-                                            }
-                                        )
-                                    }
-                                    if (bookmarks.isNotEmpty()) {
-                                        SmartPinnedLibraryRow(
-                                            title = "Saved Moments",
-                                            subtitle = "${bookmarks.size} timestamped insight${if (bookmarks.size == 1) "" else "s"}",
-                                            icon = Icons.Default.Bookmark,
-                                            accentBg = Color(0xFF2B2444),
-                                            onClick = { onSelectTabKey("moments") }
-                                        )
-                                    }
-                                    if (downloads.isNotEmpty() || downloadProgressMap.isNotEmpty()) {
-                                        val dlSub = if (downloadProgressMap.isNotEmpty()) {
-                                            "${downloadProgressMap.size} downloading • ${downloads.size} ready (%.0f MB)".format(downloadsTotalMb)
-                                        } else {
-                                            "${downloads.size} offline talk${if (downloads.size == 1) "" else "s"} • %.0f MB".format(downloadsTotalMb)
-                                        }
-                                        SmartPinnedLibraryRow(
-                                            title = "Downloads",
-                                            subtitle = dlSub,
-                                            icon = Icons.Default.DownloadDone,
-                                            accentBg = Color(0xFF1A3A2B),
-                                            onClick = { onSelectTabKey("downloads") }
-                                        )
                                     }
                                 }
                             }
                         }
 
-                        if (filteredPlaylists.isNotEmpty()) {
+                        val allTabPlaylists = filteredPlaylists.filterNot {
+                            it.playlistId == com.oshostream.app.data.local.LISTEN_LATER_PLAYLIST_ID
+                        }
+                        if (allTabPlaylists.isNotEmpty()) {
                             item(key = "hdr_all_playlists") {
                                 OshoSectionHeader(
-                                    title = "Playlists (${filteredPlaylists.size})",
-                                    actionLabel = if (filteredPlaylists.size > 4) "See all" else "+ New",
+                                    title = "Playlists (${allTabPlaylists.size})",
+                                    actionLabel = if (allTabPlaylists.size > 4) "See all" else "+ New",
                                     onActionClick = {
-                                        if (filteredPlaylists.size > 4) onSelectTabKey("playlists")
+                                        if (allTabPlaylists.size > 4) onSelectTabKey("playlists")
                                         else showCreatePlaylistSheet = true
                                     }
                                 )
                             }
                             items(
-                                filteredPlaylists,
+                                allTabPlaylists.take(4),
                                 key = { "all_pl_${it.playlistId}" },
                                 contentType = { "library_playlist" }
                             ) { pl ->
@@ -868,14 +914,148 @@ fun LibraryScreen(
                             }
                         }
 
-                        if (unifiedCollection.isNotEmpty()) {
-                            item(key = "hdr_all_collection") {
-                                OshoSectionHeader("Shows & Books (${unifiedCollection.size})")
+                        val allTabChannels = unifiedCollection.filter { it.followedChannel != null }
+                        val allTabBooks = unifiedCollection.filter {
+                            it.followedChannel == null &&
+                                (it.slug.startsWith("yts:") || it.slug.startsWith("audiobook:") || it.title.contains("audiobook", ignoreCase = true))
+                        }
+                        val allTabSeries = unifiedCollection.filter {
+                            it.followedChannel == null &&
+                                !(it.slug.startsWith("yts:") || it.slug.startsWith("audiobook:") || it.title.contains("audiobook", ignoreCase = true))
+                        }
+
+                        if (allTabChannels.isNotEmpty()) {
+                            item(key = "hdr_all_channels") {
+                                OshoSectionHeader(
+                                    title = "Followed Channels",
+                                    actionLabel = if (allTabChannels.size > 4) "See all" else null,
+                                    onActionClick = {
+                                        savedChannelMode = "channels"
+                                        onSelectTabKey("saved")
+                                    }
+                                )
+                            }
+                            item(key = "all_channels_strip") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    items(allTabChannels, key = { "ch_strip_${it.slug}" }) { entry ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(76.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .combinedClickable(
+                                                    onClick = { onOpenSeries(entry.series) },
+                                                    onLongClick = { contextCollectionEntry = entry }
+                                                )
+                                                .padding(vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(64.dp)
+                                                    .clip(CircleShape)
+                                                    .background(OshoColors.SurfaceCardL1)
+                                            ) {
+                                                DiscourseArtwork(
+                                                    imageUrl = entry.imageUrl,
+                                                    sourceType = entry.sourceType,
+                                                    fallbackTitle = entry.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    cornerRadius = 180
+                                                )
+                                            }
+                                            Text(
+                                                text = entry.title,
+                                                color = OshoColors.TextPrimary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (allTabBooks.isNotEmpty()) {
+                            item(key = "hdr_all_books") {
+                                OshoSectionHeader(
+                                    title = "Saved Books (${allTabBooks.size})",
+                                    actionLabel = if (allTabBooks.size > 4) "See all" else null,
+                                    onActionClick = {
+                                        savedChannelMode = "books"
+                                        onSelectTabKey("saved")
+                                    }
+                                )
+                            }
+                            item(key = "all_books_strip") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(allTabBooks, key = { "book_strip_${it.slug}" }) { entry ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(114.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .combinedClickable(
+                                                    onClick = { onOpenSeries(entry.series) },
+                                                    onLongClick = { contextCollectionEntry = entry }
+                                                ),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            DiscourseArtwork(
+                                                imageUrl = entry.imageUrl,
+                                                sourceType = entry.sourceType,
+                                                fallbackTitle = entry.title,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(2f / 3f),
+                                                cornerRadius = 8
+                                            )
+                                            Text(
+                                                text = DisplayMetaFormatter.sanitizeTitle(entry.title),
+                                                color = OshoColors.TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 16.sp
+                                            )
+                                            Text(
+                                                text = entry.subtitle,
+                                                color = OshoColors.TextSecondary,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (allTabSeries.isNotEmpty()) {
+                            item(key = "hdr_all_series") {
+                                OshoSectionHeader(
+                                    title = "Saved Series & Shows (${allTabSeries.size})",
+                                    actionLabel = if (allTabSeries.size > 4) "See all" else null,
+                                    onActionClick = {
+                                        savedChannelMode = "series"
+                                        onSelectTabKey("saved")
+                                    }
+                                )
                             }
                             if (gridMode) {
                                 item(key = "all_collection_grid") {
                                     UnifiedCollectionGrid(
-                                        entries = unifiedCollection,
+                                        entries = allTabSeries,
                                         pinnedItemKeys = pinnedItemKeys,
                                         activeEpisodeSlug = activeEpisodeSlug,
                                         activeSeriesSlug = activeSeriesSlug,
@@ -889,7 +1069,7 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(unifiedCollection, key = { "col_${it.slug}" }) { entry ->
+                                items(allTabSeries, key = { "col_${it.slug}" }) { entry ->
                                     val isItemActive = isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
                                     UnifiedCollectionRow(
                                         entry = entry,
@@ -906,7 +1086,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        val hasNoVisibleAllContent = filteredPlaylists.isEmpty() && unifiedCollection.isEmpty() && !showSmartBlock
+                        val hasNoVisibleAllContent = allTabPlaylists.isEmpty() && unifiedCollection.isEmpty() && !showSmartBlock
                         if (hasNoVisibleAllContent && q.isNotBlank()) {
                             item(key = "empty_all_search") {
                                 OshoEmptyState(
@@ -941,7 +1121,7 @@ fun LibraryScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Create custom playlists, follow thinkers & podcasts via RSS, or save your favorite books.",
+                                            text = "Create playlists, follow channels & podcasts, or save books to listen anytime.",
                                             color = OshoColors.TextSecondary,
                                             fontSize = 13.sp,
                                             lineHeight = 18.sp,
@@ -959,7 +1139,7 @@ fun LibraryScreen(
                                                 modifier = Modifier.weight(1f).height(44.dp)
                                             )
                                             OshoActionPill(
-                                                label = "Add RSS",
+                                                label = "Add Podcast",
                                                 icon = Icons.Default.Podcasts,
                                                 filled = false,
                                                 onClick = { showRssGlobalSheet = true },
@@ -1047,12 +1227,19 @@ fun LibraryScreen(
                     }
 
                     "saved" -> {
+                        val booksList = filteredSaved.filter {
+                            it.seriesSlug.startsWith("yts:") ||
+                                it.seriesSlug.startsWith("audiobook:") ||
+                                it.title.contains("audiobook", ignoreCase = true)
+                        }
+                        val seriesAndShowsList = filteredSaved.filterNot { it in booksList }
                         item(key = "saved_sub_filters") {
                             OshoFilterChipRow(
                                 items = listOf(
                                     "all" to "All (${unifiedCollection.size})",
                                     "channels" to "Channels (${followedChannels.size})",
-                                    "series" to "Books & Series (${savedSeries.size})"
+                                    "series" to "Series & Shows (${seriesAndShowsList.size})",
+                                    "books" to "Books (${booksList.size})"
                                 ),
                                 selectedKey = savedChannelMode,
                                 onSelect = { savedChannelMode = it },
@@ -1102,9 +1289,10 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                        } else if (savedChannelMode == "series") {
-                        if (filteredSaved.isNotEmpty()) {
-                            val entries = filteredSaved.map { s ->
+                        } else if (savedChannelMode == "books" || savedChannelMode == "series" || savedChannelMode == "shows") {
+                        val subTarget = if (savedChannelMode == "books") booksList else seriesAndShowsList
+                        if (subTarget.isNotEmpty()) {
+                            val entries = subTarget.map { s ->
                                 val src = sourceFromSlug(s.seriesSlug, "")
                                 val seriesObj = DiscourseSeries(
                                     slug = s.seriesSlug,
@@ -1182,8 +1370,8 @@ fun LibraryScreen(
                             item(key = "empty_saved") {
                                 OshoEmptyState(
                                     icon = Icons.Default.Bookmark,
-                                    title = "No saved series or books",
-                                    subtitle = "Tap + Save on any series or Audiobook to pin it to your library."
+                                    title = "No saved shows or books",
+                                    subtitle = "Tap Follow on any show, audiobook, or discourse series to keep it in your library."
                                 )
                             }
                         }
@@ -1270,7 +1458,7 @@ fun LibraryScreen(
                                 OshoEmptyState(
                                     icon = Icons.Default.Podcasts,
                                     title = "No followed channels yet",
-                                    subtitle = "Tap + Follow on any channel in Home → Channels or Add RSS to keep your podcasts here."
+                                    subtitle = "Follow any channel in Home or Search, or add an RSS feed, to keep your podcasts here."
                                 )
                             }
                         }
@@ -1440,7 +1628,7 @@ fun LibraryScreen(
                                             }
                                             IconButton(
                                                 onClick = { deleteGroupCandidate = seriesTitle to eps.map { it.episodeSlug } },
-                                                modifier = Modifier.size(34.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(Icons.Default.DeleteSweep, contentDescription = "Remove folder offline", tint = OshoColors.TextSecondary, modifier = Modifier.size(19.dp))
                                             }
@@ -1506,7 +1694,7 @@ fun LibraryScreen(
                                                     Spacer(modifier = Modifier.width(10.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            dl.episodeTitle,
+                                                            DisplayMetaFormatter.sanitizeTitle(dl.episodeTitle),
                                                             color = if (isDlCurrent) OshoColors.AccentGlow else OshoColors.TextPrimary,
                                                             fontWeight = FontWeight.Medium,
                                                             fontSize = 13.5.sp,
@@ -1515,7 +1703,7 @@ fun LibraryScreen(
                                                         )
                                                         Text(mb, style = OshoTypography.meta.merge(OshoTypography.tabular))
                                                     }
-                                                    IconButton(onClick = { onDeleteDownload(dl.episodeSlug) }, modifier = Modifier.size(32.dp)) {
+                                                    IconButton(onClick = { onDeleteDownload(dl.episodeSlug) }, modifier = Modifier.size(48.dp)) {
                                                         Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = OshoColors.TextSecondary, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
@@ -1627,7 +1815,7 @@ fun LibraryScreen(
                                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 IconButton(
                                                     onClick = { editingBookmark = bm },
-                                                    modifier = Modifier.size(36.dp)
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(Icons.Default.Edit, contentDescription = "Edit Note", tint = OshoColors.TextSecondary, modifier = Modifier.size(17.dp))
                                                 }
@@ -1635,19 +1823,25 @@ fun LibraryScreen(
                                                     onClick = {
                                                         clipboard.setText(AnnotatedString("\"${bm.note}\" — ${bm.episodeTitle} (${formatDuration(bm.timestampMs)})"))
                                                     },
-                                                    modifier = Modifier.size(36.dp)
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = OshoColors.TextSecondary, modifier = Modifier.size(17.dp))
                                                 }
                                                 IconButton(
-                                                    onClick = { QuoteCardSharer.shareQuoteImage(context, bm.note, bm.episodeTitle, bm.seriesTitle) },
-                                                    modifier = Modifier.size(36.dp)
+                                                    onClick = {
+                                                        if (onShareBookmarkQuote != null) {
+                                                            onShareBookmarkQuote(bm)
+                                                        } else {
+                                                            QuoteCardSharer.shareQuoteImage(context, bm.note, bm.episodeTitle, bm.seriesTitle)
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(Icons.Default.Share, contentDescription = "Share Quote Card", tint = OshoColors.TextSecondary, modifier = Modifier.size(17.dp))
                                                 }
                                                 IconButton(
                                                     onClick = { onDeleteBookmark(bm.id) },
-                                                    modifier = Modifier.size(36.dp)
+                                                    modifier = Modifier.size(48.dp)
                                                 ) {
                                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = OshoColors.TextSecondary, modifier = Modifier.size(18.dp))
                                                 }
@@ -1663,6 +1857,7 @@ fun LibraryScreen(
         }
         OshoStickyTopScrim(modifier = Modifier.align(Alignment.TopCenter))
         }
+    }
     }
 
     // ─── Modals & Sheets ─────────────────────────────────────────────────────────────────────────────
@@ -2035,7 +2230,7 @@ fun LibraryScreen(
                 }
             )
             OshoSheetOptionRow(
-                label = if (isCh) "Unfollow Channel" else "Remove from Saved",
+                label = if (isCh) "Unfollow Channel" else "Unfollow Show",
                 icon = Icons.Default.DeleteOutline,
                 destructive = true,
                 onClick = {
@@ -2094,10 +2289,14 @@ fun LibraryScreen(
                         icon = Icons.Default.Share,
                         filled = false,
                         onClick = {
-                            val src = sourceFromSlug(bm.episodeSlug, "")
+                            val cleanNote = draft.ifBlank { bm.note }
+                            if (onShareBookmarkQuote != null) {
+                                onShareBookmarkQuote(bm.copy(note = cleanNote))
+                            } else {
+                                val src = sourceFromSlug(bm.episodeSlug, "")
                                 QuoteCardSharer.shareQuoteImage(
                                     context = context,
-                                    quote = draft.ifBlank { bm.note },
+                                    quote = cleanNote,
                                     episodeTitle = bm.episodeTitle,
                                     seriesTitle = "${
                                         bm.seriesTitle.ifBlank {
@@ -2106,6 +2305,7 @@ fun LibraryScreen(
                                     } • ${formatDuration(bm.timestampMs)}",
                                     creatorName = bm.seriesTitle.ifBlank { "Cadence" }
                                 )
+                            }
                         }
                     )
                     OshoActionPill(
@@ -2161,13 +2361,13 @@ fun LibraryScreen(
 
     if (showCreateMenuSheet) {
         OshoBottomSheet(
-            title = "Create or Add",
-            subtitle = "Build your spoken audio library",
+            title = "Add to Library",
+            subtitle = "Create a playlist or follow a podcast",
             onDismiss = { showCreateMenuSheet = false }
         ) {
             OshoSheetOptionRow(
-                label = "Create Playlist",
-                subtitle = "Collect talks, books & podcast episodes in one flow",
+                label = "New Playlist",
+                subtitle = "Group talks, books & episodes in one place",
                 icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                 onClick = {
                     showCreateMenuSheet = false
@@ -2175,8 +2375,8 @@ fun LibraryScreen(
                 }
             )
             OshoSheetOptionRow(
-                label = "Add Podcast RSS / OPML",
-                subtitle = "Subscribe directly via feed URL or import OPML",
+                label = "Add Podcast Link",
+                subtitle = "Paste a podcast link or import your podcast list",
                 icon = Icons.Default.Podcasts,
                 onClick = {
                     showCreateMenuSheet = false
@@ -2192,7 +2392,7 @@ fun LibraryScreen(
         var starterMode by remember { mutableStateOf("empty") }
         OshoBottomSheet(
             title = "New Playlist",
-            subtitle = "Name your playlist — next you'll add talks right away",
+            subtitle = "Name it — next you'll open the full playlist to add talks",
             onDismiss = { showCreatePlaylistSheet = false }
         ) {
             Column(
@@ -2205,7 +2405,7 @@ fun LibraryScreen(
                     value = plName,
                     onValueChange = { plName = it },
                     label = { Text("Playlist name") },
-                    placeholder = { Text("e.g. Morning Clarity", color = OshoColors.TextSecondary) },
+                    placeholder = { Text("e.g. Morning Meditation", color = OshoColors.TextSecondary) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -2221,8 +2421,8 @@ fun LibraryScreen(
                 OutlinedTextField(
                     value = plDesc,
                     onValueChange = { plDesc = it },
-                    label = { Text("Description (optional)") },
-                    placeholder = { Text("Optional note or theme", color = OshoColors.TextSecondary) },
+                    label = { Text("Short note (optional)") },
+                    placeholder = { Text("What is this playlist for?", color = OshoColors.TextSecondary) },
                     singleLine = false,
                     maxLines = 3,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -2240,9 +2440,9 @@ fun LibraryScreen(
                     Text("START WITH", style = OshoTypography.microBadge, color = OshoColors.TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
-                            "empty" to "Pick Manually",
-                            "recent" to "Recent Listens",
-                            "saved" to "Suggested Mix"
+                            "empty" to "Empty",
+                            "recent" to "Recent Talks",
+                            "saved" to "Suggested"
                         ).forEach { (modeKey, modeLabel) ->
                             OshoSelectableChip(
                                 label = modeLabel,
@@ -2257,7 +2457,7 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.End
                 ) {
                     OshoPrimaryButton(
-                        label = "Create & Add Talks",
+                        label = "Create Playlist",
                         leadingIcon = Icons.Default.Check,
                         enabled = plName.isNotBlank(),
                         onClick = {
@@ -2505,11 +2705,16 @@ fun LibraryScreen(
             },
             onExportBackupUri = onExportBackupUri,
             onRestoreBackupOrOpmlUri = onRestoreBackupOrOpmlUri,
+            onLinkYouTubeAccount = onLinkYouTubeAccount,
+            onDisconnectYouTubeAccount = onDisconnectYouTubeAccount,
+            onSyncYouTubeLibrary = onSyncYouTubeLibrary,
             onDismiss = { showSettingsSheet = false }
         )
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OshoAppSettingsSheet(
     settings: AppSettingsState,
@@ -2524,319 +2729,654 @@ fun OshoAppSettingsSheet(
     onExportBackupUri: (android.net.Uri) -> Unit = {},
     onRestoreBackupOrOpmlUri: (android.net.Uri) -> Unit = {},
     onOpenCloudConfig: (() -> Unit)? = null,
+    onLinkYouTubeAccount: (cookieHeader: String, label: String) -> Unit = { _, _ -> },
+    onDisconnectYouTubeAccount: () -> Unit = {},
+    onSyncYouTubeLibrary: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var settingsTab by rememberSaveable { mutableStateOf("playback") }
+    val colors = CadenceTheme.colors
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsQuery by remember { mutableStateOf("") }
+    var expandedPicker by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmResetDefaults by remember { mutableStateOf(false) }
+    var confirmYouTubeDisconnect by remember { mutableStateOf(false) }
+    var showYouTubeAuthSheet by remember { mutableStateOf(false) }
     val backupExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let(onExportBackupUri) }
     val backupOrOpmlImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onRestoreBackupOrOpmlUri) }
-    OshoBottomSheet(
-        title = "Settings",
-        subtitle = "Playback, audio clarity, downloads, discovery & advanced",
-        onDismiss = onDismiss
-    ) {
-        OshoFilterChipRow(
-            items = listOf(
-                "playback" to "Playback",
-                "audio" to "Audio & Video",
-                "storage" to "Downloads",
-                "discovery" to "Discovery",
-                "advanced" to "Advanced"
-            ),
-            selectedKey = settingsTab,
-            onSelect = { settingsTab = it }
+
+    val sq = settingsQuery.trim()
+    fun matches(vararg terms: String): Boolean =
+        sq.isBlank() || terms.any { it.contains(sq, ignoreCase = true) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
-        Spacer(modifier = Modifier.height(10.dp))
+    ) {
+        BackHandler {
+            when {
+                searchOpen -> {
+                    searchOpen = false
+                    settingsQuery = ""
+                }
+                else -> onDismiss()
+            }
+        }
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .background(colors.canvas)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
         ) {
-            when (settingsTab) {
-                "playback" -> {
-                    SettingsGroupHeader("PLAYBACK BEHAVIOR")
-                    SettingToggleRow(
-                        title = "Smart Rewind",
-                        subtitle = "Rewind 7s when resuming after a long pause",
-                        checked = settings.smartRewind
-                    ) { v -> onUpdateSettings { it.copy(smartRewind = v) } }
-
-                    SettingToggleRow(
-                        title = "Continuous Play (Up Next Radio)",
-                        subtitle = "Automatically queue related talks when an episode ends",
-                        checked = settings.continuousPlay
-                    ) { v -> onUpdateSettings { it.copy(continuousPlay = v) } }
-
-                    SettingToggleRow(
-                        title = "Remember Speed Per Series",
-                        subtitle = "Save separate playback speeds per show (e.g. 1.5x podcasts, 1.0x talks)",
-                        checked = settings.rememberPerSeriesSpeed
-                    ) { v -> onUpdateSettings { it.copy(rememberPerSeriesSpeed = v) } }
-
-                    SettingToggleRow(
-                        title = "Skip Podcast Sponsors & Intros",
-                        subtitle = "Automatically skip SponsorBlock segments with instant Undo",
-                        checked = settings.sponsorBlockEnabled
-                    ) { v -> onUpdateSettings { it.copy(sponsorBlockEnabled = v) } }
-
-                    SettingsGroupHeader("DEFAULTS")
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Skip Intervals (Back / Forward)", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(10, 15).forEach { sec ->
-                                OshoSelectableChip(
-                                    label = "-${sec}s",
-                                    selected = settings.skipBackSec == sec,
-                                    tabular = true,
-                                    onClick = { onUpdateSettings { it.copy(skipBackSec = sec) } }
-                                )
-                            }
-                            listOf(15, 30).forEach { sec ->
-                                OshoSelectableChip(
-                                    label = "+${sec}s",
-                                    selected = settings.skipForwardSec == sec,
-                                    tabular = true,
-                                    onClick = { onUpdateSettings { it.copy(skipForwardSec = sec) } }
-                                )
-                            }
-                        }
+            // Minimalist top app bar (zero clipped tabs)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.textPrimary
+                        )
                     }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Default Playback Speed", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0.85f, 1.0f, 1.15f, 1.25f, 1.5f).forEach { spd ->
-                                OshoSelectableChip(
-                                    label = "${spd}x",
-                                    selected = kotlin.math.abs(settings.defaultSpeed - spd) < 0.01f,
-                                    tabular = true,
-                                    onClick = { onUpdateSettings { it.copy(defaultSpeed = spd) } }
-                                )
-                            }
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Auto-Open Player on Tap", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("always" to "Always", "video_only" to "Video Only", "mini_bar" to "Mini Bar").forEach { (modeKey, modeLabel) ->
-                                OshoSelectableChip(
-                                    label = modeLabel,
-                                    selected = settings.autoOpenPlayerBehavior == modeKey,
-                                    onClick = { onUpdateSettings { it.copy(autoOpenPlayerBehavior = modeKey) } }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                "audio" -> {
-                    SettingsGroupHeader("AUDIO SETTINGS")
-                    SettingToggleRow(
-                        title = "Automatic device profile (Bluetooth / Speaker)",
-                        subtitle = "Adapt vocal presence automatically between headphones and phone speaker",
-                        checked = settings.outputAwareClarity
-                    ) { v -> onUpdateSettings { it.copy(outputAwareClarity = v) } }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Loudness Normalization", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("off" to "Off", "gentle" to "Gentle", "podcast" to "Spoken Match").forEach { (k, label) ->
-                                OshoSelectableChip(
-                                    label = label,
-                                    selected = settings.loudnessMode.equals(k, ignoreCase = true),
-                                    onClick = { onUpdateSettings { it.copy(loudnessMode = k) } }
-                                )
-                            }
-                        }
-                    }
-
-                    SettingsGroupHeader("VIDEO")
-                    SettingToggleRow(
-                        title = "Larger Video in Mini-Player",
-                        subtitle = "Use a larger video preview while browsing Cadence",
-                        checked = settings.largerMiniPlayerVideo
-                    ) { v -> onUpdateSettings { it.copy(largerMiniPlayerVideo = v) } }
-
-                    SettingToggleRow(
-                        title = "Picture-in-Picture (PiP)",
-                        subtitle = "Keep video playing in a floating window when leaving app",
-                        checked = settings.pipEnabled
-                    ) { v -> onUpdateSettings { it.copy(pipEnabled = v) } }
-
-                    SettingToggleRow(
-                        title = "Show Captions by Default",
-                        subtitle = "Display synchronized subtitles automatically on video talks",
-                        checked = settings.videoSubtitlesEnabled
-                    ) { v -> onUpdateSettings { it.copy(videoSubtitlesEnabled = v) } }
-
-                    SettingsGroupHeader("SLEEP TIMER")
-                    SettingToggleRow(
-                        title = "Shake to Extend",
-                        subtitle = "Add 15 minutes by gently shaking while sleep audio fades",
-                        checked = settings.shakeSleep
-                    ) { v -> onUpdateSettings { it.copy(shakeSleep = v) } }
-
-                    SettingToggleRow(
-                        title = "Soft Meditation Bell",
-                        subtitle = "Play a calm chime when the sleep timer pauses playback",
-                        checked = settings.sleepChime
-                    ) { v -> onUpdateSettings { it.copy(sleepChime = v) } }
-                }
-
-                "storage" -> {
-                    SettingsGroupHeader("OFFLINE & STREAM QUALITY")
-                    SettingToggleRow(
-                        title = "Offline Mode",
-                        subtitle = "Hide streaming items and play only downloaded talks",
-                        checked = settings.offlineMode
-                    ) { v -> onUpdateSettings { it.copy(offlineMode = v) } }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Streaming & Download Audio Quality", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("auto" to "Auto", "saver" to "Data Saver", "high" to "High").forEach { (modeKey, modeLabel) ->
-                                OshoSelectableChip(
-                                    label = modeLabel,
-                                    selected = settings.streamQualityMode == modeKey,
-                                    onClick = { onUpdateSettings { it.copy(streamQualityMode = modeKey) } }
-                                )
-                            }
-                        }
-                    }
-
-                    SettingToggleRow(
-                        title = "Wi-Fi Auto-Download Next 2",
-                        subtitle = "Prefetch the next 2 episodes automatically on Wi-Fi",
-                        checked = settings.wifiAutoDlNext2
-                    ) { v -> onUpdateSettings { it.copy(wifiAutoDlNext2 = v) } }
-
-                    SettingToggleRow(
-                        title = "Auto-Clean Finished Downloads",
-                        subtitle = "Remove completed offline files automatically to save space",
-                        checked = settings.autoCleanupCompleted
-                    ) { v -> onUpdateSettings { it.copy(autoCleanupCompleted = v) } }
-                }
-
-                "discovery" -> {
-                    SettingsGroupHeader("RECOMMENDATIONS & GENRES")
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Discovery Exploration Ratio", color = OshoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("familiar" to "Familiar", "balanced" to "Balanced", "adventurous" to "Adventurous").forEach { (k, label) ->
-                                OshoSelectableChip(
-                                    label = label,
-                                    selected = explorationMode == k,
-                                    onClick = { onSetExplorationMode(k) }
-                                )
-                            }
-                        }
-                    }
-
-                    SettingToggleRow(
-                        title = "Wi-Fi Background Genre Discovery",
-                        subtitle = "Refresh new talks across your genres automatically when on unmetered Wi-Fi",
-                        checked = settings.wifiGenreSweepsEnabled
-                    ) { v -> onUpdateSettings { it.copy(wifiGenreSweepsEnabled = v) } }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OshoPrimaryButton(
-                        label = "Retake Taste Onboarding Seeds",
-                        leadingIcon = Icons.Default.Explore,
-                        onClick = onRetakeOnboarding,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                    Text(
+                        text = "Settings",
+                        color = colors.textPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-
-                else -> {
-                    SettingsGroupHeader("CACHE & BACKUP")
-                    OshoSurfaceCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Stream Look-Ahead Cache", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "%.1f MB / 512 MB cache • %.1f MB offline".format(streamCacheMb, downloadsTotalMb),
-                                    style = OshoTypography.meta.merge(OshoTypography.tabular)
-                                )
-                            }
-                            OshoSelectableChip(label = "Clear", selected = false, onClick = onClearStreamCache)
-                        }
+                IconButton(
+                    onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) settingsQuery = ""
                     }
+                ) {
+                    Icon(
+                        imageVector = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (searchOpen) "Close search" else "Search settings",
+                        tint = if (searchOpen) colors.accent else colors.textSecondary
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
 
-                    OshoSurfaceCard(onClick = onExportNotes) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Notes & Progress Markdown", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Share all bookmarks & listening progress as Markdown", style = OshoTypography.meta)
-                            }
-                            Text("Share →", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+            AnimatedVisibility(visible = searchOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.canvas)
+                ) {
+                    OshoInlineSearchField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        placeholder = "Filter settings (speed, cache, youtube...)",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                    HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                }
+            }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OshoActionPill(
-                            label = "Backup JSON",
-                            filled = true,
-                            onClick = { backupExportLauncher.launch("cadence_backup.json") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OshoActionPill(
-                            label = "Restore / OPML",
-                            filled = false,
-                            onClick = { backupOrOpmlImportLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (onOpenCloudConfig != null) {
-                        SettingsGroupHeader("SERVER & SYNC CONFIGURATION")
-                        OshoSurfaceCard(onClick = onOpenCloudConfig) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Cloud Server Configuration", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Manage custom Supabase project URL & key", style = OshoTypography.meta)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // 1. ACCOUNT
+                val showAccount = matches("youtube", "account", "sign in", "subscriptions", "history", "sync", "likes")
+                if (showAccount) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        SettingsSectionLabel("ACCOUNT")
+                        SettingsGroupSurface {
+                            if (!settings.youtubeAccountLinked) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "YouTube Account",
+                                            color = colors.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "Optional • Sync subscriptions & history ad-free",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                    Surface(
+                                        color = colors.accentMuted,
+                                        shape = CircleShape,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            0.8.dp,
+                                            colors.accent.copy(alpha = 0.35f)
+                                        ),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { showYouTubeAuthSheet = true }
+                                    ) {
+                                        Text(
+                                            text = "Sign in",
+                                            color = colors.accent,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                        )
+                                    }
                                 }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = OshoColors.TextSecondary)
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = settings.youtubeAccountLabel.ifBlank { "YouTube Account" },
+                                                color = colors.textPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Surface(
+                                                color = colors.success.copy(alpha = 0.14f),
+                                                shape = CircleShape
+                                            ) {
+                                                Text(
+                                                    text = "Connected",
+                                                    color = colors.success,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "Ad-free direct streams • Encrypted on device",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = "Sync",
+                                        color = colors.accent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onSyncYouTubeLibrary)
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
+                                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                SettingsCleanSwitchRow(
+                                    title = "Import Subscriptions & History",
+                                    subtitle = "Hide talks already watched on YouTube",
+                                    checked = settings.youtubeSyncReadEnabled
+                                ) { v -> onUpdateSettings { it.copy(youtubeSyncReadEnabled = v) } }
+                                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                SettingsCleanSwitchRow(
+                                    title = "Sync Likes & Progress Back",
+                                    checked = settings.youtubeSyncWriteEnabled
+                                ) { v -> onUpdateSettings { it.copy(youtubeSyncWriteEnabled = v) } }
+                                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (!confirmYouTubeDisconnect) {
+                                                confirmYouTubeDisconnect = true
+                                            } else {
+                                                confirmYouTubeDisconnect = false
+                                                onDisconnectYouTubeAccount()
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (confirmYouTubeDisconnect) "Tap again to confirm Disconnect" else "Disconnect YouTube Account",
+                                        color = colors.error,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }
+                }
 
-                    SettingsGroupHeader("RESET")
+                // 2. PLAYBACK & VIDEO
+                val showAutoPlay = matches("auto-play", "autoplay", "next talk", "continuous", "queue")
+                val showSponsor = matches("skip", "intro", "sponsor", "ad")
+                val showSmartRewind = matches("smart rewind", "rewind", "pause")
+                val showSpeed = matches("speed", "default speed", "0.85x", "1.0x", "1.25x", "1.5x")
+                val showSkipIntervals = matches("skip", "interval", "10s", "15s", "30s", "back", "forward")
+                val showPip = matches("pip", "picture-in-picture", "picture in picture", "floating", "video")
+                val showLiveCapsule = matches("live capsule", "capsule", "dynamic island", "live alert", "island", "floating", "cutout")
+                val showCaptions = matches("captions", "subtitles", "video")
+                val playbackRows = listOf(showAutoPlay, showSponsor, showSmartRewind, showSpeed, showSkipIntervals, showPip, showLiveCapsule, showCaptions)
+                if (playbackRows.any { it }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        SettingsSectionLabel("PLAYBACK & VIDEO")
+                        SettingsGroupSurface {
+                            var needsDivider = false
+                            if (showAutoPlay) {
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Auto-play next talk",
+                                    subtitle = "Continue with related talks after queue ends",
+                                    checked = settings.continuousPlay
+                                ) { v -> onUpdateSettings { it.copy(continuousPlay = v) } }
+                            }
+                            if (showSponsor) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Skip intros & sponsors",
+                                    subtitle = "Auto-jump baked-in reads with Undo",
+                                    checked = settings.sponsorBlockEnabled
+                                ) { v -> onUpdateSettings { it.copy(sponsorBlockEnabled = v) } }
+                            }
+                            if (showSmartRewind) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Smart Rewind",
+                                    subtitle = "Step back 7s when resuming after a pause",
+                                    checked = settings.smartRewind
+                                ) { v -> onUpdateSettings { it.copy(smartRewind = v) } }
+                            }
+                            if (showSpeed) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                val speedLabel = if (settings.defaultSpeed % 1f == 0f) "${settings.defaultSpeed.toInt()}.0x" else "${settings.defaultSpeed}x"
+                                SettingsExpandablePickerRow(
+                                    title = "Default Speed",
+                                    valueLabel = speedLabel,
+                                    expanded = expandedPicker == "speed",
+                                    onToggleExpand = { expandedPicker = if (expandedPicker == "speed") null else "speed" }
+                                ) {
+                                    listOf(0.85f, 1.0f, 1.15f, 1.25f, 1.5f).forEach { spd ->
+                                        val lbl = if (spd == 1.0f) "1.0x" else "${spd}x"
+                                        SettingsQuietChip(
+                                            label = lbl,
+                                            selected = kotlin.math.abs(settings.defaultSpeed - spd) < 0.01f,
+                                            onClick = {
+                                                onUpdateSettings { it.copy(defaultSpeed = spd) }
+                                                expandedPicker = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (showSkipIntervals) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsExpandablePickerRow(
+                                    title = "Skip Intervals",
+                                    valueLabel = "-${settings.skipBackSec}s / +${settings.skipForwardSec}s",
+                                    expanded = expandedPicker == "skip",
+                                    onToggleExpand = { expandedPicker = if (expandedPicker == "skip") null else "skip" }
+                                ) {
+                                    listOf(10 to 30, 15 to 30, 10 to 15, 15 to 15).forEach { (b, f) ->
+                                        SettingsQuietChip(
+                                            label = "-${b}s / +${f}s",
+                                            selected = settings.skipBackSec == b && settings.skipForwardSec == f,
+                                            onClick = {
+                                                onUpdateSettings { it.copy(skipBackSec = b, skipForwardSec = f) }
+                                                expandedPicker = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (showPip) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Picture-in-Picture",
+                                    subtitle = "Keep video floating when switching apps",
+                                    checked = settings.pipEnabled
+                                ) { v -> onUpdateSettings { it.copy(pipEnabled = v) } }
+                            }
+                            if (showLiveCapsule) {
+                                val settingsContext = androidx.compose.ui.platform.LocalContext.current
+                                val settingsLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                                var canOverlay by remember {
+                                    mutableStateOf(
+                                        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+                                            android.provider.Settings.canDrawOverlays(settingsContext)
+                                    )
+                                }
+                                DisposableEffect(settingsLifecycle) {
+                                    val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                                        if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                            canOverlay = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+                                                android.provider.Settings.canDrawOverlays(settingsContext)
+                                            com.oshostream.app.player.LiveCapsuleBridge.notifyPermissionChanged()
+                                        }
+                                    }
+                                    settingsLifecycle.lifecycle.addObserver(obs)
+                                    onDispose { settingsLifecycle.lifecycle.removeObserver(obs) }
+                                }
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Live Capsule (Dynamic Island)",
+                                    subtitle = when {
+                                        !settings.liveCapsuleEnabled -> "Floating cutout pill & quick-switch card outside Cadence"
+                                        !canOverlay -> "Permission required: tap 'Allow Display over other apps' below"
+                                        else -> "Active outside Cadence • Swipe pill left/right to hide"
+                                    },
+                                    checked = settings.liveCapsuleEnabled
+                                ) { v ->
+                                    onUpdateSettings { it.copy(liveCapsuleEnabled = v) }
+                                    if (v && !canOverlay && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                        runCatching {
+                                            settingsContext.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    android.net.Uri.parse("package:${settingsContext.packageName}")
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (settings.liveCapsuleEnabled) {
+                                    val hasActive = com.oshostream.app.player.LiveCapsuleBridge.snapshot.collectAsStateWithLifecycle().value.episode != null
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!canOverlay && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                            SettingsQuietChip(
+                                                label = "Allow Display over other apps",
+                                                selected = true,
+                                                onClick = {
+                                                    runCatching {
+                                                        settingsContext.startActivity(
+                                                            android.content.Intent(
+                                                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                                android.net.Uri.parse("package:${settingsContext.packageName}")
+                                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                        } else if (hasActive) {
+                                            SettingsQuietChip(
+                                                label = "Preview Live Capsule",
+                                                selected = false,
+                                                onClick = {
+                                                    com.oshostream.app.player.LiveCapsuleBridge.triggerPreviewWindow(15_000L)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (showCaptions) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                SettingsCleanSwitchRow(
+                                    title = "Show captions by default",
+                                    checked = settings.videoSubtitlesEnabled
+                                ) { v -> onUpdateSettings { it.copy(videoSubtitlesEnabled = v) } }
+                            }
+                        }
+                    }
+                }
+
+                // 3. OFFLINE & STORAGE
+                val showOffline = matches("offline", "downloaded")
+                val showQuality = matches("quality", "audio quality", "streaming", "download", "saver", "high")
+                val showAutoDl = matches("auto-download", "download next", "wifi", "wi-fi")
+                val showCleanup = matches("remove", "finished", "downloads", "cleanup")
+                val showCache = matches("cache", "temporary", "storage", "clear")
+                if (listOf(showOffline, showQuality, showAutoDl, showCleanup, showCache).any { it }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        SettingsSectionLabel("OFFLINE & STORAGE")
+                        SettingsGroupSurface {
+                            var needsDivider = false
+                            if (showOffline) {
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Offline Mode",
+                                    subtitle = "Play downloaded talks only",
+                                    checked = settings.offlineMode
+                                ) { v -> onUpdateSettings { it.copy(offlineMode = v) } }
+                            }
+                            if (showQuality) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                val qualityLabel = when (settings.streamQualityMode) {
+                                    "saver" -> "Data Saver"
+                                    "high" -> "High"
+                                    else -> "Auto"
+                                }
+                                SettingsExpandablePickerRow(
+                                    title = "Audio Quality",
+                                    valueLabel = qualityLabel,
+                                    expanded = expandedPicker == "quality",
+                                    onToggleExpand = { expandedPicker = if (expandedPicker == "quality") null else "quality" }
+                                ) {
+                                    listOf("auto" to "Auto", "saver" to "Data Saver", "high" to "High").forEach { (k, lbl) ->
+                                        SettingsQuietChip(
+                                            label = lbl,
+                                            selected = settings.streamQualityMode == k,
+                                            onClick = {
+                                                onUpdateSettings { it.copy(streamQualityMode = k) }
+                                                expandedPicker = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (showAutoDl) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Auto-download next 2 on Wi-Fi",
+                                    checked = settings.wifiAutoDlNext2
+                                ) { v -> onUpdateSettings { it.copy(wifiAutoDlNext2 = v) } }
+                            }
+                            if (showCleanup) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsCleanSwitchRow(
+                                    title = "Remove finished downloads",
+                                    checked = settings.autoCleanupCompleted
+                                ) { v -> onUpdateSettings { it.copy(autoCleanupCompleted = v) } }
+                            }
+                            if (showCache) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Audio Cache",
+                                            color = colors.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = "%.1f MB cached • %.1f MB downloaded".format(streamCacheMb, downloadsTotalMb),
+                                            color = colors.textSecondary,
+                                            fontSize = 11.5.sp,
+                                            style = OshoTypography.tabular
+                                        )
+                                    }
+                                    Text(
+                                        text = "Clear",
+                                        color = colors.accent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onClearStreamCache)
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. DISCOVERY & DATA
+                val showDiscoveryBalance = matches("discovery", "feed", "familiar", "balanced", "discover")
+                val showInterests = matches("interests", "languages", "onboarding", "topics")
+                val showSaveBackup = matches("save backup", "backup", "json")
+                val showRestore = matches("restore", "import", "opml")
+                val showExportNotes = matches("export", "notes", "bookmarks", "highlights", "progress")
+                if (listOf(showDiscoveryBalance, showInterests, showSaveBackup, showRestore, showExportNotes).any { it }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        SettingsSectionLabel("DISCOVERY & DATA")
+                        SettingsGroupSurface {
+                            var needsDivider = false
+                            if (showDiscoveryBalance) {
+                                needsDivider = true
+                                val balanceLabel = when (explorationMode) {
+                                    "familiar" -> "Familiar"
+                                    "adventurous" -> "Discover New"
+                                    else -> "Balanced"
+                                }
+                                SettingsExpandablePickerRow(
+                                    title = "Discovery Balance",
+                                    valueLabel = balanceLabel,
+                                    expanded = expandedPicker == "discovery",
+                                    onToggleExpand = { expandedPicker = if (expandedPicker == "discovery") null else "discovery" }
+                                ) {
+                                    listOf("familiar" to "Familiar", "balanced" to "Balanced", "adventurous" to "Discover New").forEach { (k, lbl) ->
+                                        SettingsQuietChip(
+                                            label = lbl,
+                                            selected = explorationMode == k,
+                                            onClick = {
+                                                onSetExplorationMode(k)
+                                                expandedPicker = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (showInterests) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsChevronRow(title = "Update Interests & Languages", onClick = onRetakeOnboarding)
+                            }
+                            if (showSaveBackup) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsChevronRow(title = "Save Backup") {
+                                    backupExportLauncher.launch("cadence_backup.json")
+                                }
+                            }
+                            if (showRestore) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                needsDivider = true
+                                SettingsChevronRow(title = "Restore or Import OPML") {
+                                    backupOrOpmlImportLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                }
+                            }
+                            if (showExportNotes) {
+                                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                                SettingsChevronRow(title = "Export Notes & Highlights", onClick = onExportNotes)
+                            }
+                        }
+                    }
+                }
+
+                // 5. QUIET RESET FOOTER
+                if (sq.isBlank() || matches("reset", "defaults")) {
                     if (!confirmResetDefaults) {
-                        CadenceSecondaryButton(
-                            label = "Reset playback & audio defaults",
-                            onClick = { confirmResetDefaults = true },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Reset Playback & Audio Defaults",
+                                color = colors.error.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { confirmResetDefaults = true }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
                     } else {
-                        OshoSurfaceCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            color = colors.surface1,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                0.7.dp,
+                                colors.error.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Text(
-                                    text = "Reset skip intervals, speed, audio clarity and download toggles to defaults? Your library and downloads will remain intact.",
-                                    style = CadenceTheme.typography.metadata,
-                                    color = CadenceTheme.colors.textSecondary
+                                    text = "Reset playback speed, skip intervals, and toggles to defaults? Your library and downloads stay intact.",
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -2848,10 +3388,18 @@ fun OshoAppSettingsSheet(
                                         modifier = Modifier.weight(1f)
                                     )
                                     CadenceDestructiveButton(
-                                        label = "Reset defaults",
+                                        label = "Reset",
                                         onClick = {
                                             confirmResetDefaults = false
-                                            onUpdateSettings { AppSettingsState() }
+                                            onUpdateSettings { cur ->
+                                                AppSettingsState(
+                                                    youtubeAccountLinked = cur.youtubeAccountLinked,
+                                                    youtubeAccountLabel = cur.youtubeAccountLabel,
+                                                    youtubeSyncReadEnabled = cur.youtubeSyncReadEnabled,
+                                                    youtubeSyncWriteEnabled = cur.youtubeSyncWriteEnabled,
+                                                    youtubeLastSyncAtMs = cur.youtubeLastSyncAtMs
+                                                )
+                                            }
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -2861,8 +3409,202 @@ fun OshoAppSettingsSheet(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
+
+        if (showYouTubeAuthSheet) {
+            com.oshostream.app.ui.components.YouTubeAuthSheet(
+                onCookiesCaptured = onLinkYouTubeAccount,
+                onDismiss = { showYouTubeAuthSheet = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionLabel(title: String) {
+    Text(
+        text = title,
+        color = CadenceTheme.colors.textMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.7.sp,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroupSurface(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        color = CadenceTheme.colors.surface1,
+        shape = RoundedCornerShape(15.dp),
+        border = androidx.compose.foundation.BorderStroke(0.6.dp, CadenceTheme.colors.divider),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun SettingsCleanSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    val colors = CadenceTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onToggle
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = colors.textSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = oshoSwitchColors()
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsExpandablePickerRow(
+    title: String,
+    valueLabel: String,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    chips: @Composable FlowRowScope.() -> Unit
+) {
+    val colors = CadenceTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpand)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = valueLabel,
+                    color = colors.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = OshoTypography.tabular
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        AnimatedVisibility(visible = expanded) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = chips
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsQuietChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = CadenceTheme.colors
+    Surface(
+        color = if (selected) colors.accentMuted else colors.surface2,
+        shape = RoundedCornerShape(9.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            0.7.dp,
+            if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.accent else colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = OshoTypography.tabular,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsChevronRow(
+    title: String,
+    onClick: () -> Unit
+) {
+    val colors = CadenceTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = colors.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(17.dp)
+        )
     }
 }
 
@@ -2925,13 +3667,20 @@ private fun CompactSmartTile(
             if (onQuickAction != null) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(OshoColors.SurfaceControlTint)
                         .clickable { onQuickAction() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = OshoColors.TextPrimary, modifier = Modifier.size(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(OshoColors.SurfaceControlTint),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = OshoColors.TextPrimary, modifier = Modifier.size(15.dp))
+                    }
                 }
             }
         }
@@ -3115,7 +3864,7 @@ private fun UnifiedCollectionRow(
                         )
                     }
                     Text(
-                        text = entry.title,
+                        text = DisplayMetaFormatter.sanitizeTitle(entry.title),
                         style = CadenceTheme.typography.mediaTitle,
                         color = if (isCurrent) colors.accent else colors.textPrimary,
                         maxLines = 2,
@@ -3385,16 +4134,30 @@ private fun SanctuaryInsightsCard(
                         text = "Storage • %.0f MB offline + %.0f MB cached".format(offlineMb, streamCacheMb),
                         style = OshoTypography.meta.merge(OshoTypography.tabular)
                     )
-                    Text(
-                        text = if (showManageButton) "Manage →" else "Clear Cache",
-                        color = OshoColors.AccentGlow,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { if (showManageButton) onManageStorage() else onClearCache() }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                            .padding(horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = if (showManageButton) "Manage" else "Clear Cache",
+                            color = OshoColors.AccentGlow,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (showManageButton) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = OshoColors.AccentGlow,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier
@@ -3582,46 +4345,6 @@ private fun InsightStat(label: String, value: String) {
         Text(value, color = OshoColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, style = OshoTypography.tabular)
         Spacer(modifier = Modifier.height(2.dp))
         Text(label, color = OshoColors.TextSecondary, fontSize = 11.5.sp)
-    }
-}
-
-@Composable
-private fun SettingsGroupHeader(title: String) {
-    Text(
-        text = title,
-        style = OshoTypography.microBadge,
-        modifier = Modifier.padding(top = 4.dp)
-    )
-}
-
-@Composable
-private fun SettingToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onToggle: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onToggle
-            )
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = OshoColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = OshoTypography.meta, lineHeight = 16.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = oshoSwitchColors()
-        )
     }
 }
 

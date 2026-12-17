@@ -1,9 +1,13 @@
 package com.oshostream.app.ui.design
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,3 +65,84 @@ fun rememberCadenceScreenGutter(): Dp {
     val widthDp = LocalConfiguration.current.screenWidthDp
     return if (widthDp >= 600) CadenceTheme.spacing.gutterWide else CadenceTheme.spacing.gutterPhone
 }
+
+enum class CadenceWindowWidthClass { COMPACT, MEDIUM, EXPANDED }
+
+@Immutable
+data class CadenceWindowMetrics(
+    val widthClass: CadenceWindowWidthClass,
+    val widthDp: Int,
+    val heightDp: Int,
+    val isTablet: Boolean,
+    val useNavigationRail: Boolean,
+    val useTwoPane: Boolean,
+    val gridColumns: Int,
+    val bookGridColumns: Int,
+    val sheetGridColumns: Int,
+    val showGridColumns: Int,
+    val libraryGridColumns: Int,
+    val contentMaxWidth: Dp,
+    val sheetMaxWidth: Dp,
+    val playerPortraitMaxWidth: Dp
+)
+
+@Composable
+fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
+    val cfg = LocalConfiguration.current
+    val widthDp = cfg.screenWidthDp
+    val heightDp = cfg.screenHeightDp
+    return remember(widthDp, heightDp) {
+        val widthClass = when {
+            widthDp >= 840 -> CadenceWindowWidthClass.EXPANDED
+            widthDp >= 600 -> CadenceWindowWidthClass.MEDIUM
+            else -> CadenceWindowWidthClass.COMPACT
+        }
+        val isTablet = widthDp >= 600
+        val useRail = widthDp >= 720 || (widthDp >= 600 && widthDp > heightDp)
+        val useTwoPane = widthDp >= 840 || (widthDp >= 720 && widthDp > heightDp + 80)
+        CadenceWindowMetrics(
+            widthClass = widthClass,
+            widthDp = widthDp,
+            heightDp = heightDp,
+            isTablet = isTablet,
+            useNavigationRail = useRail,
+            useTwoPane = useTwoPane,
+            gridColumns = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 4
+                CadenceWindowWidthClass.MEDIUM -> 3
+                CadenceWindowWidthClass.COMPACT -> 2
+            },
+            bookGridColumns = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 5
+                CadenceWindowWidthClass.MEDIUM -> 4
+                CadenceWindowWidthClass.COMPACT -> 3
+            },
+            sheetGridColumns = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 3
+                CadenceWindowWidthClass.MEDIUM -> 2
+                CadenceWindowWidthClass.COMPACT -> 2
+            },
+            showGridColumns = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 3
+                CadenceWindowWidthClass.MEDIUM -> 2
+                CadenceWindowWidthClass.COMPACT -> 2
+            },
+            libraryGridColumns = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 2
+                CadenceWindowWidthClass.MEDIUM -> 2
+                CadenceWindowWidthClass.COMPACT -> 1
+            },
+            contentMaxWidth = when (widthClass) {
+                CadenceWindowWidthClass.EXPANDED -> 1160.dp
+                CadenceWindowWidthClass.MEDIUM -> 840.dp
+                CadenceWindowWidthClass.COMPACT -> Dp.Unspecified
+            },
+            sheetMaxWidth = if (isTablet) 640.dp else Dp.Unspecified,
+            playerPortraitMaxWidth = if (isTablet) 560.dp else Dp.Unspecified
+        )
+    }
+}
+
+fun Modifier.cadenceBoundedWidth(maxWidth: Dp): Modifier =
+    if (maxWidth == Dp.Unspecified) fillMaxWidth()
+    else widthIn(max = maxWidth).fillMaxWidth()

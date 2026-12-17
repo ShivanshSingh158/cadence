@@ -6,6 +6,8 @@ import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+const val LISTEN_LATER_PLAYLIST_ID = "listen_later"
+
 @Immutable
 @Entity(
     tableName = "playback_progress",
@@ -121,7 +123,9 @@ data class EpisodeCacheEntity(
     val sourceType: String = "OSHO_WORLD",
     val publishedDate: String = "",
     val publishedEpochSec: Long = 0L,
-    val channelAvatarUrl: String? = null
+    val channelAvatarUrl: String? = null,
+    val heatMarkersJson: String = "",
+    val storyboardSpec: String = ""
 )
 
 @Fts4(contentEntity = EpisodeCacheEntity::class)
@@ -451,6 +455,41 @@ data class BookCoverOverrideEntity(
     val fetchedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
+@Entity(
+    tableName = "discovered_shows",
+    indices = [
+        Index(value = ["parentChannelSlug"]),
+        Index(value = ["language"]),
+        Index(value = ["affinityScore"])
+    ]
+)
+data class DiscoveredShowEntity(
+    @PrimaryKey val playlistSlug: String,       // "ytp:<id>"
+    val parentChannelSlug: String,              // "ytch:@handle"
+    val parentChannelName: String,
+    val title: String,
+    val language: String = "hindi",
+    val episodeCount: Int = 0,
+    val imageUrl: String? = null,
+    val topicTagsCsv: String = "",
+    val affinityScore: Float = 0.5f,
+    val lastUpdatedAtMs: Long = System.currentTimeMillis()
+)
+
+fun DiscoveredShowEntity.toDiscourseSeries(): com.oshostream.app.data.model.DiscourseSeries =
+    com.oshostream.app.data.model.DiscourseSeries(
+        slug = playlistSlug,
+        title = title,
+        language = language,
+        episodeCount = episodeCount,
+        imageUrl = imageUrl,
+        sourceType = com.oshostream.app.data.model.ContentSource.YOUTUBE_PLAYLIST,
+        channelId = parentChannelSlug.removePrefix("ytch:"),
+        channelName = parentChannelName,
+        tags = topicTagsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    )
+
 fun PlaylistTrackEntity.toDiscourseEpisode(): com.oshostream.app.data.model.DiscourseEpisode {
     val parsedSource = runCatching {
         com.oshostream.app.data.model.ContentSource.valueOf(sourceType)
@@ -490,3 +529,57 @@ fun ChannelFeedItemEntity.toDiscourseEpisode(): com.oshostream.app.data.model.Di
         creatorHandle = channelId
     )
 }
+
+@Immutable
+@Entity(tableName = "creator_bandit_stats")
+data class CreatorBanditStatsEntity(
+    @PrimaryKey val creatorKey: String,
+    val alpha: Float = 2.0f,
+    val beta: Float = 1.0f,
+    val totalWatchVideoMs: Long = 0L,
+    val totalAudioListenMs: Long = 0L,
+    val avgCompletionRatio: Float = 0.5f,
+    val lastInteractedAt: Long = System.currentTimeMillis()
+)
+
+@Immutable
+@Entity(tableName = "user_topic_vectors")
+data class UserTopicVectorEntity(
+    @PrimaryKey val topicId: String,
+    val dayAffinity: Float = 0f,
+    val nightAffinity: Float = 0f,
+    val skipPenalty: Float = 0f,
+    val preferredDurationMs: Long = 1_800_000L,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Immutable
+@Entity(tableName = "episode_retention_metrics")
+data class EpisodeRetentionMetricEntity(
+    @PrimaryKey val slug: String,
+    val viewCount: Long = 0L,
+    val likeCount: Long = 0L,
+    val commentCount: Long = 0L,
+    val durationMs: Long = 0L,
+    val surgeRatio: Float = 1.0f,
+    val mostReplayedPeakScore: Float = 0.5f,
+    val chapterCount: Int = 0,
+    val retentionScore: Float = 0.5f,
+    val fetchedAt: Long = System.currentTimeMillis()
+)
+
+@Immutable
+@Entity(
+    tableName = "youtube_feedback_queue",
+    indices = [
+        Index(value = ["createdAt"])
+    ]
+)
+data class YouTubeFeedbackQueueEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val actionType: String, // "FEEDBACK" | "WATCHTIME" | "LIKE" | "DISLIKE" | "SUBSCRIBE" | "PLAYLIST_ADD"
+    val targetKey: String,
+    val payload: String,
+    val attempts: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)

@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -33,18 +34,22 @@ data class MotionPreferences(
 }
 
 object CadenceMotion {
-    const val PressMs = 100
-    const val StateMs = 140
-    const val MenuMs = 140
-    const val SheetOpenMs = 250
-    const val SheetCloseMs = 200
-    const val PlayerOpenMs = 280
-    const val PlayerCloseMs = 220
+    const val PressMs = 85
+    const val StateMs = 135
+    const val MenuMs = 135
+    const val SheetOpenMs = 240
+    const val SheetCloseMs = 190
+    const val PlayerOpenMs = 260
+    const val PlayerCloseMs = 200
     const val TabSwitchMs = 180
-    const val ReducedFadeMs = 120
+    const val ReducedFadeMs = 110
 
     val CrispEase: Easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
     val ExitEase: Easing = CubicBezierEasing(0.32f, 0.0f, 0.67f, 0.0f)
+
+    val SheetSpringSpec = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.94f, stiffness = 460f)
+    val PushSpringSpec = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.95f, stiffness = 480f)
+    val TabSpringSpec = spring<Float>(dampingRatio = 0.94f, stiffness = 540f)
 
     fun <T> stateSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
         tween(durationMillis = if (reducedMotion) 0 else StateMs, easing = CrispEase)

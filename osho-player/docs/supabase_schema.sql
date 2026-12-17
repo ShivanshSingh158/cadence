@@ -129,3 +129,43 @@ CREATE POLICY "public_read_catalog" ON public.discovery_catalog FOR SELECT USING
 CREATE POLICY "public_read_episodes" ON public.discovery_episodes FOR SELECT USING (true);
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON public.discovery_catalog, public.discovery_episodes TO anon, authenticated;
+
+-- =========================================================================
+-- 8. Public Share Short Links & Shared Playlists
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS public.shared_playlists (
+    share_code TEXT PRIMARY KEY,
+    owner_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    source_playlist_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    cover_url TEXT,
+    creator_label TEXT NOT NULL DEFAULT 'Cadence Listener',
+    tracks_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+ALTER TABLE public.shared_playlists ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "public_read_shared_playlists" ON public.shared_playlists FOR SELECT USING (true);
+CREATE POLICY "auth_upsert_shared_playlists" ON public.shared_playlists
+    FOR ALL TO authenticated USING (auth.uid() = owner_user_id) WITH CHECK (auth.uid() = owner_user_id);
+
+CREATE TABLE IF NOT EXISTS public.share_links (
+    short_code TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('e', 's', 'p', 'm')),
+    target_slug TEXT NOT NULL,
+    series_slug TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    creator TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    feed_url TEXT NOT NULL DEFAULT '',
+    extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_share_links_target ON public.share_links (kind, target_slug);
+ALTER TABLE public.share_links ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "public_read_share_links" ON public.share_links FOR SELECT USING (true);
+CREATE POLICY "public_insert_share_links" ON public.share_links
+    FOR INSERT TO anon, authenticated WITH CHECK (char_length(short_code) BETWEEN 6 AND 20 AND kind IN ('e', 's', 'p', 'm'));
+GRANT SELECT ON public.shared_playlists, public.share_links TO anon, authenticated;
+GRANT INSERT ON public.share_links TO anon, authenticated;

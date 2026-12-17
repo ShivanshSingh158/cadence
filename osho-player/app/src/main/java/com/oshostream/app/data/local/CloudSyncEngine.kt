@@ -26,6 +26,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 data class CloudSyncResult(
@@ -71,6 +76,7 @@ private data class SyncedSettingsPayload(
     val videoSubtitlesEnabled: Boolean = false,
     val largerMiniPlayerVideo: Boolean = false,
     val pipEnabled: Boolean = true,
+    val liveCapsuleEnabled: Boolean = false,
     val preferVideoMode: Boolean = false,
     val autoNormalizeSources: Boolean = true,
     val crossfadeSeconds: Int = 0,
@@ -252,6 +258,9 @@ class CloudSyncEngine(
         coerceInputValues = true
     }
 
+    @Volatile
+    private var lastUploadedSyncStateAtMs: Long = 0L
+
     private val _syncEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val syncEvents: SharedFlow<Boolean> = _syncEvents.asSharedFlow()
 
@@ -325,8 +334,9 @@ class CloudSyncEngine(
             outbox += SyncOutboxEntity("${TYPE_PLAYLIST}::${it.playlistId}", TYPE_PLAYLIST, it.playlistId, false, now)
         }
         val cutoff90d = now - TimeUnit.DAYS.toMillis(90L)
-        dao.getListeningEvents()
+        dao.getListeningEventsExpanded(limit = 1000)
             .filter { it.recordedAt >= cutoff90d }
+            .distinctBy { eventUid(it.recordedAt, it.episodeSlug) }
             .take(500)
             .forEach { ev ->
                 val uid = eventUid(ev.recordedAt, ev.episodeSlug)
@@ -364,7 +374,14 @@ class CloudSyncEngine(
             supabase.selectRows(token, "user_sync_state", "user_id=eq.${state.userId}&limit=1").getOrThrow()
             CloudSyncResult(success = true)
         }.getOrElse { err ->
-            CloudSyncResult(success = false, error = err.message ?: "Could not reach cloud account")
+            CloudSyncResult(
+                success = false,
+                error = if (err.isConnectivityFailure()) {
+                    "Cloud unreachable right now — local library was kept safely"
+                } else {
+                    err.message ?: "Could not reach cloud account"
+                }
+            )
         }
     }
 
@@ -390,7 +407,8 @@ class CloudSyncEngine(
 
     suspend fun syncNow(
         forceFullPull: Boolean = false,
-        preferCloudOverLocal: Boolean = false
+        preferCloudOverLocal: Boolean = false,
+        enqueueWorkerOnFailure: Boolean = true
     ): CloudSyncResult = syncMutex.withLock {
         val state = authSessionManager.authState.value
         if (state.status != AuthStatus.SIGNED_IN || !state.isConfigured) {
@@ -406,22 +424,26 @@ class CloudSyncEngine(
         authSessionManager.updateSyncState(SyncStatus.SYNCING, error = null)
         return@withLock withContext(Dispatchers.IO) {
             runCatching {
-                val outbox = dao.getPendingOutbox()
                 var pushed = 0
-                if (outbox.isNotEmpty()) {
-                    pushed = pushOutboxItems(token, userId, outbox)
-                    dao.deleteOutboxKeys(outbox.map { it.outboxKey })
+                val initialOutbox = dao.getPendingOutbox()
+                if (initialOutbox.isNotEmpty()) {
+                    pushed += pushOutboxItems(token, userId, initialOutbox)
                 } else if (authSessionManager.lastSyncWatermarkMs == 0L && !preferCloudOverLocal) {
                     enqueueFullLocalSnapshot()
                     val seeded = dao.getPendingOutbox()
                     if (seeded.isNotEmpty()) {
-                        pushed = pushOutboxItems(token, userId, seeded)
-                        dao.deleteOutboxKeys(seeded.map { it.outboxKey })
+                        pushed += pushOutboxItems(token, userId, seeded)
                     }
                 }
 
+                // Drain any mutations queued while initial push was in flight
+                val stragglers = dao.getPendingOutbox()
+                if (stragglers.isNotEmpty()) {
+                    pushed += pushOutboxItems(token, userId, stragglers)
+                }
+
                 val watermark = if (forceFullPull || authSessionManager.lastSyncWatermarkMs == 0L) 0L
-                else (authSessionManager.lastSyncWatermarkMs - 60_000L).coerceAtLeast(0L)
+                else (authSessionManager.lastSyncWatermarkMs - WATERMARK_OVERLAP_MS).coerceAtLeast(0L)
 
                 val pullOutcome = pullRemoteUpdates(
                     accessToken = token,
@@ -443,17 +465,54 @@ class CloudSyncEngine(
                 CloudSyncResult(success = true, pushedCount = pushed, pulledCount = pullOutcome.pulledCount)
             }.getOrElse { err ->
                 val remaining = runCatching { dao.getPendingOutbox().size }.getOrDefault(0)
-                val offlineLike = err.message?.contains("Unable to resolve host", true) == true ||
-                    err.message?.contains("timeout", true) == true ||
-                    err.message?.contains("ConnectException", true) == true
+                val offlineLike = err.isConnectivityFailure()
+                val friendlyMessage = if (offlineLike) {
+                    if (remaining > 0) {
+                        "Cloud unreachable — $remaining change${if (remaining == 1) "" else "s"} safely queued on device"
+                    } else {
+                        "Waiting for cloud connection"
+                    }
+                } else {
+                    err.message ?: "Sync failed"
+                }
                 authSessionManager.updateSyncState(
                     status = if (offlineLike) SyncStatus.OFFLINE_QUEUED else SyncStatus.ERROR,
-                    error = err.message ?: "Sync failed",
+                    error = friendlyMessage,
                     pendingOutboxCount = remaining
                 )
-                CloudSyncResult(success = false, error = err.message ?: "Sync failed")
+                if (enqueueWorkerOnFailure && (remaining > 0 || offlineLike)) {
+                    CloudSyncWorker.enqueueOneShot(context)
+                }
+                CloudSyncResult(success = false, error = friendlyMessage)
             }
         }
+    }
+
+    private fun Throwable.isConnectivityFailure(): Boolean {
+        var cur: Throwable? = this
+        var depth = 0
+        while (cur != null && depth < 8) {
+            if (cur is UnknownHostException ||
+                cur is ConnectException ||
+                cur is SocketTimeoutException ||
+                cur is NoRouteToHostException ||
+                cur is SocketException
+            ) {
+                return true
+            }
+            val msg = cur.message.orEmpty()
+            if (msg.contains("Unable to resolve host", ignoreCase = true) ||
+                msg.contains("No address associated with hostname", ignoreCase = true) ||
+                msg.contains("timeout", ignoreCase = true) ||
+                msg.contains("Failed to connect", ignoreCase = true) ||
+                msg.contains("ConnectException", ignoreCase = true)
+            ) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
     }
 
     private suspend fun pushOutboxItems(
@@ -464,8 +523,14 @@ class CloudSyncEngine(
         var count = 0
         val byType = outbox.groupBy { it.entityType }
 
+        suspend fun clearOutboxBatch(keys: List<String>) {
+            if (keys.isEmpty()) return
+            dao.deleteOutboxKeys(keys)
+            runCatching { authSessionManager.updatePendingCount(dao.getPendingOutbox().size) }
+        }
+
         // 1. Profile metadata
-        if (byType.containsKey(TYPE_PROFILE)) {
+        byType[TYPE_PROFILE]?.let { profileMuts ->
             val row = buildJsonObject {
                 put("user_id", userId)
                 put("email", authSessionManager.authState.value.email)
@@ -482,48 +547,55 @@ class CloudSyncEngine(
                 put("updated_at", System.currentTimeMillis())
             }
             supabase.upsertRows(accessToken, "user_profiles", JsonArray(listOf(row)), "user_id").getOrThrow()
+            clearOutboxBatch(profileMuts.map { it.outboxKey })
             count++
         }
 
         // 2. Playback Progress
         byType[TYPE_PROGRESS]?.let { items ->
-            val keys = items.map { it.entityKey }.toSet()
             val progMap = dao.getAllProgressList().associateBy { it.episodeSlug }
-            val rows = buildJsonArray {
-                keys.forEach { key ->
-                    val p = progMap[key] ?: return@forEach
-                    val payload = SyncedProgressPayload(
-                        episodeSlug = p.episodeSlug,
-                        seriesSlug = p.seriesSlug,
-                        seriesTitle = p.seriesTitle,
-                        episodeTitle = p.episodeTitle,
-                        imageUrl = p.imageUrl,
-                        audioUrl = p.audioUrl,
-                        positionMs = p.positionMs,
-                        durationMs = p.durationMs,
-                        playbackSpeed = p.playbackSpeed,
-                        lastPlayedAt = p.lastPlayedAt,
-                        isCompleted = p.isCompleted,
-                        sourcePlaylistSlug = p.sourcePlaylistSlug,
-                        sourcePlaylistTitle = p.sourcePlaylistTitle,
-                        lastHourBucket = p.lastHourBucket
-                    )
-                    add(buildJsonObject {
-                        put("user_id", userId)
-                        put("episode_slug", p.episodeSlug)
-                        put("payload", json.encodeToJsonElement(SyncedProgressPayload.serializer(), payload))
-                        put("updated_at", p.lastPlayedAt.coerceAtLeast(System.currentTimeMillis()))
-                    })
+            val pairs = mutableListOf<Pair<JsonElement, String>>()
+            val orphanKeys = mutableListOf<String>()
+            items.distinctBy { it.entityKey }.forEach { mut ->
+                val p = progMap[mut.entityKey]
+                if (p == null) {
+                    orphanKeys += mut.outboxKey
+                    return@forEach
                 }
+                val payload = SyncedProgressPayload(
+                    episodeSlug = p.episodeSlug,
+                    seriesSlug = p.seriesSlug,
+                    seriesTitle = p.seriesTitle,
+                    episodeTitle = p.episodeTitle,
+                    imageUrl = p.imageUrl,
+                    audioUrl = p.audioUrl,
+                    positionMs = p.positionMs,
+                    durationMs = p.durationMs,
+                    playbackSpeed = p.playbackSpeed,
+                    lastPlayedAt = p.lastPlayedAt,
+                    isCompleted = p.isCompleted,
+                    sourcePlaylistSlug = p.sourcePlaylistSlug,
+                    sourcePlaylistTitle = p.sourcePlaylistTitle,
+                    lastHourBucket = p.lastHourBucket
+                )
+                pairs += buildJsonObject {
+                    put("user_id", userId)
+                    put("episode_slug", p.episodeSlug)
+                    put("payload", json.encodeToJsonElement(SyncedProgressPayload.serializer(), payload))
+                    put("updated_at", p.lastPlayedAt.coerceAtLeast(System.currentTimeMillis()))
+                } to mut.outboxKey
             }
-            rows.chunked(80).forEach { chunk ->
-                supabase.upsertRows(accessToken, "user_playback_progress", JsonArray(chunk), "user_id,episode_slug").getOrThrow()
+            pairs.chunked(80).forEach { chunk ->
+                supabase.upsertRows(accessToken, "user_playback_progress", JsonArray(chunk.map { it.first }), "user_id,episode_slug").getOrThrow()
+                clearOutboxBatch(chunk.map { it.second })
             }
-            count += rows.size
+            clearOutboxBatch(orphanKeys)
+            count += pairs.size
         }
 
         // 3. Unified Library & Settings Items
-        val libraryRows = mutableListOf<JsonElement>()
+        val libraryPairs = mutableListOf<Pair<JsonElement, String>>()
+        val seenLibKeys = HashSet<Pair<String, String>>()
         val savedMap = dao.getSavedSeriesList().associateBy { it.seriesSlug }
         val channelMap = dao.getFollowedChannelsList().associateBy { it.channelId }
         val bookmarkMap = dao.getAllBookmarksList().associateBy { bookmarkKey(it.episodeSlug, it.timestampMs) }
@@ -534,15 +606,16 @@ class CloudSyncEngine(
         val searchMap = dao.getSearchHistoryList().associateBy { it.queryText }
         val downloadMap = dao.getAllDownloadsList().associateBy { it.episodeSlug }
 
-        fun addLibraryRow(itemType: String, itemKey: String, deleted: Boolean, updatedAt: Long, payload: JsonElement) {
-            libraryRows += buildJsonObject {
+        fun addLibraryRow(itemType: String, itemKey: String, outboxKey: String, deleted: Boolean, updatedAt: Long, payload: JsonElement) {
+            if (!seenLibKeys.add(itemType to itemKey)) return
+            libraryPairs += buildJsonObject {
                 put("user_id", userId)
                 put("item_type", itemType)
                 put("item_key", itemKey)
                 put("payload", payload)
                 put("deleted", deleted)
                 put("updated_at", updatedAt)
-            }
+            } to outboxKey
         }
 
         byType[TYPE_SAVED_SERIES]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -554,7 +627,7 @@ class CloudSyncEngine(
                     SyncedSavedSeriesPayload(entity.seriesSlug, entity.title, entity.language, entity.episodeCount, entity.imageUrl, entity.savedAt)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_SAVED_SERIES, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_SAVED_SERIES, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_FOLLOWED_CHANNEL]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -566,7 +639,7 @@ class CloudSyncEngine(
                     SyncedFollowedChannelPayload(entity.channelId, entity.channelName, entity.channelUrl, entity.avatarUrl, entity.followedAt)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_FOLLOWED_CHANNEL, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_FOLLOWED_CHANNEL, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_BOOKMARK]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -578,7 +651,7 @@ class CloudSyncEngine(
                     SyncedBookmarkPayload(entity.episodeSlug, entity.episodeTitle, entity.seriesTitle, entity.timestampMs, entity.note, entity.createdAt)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_BOOKMARK, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_BOOKMARK, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_PIN]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -591,7 +664,7 @@ class CloudSyncEngine(
                     put("pinnedAt", entity.pinnedAt)
                 }
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_PIN, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_PIN, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_SERIES_PREFS]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -603,7 +676,7 @@ class CloudSyncEngine(
                     SyncedSeriesPrefsPayload(entity.seriesSlug, entity.customSpeed, entity.introSkipSec, entity.outroSkipSec, entity.autoDownloadNext, entity.autoDeleteCompleted, entity.notifyNewEpisodes)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_SERIES_PREFS, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_SERIES_PREFS, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_DISLIKED]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -615,7 +688,7 @@ class CloudSyncEngine(
                     SyncedDislikedPayload(entity.targetKey, entity.kind, entity.dismissedAt)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_DISLIKED, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_DISLIKED, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_GENRE_WEIGHT]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -627,7 +700,7 @@ class CloudSyncEngine(
                     SyncedGenreWeightPayload(entity.genreId, entity.preferenceMode, entity.explicitWeight, entity.updatedAt)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_GENRE_WEIGHT, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_GENRE_WEIGHT, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_SEARCH_HISTORY]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -639,7 +712,7 @@ class CloudSyncEngine(
                     put("searchedAt", entity.searchedAt)
                 }
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_SEARCH_HISTORY, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_SEARCH_HISTORY, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
         byType[TYPE_DOWNLOAD_META]?.distinctBy { it.entityKey }?.forEach { mut ->
@@ -651,107 +724,110 @@ class CloudSyncEngine(
                     SyncedDownloadMetaPayload(entity.episodeSlug, entity.seriesSlug, entity.seriesTitle, entity.episodeTitle, entity.audioUrl, entity.durationMs, entity.imageUrl, entity.downloadedAt, deviceLabel)
                 )
             } else JsonObject(emptyMap())
-            addLibraryRow(TYPE_DOWNLOAD_META, mut.entityKey, deleted, mut.updatedAt, payload)
+            addLibraryRow(TYPE_DOWNLOAD_META, mut.entityKey, mut.outboxKey, deleted, mut.updatedAt, payload)
         }
 
-        libraryRows.chunked(80).forEach { chunk ->
-            supabase.upsertRows(accessToken, "user_library_items", JsonArray(chunk), "user_id,item_type,item_key").getOrThrow()
+        libraryPairs.chunked(80).forEach { chunk ->
+            supabase.upsertRows(accessToken, "user_library_items", JsonArray(chunk.map { it.first }), "user_id,item_type,item_key").getOrThrow()
+            clearOutboxBatch(chunk.map { it.second })
         }
-        count += libraryRows.size
+        count += libraryPairs.size
 
         // 4. Custom Playlists & Ordered Tracks
         byType[TYPE_PLAYLIST]?.distinctBy { it.entityKey }?.let { plMuts ->
             val playlistsById = dao.getAllPlaylistsList().associateBy { it.playlistId }
-            val plRows = buildJsonArray {
-                plMuts.forEach { mut ->
-                    val pl = playlistsById[mut.entityKey]
-                    val deleted = mut.isDeleted || pl == null
-                    val payload = if (pl != null && !deleted) {
-                        val tracks = dao.getTracksForPlaylist(pl.playlistId).map { t ->
-                            SyncedPlaylistTrackPayload(
-                                episodeSlug = t.episodeSlug,
-                                seriesSlug = t.seriesSlug,
-                                seriesTitle = t.seriesTitle,
-                                episodeTitle = t.episodeTitle,
-                                durationText = t.durationText,
-                                durationMs = t.durationMs,
-                                audioUrl = t.audioUrl,
-                                imageUrl = t.imageUrl,
-                                language = t.language,
-                                sourceType = t.sourceType,
-                                creatorName = t.creatorName,
-                                positionOrder = t.positionOrder
-                            )
-                        }
-                        json.encodeToJsonElement(
-                            SyncedPlaylistPayload.serializer(),
-                            SyncedPlaylistPayload(
-                                playlistId = pl.playlistId,
-                                name = pl.name,
-                                description = pl.description,
-                                coverImageUrl = pl.coverImageUrl,
-                                sortOrderMode = pl.sortOrderMode,
-                                lastPlayedAt = pl.lastPlayedAt,
-                                isRoutineGenerated = pl.isRoutineGenerated,
-                                createdAt = pl.createdAt,
-                                updatedAt = pl.updatedAt,
-                                tracks = tracks
-                            )
+            val plPairs = mutableListOf<Pair<JsonElement, String>>()
+            plMuts.forEach { mut ->
+                val pl = playlistsById[mut.entityKey]
+                val deleted = mut.isDeleted || pl == null
+                val payload = if (pl != null && !deleted) {
+                    val tracks = dao.getTracksForPlaylist(pl.playlistId).map { t ->
+                        SyncedPlaylistTrackPayload(
+                            episodeSlug = t.episodeSlug,
+                            seriesSlug = t.seriesSlug,
+                            seriesTitle = t.seriesTitle,
+                            episodeTitle = t.episodeTitle,
+                            durationText = t.durationText,
+                            durationMs = t.durationMs,
+                            audioUrl = t.audioUrl,
+                            imageUrl = t.imageUrl,
+                            language = t.language,
+                            sourceType = t.sourceType,
+                            creatorName = t.creatorName,
+                            positionOrder = t.positionOrder
                         )
-                    } else JsonObject(emptyMap())
-                    add(buildJsonObject {
-                        put("user_id", userId)
-                        put("playlist_id", mut.entityKey)
-                        put("payload", payload)
-                        put("deleted", deleted)
-                        put("updated_at", mut.updatedAt)
-                    })
-                }
+                    }
+                    json.encodeToJsonElement(
+                        SyncedPlaylistPayload.serializer(),
+                        SyncedPlaylistPayload(
+                            playlistId = pl.playlistId,
+                            name = pl.name,
+                            description = pl.description,
+                            coverImageUrl = pl.coverImageUrl,
+                            sortOrderMode = pl.sortOrderMode,
+                            lastPlayedAt = pl.lastPlayedAt,
+                            isRoutineGenerated = pl.isRoutineGenerated,
+                            createdAt = pl.createdAt,
+                            updatedAt = pl.updatedAt,
+                            tracks = tracks
+                        )
+                    )
+                } else JsonObject(emptyMap())
+                plPairs += buildJsonObject {
+                    put("user_id", userId)
+                    put("playlist_id", mut.entityKey)
+                    put("payload", payload)
+                    put("deleted", deleted)
+                    put("updated_at", mut.updatedAt)
+                } to mut.outboxKey
             }
-            plRows.chunked(40).forEach { chunk ->
-                supabase.upsertRows(accessToken, "user_playlists", JsonArray(chunk), "user_id,playlist_id").getOrThrow()
+            plPairs.chunked(40).forEach { chunk ->
+                supabase.upsertRows(accessToken, "user_playlists", JsonArray(chunk.map { it.first }), "user_id,playlist_id").getOrThrow()
+                clearOutboxBatch(chunk.map { it.second })
             }
-            count += plRows.size
+            count += plPairs.size
         }
 
-        // 5. Listening Events (last 90 days)
+        // 5. Listening Events (last 90 days) — strictly deduplicated per (user_id, event_uid)
         byType[TYPE_EVENT]?.distinctBy { it.entityKey }?.let { evtMuts ->
-            val eventUids = evtMuts.map { it.entityKey }.toSet()
-            val allEvents = dao.getListeningEvents()
-            val rows = buildJsonArray {
-                allEvents.forEach { ev ->
-                    val uid = eventUid(ev.recordedAt, ev.episodeSlug)
-                    if (uid in eventUids) {
-                        val payload = SyncedListeningEventPayload(
-                            episodeSlug = ev.episodeSlug,
-                            seriesSlug = ev.seriesSlug,
-                            language = ev.language,
-                            hourOfDay = ev.hourOfDay,
-                            durationMs = ev.durationMs,
-                            listenedMs = ev.listenedMs,
-                            completed = ev.completed,
-                            recordedAt = ev.recordedAt,
-                            signalType = ev.signalType,
-                            playbackSpeed = ev.playbackSpeed,
-                            isVideoMode = ev.isVideoMode,
-                            outputRoute = ev.outputRoute,
-                            rewindCount = ev.rewindCount,
-                            forwardJumpCount = ev.forwardJumpCount,
-                            creatorKey = ev.creatorKey
-                        )
-                        add(buildJsonObject {
-                            put("user_id", userId)
-                            put("event_uid", uid)
-                            put("payload", json.encodeToJsonElement(SyncedListeningEventPayload.serializer(), payload))
-                            put("recorded_at", ev.recordedAt)
-                        })
-                    }
-                }
+            val outboxByUid = evtMuts.associate { it.entityKey to it.outboxKey }
+            val allEvents = dao.getListeningEventsExpanded(limit = 1000)
+            val dedupedEvents = deduplicateListeningEventsForUpsert(allEvents, outboxByUid.keys)
+            val matchedUids = HashSet<String>(dedupedEvents.size)
+            val pairs = dedupedEvents.map { ev ->
+                val uid = eventUid(ev.recordedAt, ev.episodeSlug)
+                matchedUids += uid
+                val payload = SyncedListeningEventPayload(
+                    episodeSlug = ev.episodeSlug,
+                    seriesSlug = ev.seriesSlug,
+                    language = ev.language,
+                    hourOfDay = ev.hourOfDay,
+                    durationMs = ev.durationMs,
+                    listenedMs = ev.listenedMs,
+                    completed = ev.completed,
+                    recordedAt = ev.recordedAt,
+                    signalType = ev.signalType,
+                    playbackSpeed = ev.playbackSpeed,
+                    isVideoMode = ev.isVideoMode,
+                    outputRoute = ev.outputRoute,
+                    rewindCount = ev.rewindCount,
+                    forwardJumpCount = ev.forwardJumpCount,
+                    creatorKey = ev.creatorKey
+                )
+                buildJsonObject {
+                    put("user_id", userId)
+                    put("event_uid", uid)
+                    put("payload", json.encodeToJsonElement(SyncedListeningEventPayload.serializer(), payload))
+                    put("recorded_at", ev.recordedAt)
+                } to (outboxByUid[uid] ?: "${TYPE_EVENT}::$uid")
             }
-            rows.chunked(100).forEach { chunk ->
-                supabase.upsertRows(accessToken, "user_listening_events", JsonArray(chunk), "user_id,event_uid").getOrThrow()
+            pairs.chunked(100).forEach { chunk ->
+                supabase.upsertRows(accessToken, "user_listening_events", JsonArray(chunk.map { it.first }), "user_id,event_uid").getOrThrow()
+                clearOutboxBatch(chunk.map { it.second })
             }
-            count += rows.size
+            val orphanEventKeys = evtMuts.filter { it.entityKey !in matchedUids }.map { it.outboxKey }
+            clearOutboxBatch(orphanEventKeys)
+            count += pairs.size
         }
 
         // 6. Global App Settings + Active Player Queue Snapshot
@@ -793,6 +869,7 @@ class CloudSyncEngine(
                 videoSubtitlesEnabled = prefs.videoSubtitlesEnabled,
                 largerMiniPlayerVideo = prefs.largerMiniPlayerVideo,
                 pipEnabled = prefs.pipEnabled,
+                liveCapsuleEnabled = prefs.liveCapsuleEnabled,
                 preferVideoMode = prefs.preferVideoMode,
                 autoNormalizeSources = prefs.autoNormalizeSources,
                 crossfadeSeconds = prefs.crossfadeSeconds,
@@ -830,6 +907,9 @@ class CloudSyncEngine(
                 put("updated_at", now)
             }
             supabase.upsertRows(accessToken, "user_sync_state", JsonArray(listOf(row)), "user_id").getOrThrow()
+            lastUploadedSyncStateAtMs = now
+            val stateOutboxKeys = (byType[TYPE_SETTINGS].orEmpty() + byType[TYPE_PLAYER_SNAPSHOT].orEmpty()).map { it.outboxKey }
+            clearOutboxBatch(stateOutboxKeys)
             count++
         }
 
@@ -1059,14 +1139,14 @@ class CloudSyncEngine(
         else "user_id=eq.$userId&recorded_at=gt.$cutoff90d&limit=500"
         val evRows = supabase.selectRows(accessToken, "user_listening_events", evFilter).getOrThrow()
         if (evRows.isNotEmpty()) {
-            val existingUids = dao.getListeningEvents()
+            val existingUids = dao.getListeningEventsExpanded(limit = 5000)
                 .map { eventUid(it.recordedAt, it.episodeSlug) }
                 .toHashSet()
             val toInsert = mutableListOf<ListeningEventEntity>()
             evRows.forEach { el ->
                 val obj = el.jsonObject
                 val uid = obj["event_uid"]?.jsonPrimitive?.content ?: return@forEach
-                if (uid in existingUids) return@forEach
+                if (!existingUids.add(uid)) return@forEach
                 val payloadEl = obj["payload"] ?: return@forEach
                 val remote = runCatching { json.decodeFromJsonElement(SyncedListeningEventPayload.serializer(), payloadEl) }.getOrNull() ?: return@forEach
                 toInsert += ListeningEventEntity(
@@ -1099,7 +1179,13 @@ class CloudSyncEngine(
         if (stateRows.isNotEmpty()) {
             val rowObj = stateRows.first().jsonObject
             val remoteUpdatedAt = rowObj["updated_at"]?.jsonPrimitive?.longOrNull ?: 0L
-            if (preferCloudOverLocal || sinceMs == 0L || remoteUpdatedAt > sinceMs) {
+            val remoteDevice = rowObj["last_device_name"]?.jsonPrimitive?.content.orEmpty()
+            val isOwnRecentEcho = !preferCloudOverLocal &&
+                sinceMs > 0L &&
+                remoteDevice == deviceLabel &&
+                lastUploadedSyncStateAtMs > 0L &&
+                kotlin.math.abs(remoteUpdatedAt - lastUploadedSyncStateAtMs) <= 5_000L
+            if (!isOwnRecentEcho && (preferCloudOverLocal || sinceMs == 0L || remoteUpdatedAt > sinceMs)) {
                 rowObj["settings_json"]?.let { sEl ->
                     runCatching { json.decodeFromJsonElement(SyncedSettingsPayload.serializer(), sEl) }.getOrNull()?.let { s ->
                         if (s.updatedAt > 0L) {
@@ -1165,6 +1251,7 @@ class CloudSyncEngine(
         prefs.videoSubtitlesEnabled = s.videoSubtitlesEnabled
         prefs.largerMiniPlayerVideo = s.largerMiniPlayerVideo
         prefs.pipEnabled = s.pipEnabled
+        prefs.liveCapsuleEnabled = s.liveCapsuleEnabled
         prefs.preferVideoMode = s.preferVideoMode
         prefs.autoNormalizeSources = s.autoNormalizeSources
         prefs.crossfadeSeconds = s.crossfadeSeconds
@@ -1206,8 +1293,21 @@ class CloudSyncEngine(
         const val TYPE_PLAYER_SNAPSHOT = "player_snapshot"
         const val TYPE_PROFILE = "profile"
 
+        private const val WATERMARK_OVERLAP_MS = 300_000L
+
         fun bookmarkKey(episodeSlug: String, timestampMs: Long): String = "${episodeSlug}::${timestampMs}"
         fun eventUid(recordedAt: Long, episodeSlug: String): String =
             "${recordedAt}_${episodeSlug.hashCode().toUInt().toString(16)}"
+
+        internal fun deduplicateListeningEventsForUpsert(
+            events: List<ListeningEventEntity>,
+            allowedUids: Set<String>
+        ): List<ListeningEventEntity> {
+            val seenUids = HashSet<String>(minOf(events.size, allowedUids.size.coerceAtLeast(16)))
+            return events.filter { ev ->
+                val uid = eventUid(ev.recordedAt, ev.episodeSlug)
+                uid in allowedUids && seenUids.add(uid)
+            }
+        }
     }
 }

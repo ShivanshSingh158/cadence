@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -42,6 +43,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,45 +99,79 @@ fun OshoVideoTextureBox(
     zoomFill: Boolean,
     isPlaying: Boolean,
     isVideoActive: Boolean,
+    episodeKey: String? = null,
+    useSurfaceView: Boolean = false,
     modifier: Modifier = Modifier,
     onFirstFrameRendered: () -> Unit = {}
 ) {
     val activePlayer by OshoPlaybackService.activePlayerFlow.collectAsStateWithLifecycle()
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
+    val currentEpisodeKey by rememberUpdatedState(episodeKey)
+    val boundListener = remember { mutableStateOf<Pair<Player, Player.Listener>?>(null) }
 
-    DisposableEffect(activePlayer, isVideoActive) {
-        val player = activePlayer
-        if (player == null || !isVideoActive) {
-            onDispose { }
-        } else {
-            val listener = object : Player.Listener {
-                override fun onRenderedFirstFrame() {
-                    onFirstFrameRendered()
+    fun attachFirstFrameListener(player: Player?) {
+        boundListener.value?.let { (prevPlayer, prevListener) ->
+            prevPlayer.removeListener(prevListener)
+        }
+        boundListener.value = null
+        if (player == null) return
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                val targetKey = currentEpisodeKey
+                if (targetKey == null || player.currentMediaItem?.mediaId == targetKey) {
+                    currentOnFirstFrame()
                 }
             }
-            player.addListener(listener)
-            onDispose { player.removeListener(listener) }
         }
+        player.addListener(listener)
+        boundListener.value = player to listener
     }
 
     AndroidView(
         modifier = modifier.background(Color.Black),
         factory = { ctx ->
-            val pv = LayoutInflater.from(ctx).inflate(R.layout.osho_texture_player_view, null) as PlayerView
+            val layoutId = if (useSurfaceView) R.layout.osho_surface_player_view else R.layout.osho_texture_player_view
+            val pv = LayoutInflater.from(ctx).inflate(layoutId, null) as PlayerView
             pv.useController = false
+            pv.subtitleView?.visibility = android.view.View.GONE
+            pv.setKeepContentOnPlayerReset(true)
+            pv.setShutterBackgroundColor(android.graphics.Color.BLACK)
             pv.resizeMode = if (zoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
             OshoPlaybackService.activePlayerViewRef = WeakReference(pv)
+            if (isVideoActive) {
+                attachFirstFrameListener(activePlayer)
+            }
             pv.player = activePlayer
+            pv.tag = pv.videoSurfaceView
+            activePlayer?.let { p ->
+                val matchesEp = currentEpisodeKey == null || p.currentMediaItem?.mediaId == currentEpisodeKey
+                if (isVideoActive && matchesEp && p.videoSize.height > 0 && p.playbackState == Player.STATE_READY) {
+                    currentOnFirstFrame()
+                }
+            }
             pv
         },
         update = { pv ->
+            val prevOwner = OshoPlaybackService.activePlayerViewRef?.get()
             OshoPlaybackService.activePlayerViewRef = WeakReference(pv)
             if (pv.player !== activePlayer) {
+                if (isVideoActive) {
+                    attachFirstFrameListener(activePlayer)
+                }
                 pv.player = activePlayer
+                pv.videoSurfaceView?.let { sv ->
+                    pv.tag = sv
+                }
             } else if (isVideoActive && activePlayer != null) {
-                (pv.videoSurfaceView as? android.view.TextureView)?.let { tv ->
-                    if (pv.tag !== tv) {
-                        pv.tag = tv
-                        activePlayer?.setVideoTextureView(tv)
+                if (boundListener.value?.first !== activePlayer) {
+                    attachFirstFrameListener(activePlayer)
+                }
+                val surfaceView = pv.videoSurfaceView
+                if (surfaceView != null && (prevOwner !== pv || pv.tag !== surfaceView)) {
+                    pv.tag = surfaceView
+                    when (surfaceView) {
+                        is android.view.TextureView -> activePlayer?.setVideoTextureView(surfaceView)
+                        is android.view.SurfaceView -> activePlayer?.setVideoSurfaceView(surfaceView)
                     }
                 }
             }
@@ -148,14 +185,33 @@ fun OshoVideoTextureBox(
             }
         },
         onRelease = { pv ->
+            if (isVideoActive) {
+                (pv.videoSurfaceView as? android.view.TextureView)
+                    ?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
+                    ?.let { tv ->
+                        runCatching { tv.bitmap }.getOrNull()?.let { bmp ->
+                            OshoPlaybackService.lastFrozenVideoFrame = currentEpisodeKey to bmp
+                        }
+                    }
+            }
+            boundListener.value?.let { (prevPlayer, prevListener) ->
+                prevPlayer.removeListener(prevListener)
+            }
+            boundListener.value = null
             pv.player = null
             val currentOwner = OshoPlaybackService.activePlayerViewRef?.get()
             if (currentOwner != null && currentOwner !== pv && currentOwner.isAttachedToWindow) {
                 val p = OshoPlaybackService.activeExoPlayer
                 if (p != null) {
-                    (currentOwner.videoSurfaceView as? android.view.TextureView)?.let { tv ->
-                        currentOwner.tag = tv
-                        p.setVideoTextureView(tv)
+                    when (val sv = currentOwner.videoSurfaceView) {
+                        is android.view.TextureView -> {
+                            currentOwner.tag = sv
+                            p.setVideoTextureView(sv)
+                        }
+                        is android.view.SurfaceView -> {
+                            currentOwner.tag = sv
+                            p.setVideoSurfaceView(sv)
+                        }
                     }
                 }
             }
@@ -177,6 +233,9 @@ fun PortraitVideoCardOverlay(
     subtitlesEnabled: Boolean = false,
     activeCaptionLine: String? = null,
     subtitleTextSizeSp: Float = 15f,
+    hasTranscript: Boolean = true,
+    isPipEligible: Boolean = true,
+    playbackTicks: StateFlow<PlaybackTickState>? = null,
     onToggleSubtitles: () -> Unit = {},
     onOpenVideoSettings: () -> Unit = onOpenQualitySheet,
     onHoldSpeedActive: (Boolean) -> Unit = {}
@@ -192,11 +251,8 @@ fun PortraitVideoCardOverlay(
     var zoomFeedback by remember { mutableStateOf<String?>(null) }
     var hudIndicator by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
     var cardWidthPx by remember { mutableIntStateOf(1) }
-    var firstFrameRendered by remember(state.currentEpisode?.slug) { mutableStateOf(false) }
+    var firstFrameRendered by remember(state.currentEpisode?.slug, state.isVideoMode) { mutableStateOf(false) }
 
-    LaunchedEffect(state.isVideoMode) {
-        if (!state.isVideoMode) firstFrameRendered = false
-    }
     LaunchedEffect(controlsVisible, state.isPlaying) {
         if (controlsVisible && state.isPlaying) {
             delay(2_800L)
@@ -307,24 +363,40 @@ fun PortraitVideoCardOverlay(
                 zoomFill = zoomFill,
                 isPlaying = state.isPlaying,
                 isVideoActive = state.isVideoMode,
+                episodeKey = state.currentEpisode?.slug,
                 modifier = Modifier.fillMaxSize(),
                 onFirstFrameRendered = { firstFrameRendered = true }
             )
 
-            // Instant poster placeholder eliminating black frame during startup / quality switch
+            // Instant frozen-frame (Spotify-style) or poster fallback eliminating black flash on switch/rotation
+            val frozenBmp = remember(state.currentEpisode?.slug, firstFrameRendered) {
+                if (firstFrameRendered) null
+                else OshoPlaybackService.lastFrozenVideoFrame
+                    ?.takeIf { it.first == state.currentEpisode?.slug && !it.second.isRecycled }
+                    ?.second
+            }
             val posterUrl = state.currentEpisode?.imageUrl ?: state.currentEpisode?.channelAvatarUrl
             AnimatedVisibility(
-                visible = !firstFrameRendered && !posterUrl.isNullOrBlank(),
+                visible = !firstFrameRendered && (frozenBmp != null || !posterUrl.isNullOrBlank()),
                 enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(240)),
+                exit = fadeOut(tween(220)),
                 modifier = Modifier.fillMaxSize()
             ) {
-                AsyncImage(
-                    model = posterUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (frozenBmp != null) {
+                    Image(
+                        bitmap = frozenBmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = if (zoomFill) ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AsyncImage(
+                        model = posterUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             if (state.isBuffering) {
@@ -350,7 +422,7 @@ fun PortraitVideoCardOverlay(
                     shape = CircleShape
                 ) {
                     Text(
-                        text = "2.0x ▶▶",
+                        text = "2.0x Fast-forward",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -453,20 +525,20 @@ fun PortraitVideoCardOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.36f),
+                                    Color.Black.copy(alpha = 0.34f),
                                     Color.Transparent,
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.42f)
+                                    Color.Black.copy(alpha = 0.44f)
                                 )
                             )
                         )
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    // Clean Settings button top-right (48 dp target)
+                    // Top-right Settings only (opens Subtitles + Video Quality)
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .size(48.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .clickable {
                                 controlsVisible = true
@@ -485,36 +557,88 @@ fun PortraitVideoCardOverlay(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = "Video settings",
                                 tint = Color.White,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-
-                    // Clean Big-Screen Fullscreen button bottom-right (48 dp target)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable { onToggleFullscreen() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.42f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInFull,
-                                contentDescription = "Fullscreen",
-                                tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
+
+                    // Bottom-right PiP + Fullscreen
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPipEligible) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onEnterPip() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.42f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PictureInPictureAlt,
+                                        contentDescription = "Picture in picture",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable { onToggleFullscreen() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.42f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInFull,
+                                    contentDescription = "Fullscreen",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+
+            // Always-on 2.5dp flush progress hairline at bottom of video frame
+            val portraitTicks = playbackTicks?.collectAsStateWithLifecycle()?.value
+            val livePos = (portraitTicks?.positionMs?.takeIf { it > 0L } ?: state.positionMs).coerceAtLeast(0L)
+            val liveDur = (portraitTicks?.durationMs?.takeIf { it > 0L } ?: state.durationMs).coerceAtLeast(1L)
+            val videoProgress = (livePos.toFloat() / liveDur.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = 0.20f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = videoProgress
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                        }
+                        .background(OshoColors.AccentGlow)
+                )
             }
         }
     }
@@ -534,7 +658,7 @@ fun FullscreenLandscapeVideoOverlay(
     onSwitchToAudio: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     onEnterPip: () -> Unit,
-    subtitlesEnabled: Boolean = true,
+    subtitlesEnabled: Boolean = false,
     subtitleTextSizeSp: Float = 15f,
     isPipEligible: Boolean = true,
     onToggleSubtitles: () -> Unit = {}
@@ -635,6 +759,8 @@ fun FullscreenLandscapeVideoOverlay(
             zoomFill = zoomFill,
             isPlaying = state.isPlaying,
             isVideoActive = state.isVideoMode,
+            episodeKey = state.currentEpisode?.slug,
+            useSurfaceView = true,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -936,20 +1062,19 @@ fun FullscreenLandscapeVideoOverlay(
                         .padding(20.dp)
                 ) {
                     Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
+                        color = Color.Black.copy(alpha = 0.56f),
                         shape = CircleShape,
-                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .clip(CircleShape)
                             .clickable { isScreenLocked = false }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.LockOpen, contentDescription = "Unlock screen", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.LockOpen, contentDescription = "Unlock screen", tint = Color.White, modifier = Modifier.size(15.dp))
                             Text("Unlock", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -961,9 +1086,9 @@ fun FullscreenLandscapeVideoOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.65f),
-                                    Color.Black.copy(alpha = 0.15f),
-                                    Color.Black.copy(alpha = 0.72f)
+                                    Color.Black.copy(alpha = 0.62f),
+                                    Color.Black.copy(alpha = 0.12f),
+                                    Color.Black.copy(alpha = 0.68f)
                                 )
                             )
                         )
@@ -984,7 +1109,7 @@ fun FullscreenLandscapeVideoOverlay(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             IconButton(onClick = onExitFullscreen) {
-                                Icon(Icons.Default.FullscreenExit, contentDescription = "Exit fullscreen", tint = Color.White, modifier = Modifier.size(26.dp))
+                                Icon(Icons.Default.FullscreenExit, contentDescription = "Exit fullscreen", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -997,7 +1122,7 @@ fun FullscreenLandscapeVideoOverlay(
                                 )
                                 Text(
                                     text = ep.seriesTitle,
-                                    color = Color.White.copy(alpha = 0.72f),
+                                    color = Color.White.copy(alpha = 0.70f),
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1006,74 +1131,134 @@ fun FullscreenLandscapeVideoOverlay(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // Minimalist borderless frosted pill: Audio
                             Surface(
-                                color = Color.Black.copy(alpha = 0.55f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 shape = CircleShape,
-                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.25f)),
                                 modifier = Modifier
+                                    .height(32.dp)
                                     .clip(CircleShape)
                                     .clickable { onSwitchToAudio() }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = OshoColors.AccentGlow, modifier = Modifier.size(14.dp))
-                                    Text("Audio Only", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Default.Headphones, contentDescription = null, tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(13.dp))
+                                    Text("Audio", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
+                            // Minimalist borderless frosted pill: Quality
+                            val compactQualityLabel = when {
+                                state.selectedVideoMaxHeight > 0 -> "${state.selectedVideoMaxHeight}p"
+                                state.activeVideoResolutionHeight > 0 -> "${state.activeVideoResolutionHeight}p"
+                                else -> "Auto"
+                            }
                             Surface(
-                                color = Color.Black.copy(alpha = 0.55f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 shape = CircleShape,
-                                border = BorderStroke(0.6.dp, OshoColors.AccentGlow.copy(alpha = 0.45f)),
                                 modifier = Modifier
+                                    .height(32.dp)
                                     .clip(CircleShape)
                                     .clickable { onOpenQualitySheet() }
                             ) {
-                                Text(
-                                    text = qualityBadge,
-                                    color = OshoColors.AccentGlow,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = compactQualityLabel,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = OshoTypography.tabular
+                                    )
+                                }
                             }
                             if (state.chapters.isNotEmpty()) {
                                 Surface(
-                                    color = Color.Black.copy(alpha = 0.55f),
+                                    color = if (showChaptersDrawer) OshoColors.AccentGlow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.14f),
                                     shape = CircleShape,
-                                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.25f)),
                                     modifier = Modifier
+                                        .height(32.dp)
                                         .clip(CircleShape)
                                         .clickable { showChaptersDrawer = !showChaptersDrawer }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Chapters", tint = Color.White, modifier = Modifier.size(15.dp))
-                                        Text("Chapters", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.List,
+                                            contentDescription = "Chapters",
+                                            tint = if (showChaptersDrawer) OshoColors.AccentGlow else Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            "Chapters",
+                                            color = if (showChaptersDrawer) OshoColors.AccentGlow else Color.White,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
-                            IconButton(onClick = { showSubtitleStyleSheet = !showSubtitleStyleSheet }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Default.Subtitles, contentDescription = "Caption style", tint = if (showSubtitleStyleSheet) OshoColors.AccentGlow else Color.White, modifier = Modifier.size(19.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (showSubtitleStyleSheet || subtitlesEnabled) OshoColors.AccentGlow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f))
+                                    .clickable { showSubtitleStyleSheet = !showSubtitleStyleSheet },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Subtitles,
+                                    contentDescription = "Caption style",
+                                    tint = if (showSubtitleStyleSheet || subtitlesEnabled) OshoColors.AccentGlow else Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPipEligible) {
-                                IconButton(onClick = onEnterPip, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture-in-picture", tint = Color.White, modifier = Modifier.size(19.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .clickable { onEnterPip() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture-in-picture", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
                             }
-                            IconButton(onClick = { zoomFill = !zoomFill }, modifier = Modifier.size(48.dp)) {
-                                Icon(if (zoomFill) Icons.Default.FitScreen else Icons.Default.CropFree, contentDescription = "Fit or Fill", tint = Color.White, modifier = Modifier.size(19.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (zoomFill) OshoColors.AccentGlow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f))
+                                    .clickable { zoomFill = !zoomFill },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (zoomFill) Icons.Default.FitScreen else Icons.Default.CropFree,
+                                    contentDescription = "Fit or Fill",
+                                    tint = if (zoomFill) OshoColors.AccentGlow else Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
-                            IconButton(onClick = { isScreenLocked = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Default.Lock, contentDescription = "Lock screen", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clickable { isScreenLocked = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = "Lock screen", tint = Color.White, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -1189,6 +1374,19 @@ fun FullscreenLandscapeVideoOverlay(
                             .align(Alignment.BottomCenter),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val fsScrubChapter = remember(state.chapters, activeFrac, dur) {
+                            if (state.chapters.size < 2) null
+                            else state.chapters.lastOrNull { (activeFrac * dur).toLong() >= it.startPositionMs }?.title
+                        }
+                        StoryboardScrubPreviewBox(
+                            visible = isScrubbing,
+                            storyboardSpec = state.storyboardSpec,
+                            positionMs = (activeFrac * dur).toLong(),
+                            durationMs = dur,
+                            chapterTitle = fsScrubChapter,
+                            heatMarkers = state.heatMarkers,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         var barW by remember { mutableFloatStateOf(1f) }
                         Box(
                             modifier = Modifier
@@ -1229,24 +1427,62 @@ fun FullscreenLandscapeVideoOverlay(
                                 },
                             contentAlignment = Alignment.CenterStart
                         ) {
+                            if (state.heatMarkers.isNotEmpty()) {
+                                val sortedHeat = remember(state.heatMarkers) { state.heatMarkers.sortedBy { it.startMs } }
+                                androidx.compose.foundation.Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(14.dp)
+                                        .align(Alignment.TopStart)
+                                ) {
+                                    drawYouTubeHeatmapSilhouette(
+                                        markers = sortedHeat,
+                                        durationMs = dur,
+                                        baselineY = size.height,
+                                        maxCurveHeightPx = size.height,
+                                        activeFraction = activeFrac
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(Color.White.copy(alpha = 0.28f))
+                                    .height(if (isScrubbing) 5.dp else 3.5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color.White.copy(alpha = 0.24f))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
                                         .fillMaxWidth(activeFrac)
-                                        .background(OshoColors.AccentGlow)
+                                        .background(Color.White)
                                 )
+                            }
+                            val thumbSizePx = with(LocalDensity.current) { 12.dp.toPx() }
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        androidx.compose.ui.unit.IntOffset(
+                                            x = ((barW - thumbSizePx) * activeFrac).roundToInt().coerceAtLeast(0),
+                                            y = 0
+                                        )
+                                    }
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                        }
+                        val landscapeActiveChap = remember(state.chapters, activeFrac, dur) {
+                            if (state.chapters.size < 2) null
+                            else {
+                                val pos = (activeFrac * dur).toLong()
+                                state.chapters.lastOrNull { pos >= it.startPositionMs }
                             }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = formatDuration((activeFrac * dur).toLong()),
@@ -1254,8 +1490,23 @@ fun FullscreenLandscapeVideoOverlay(
                                 fontSize = 12.sp,
                                 style = OshoTypography.tabular
                             )
+                            if (landscapeActiveChap != null) {
+                                Text(
+                                    text = "Ch. ${landscapeActiveChap.index} • ${landscapeActiveChap.title}",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 12.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { showChaptersDrawer = true }
+                                )
+                            }
                             Text(
-                                text = formatDuration(dur),
+                                text = "-${formatDuration((dur - (activeFrac * dur).toLong()).coerceAtLeast(0L))}",
                                 color = Color.White.copy(alpha = 0.72f),
                                 fontSize = 12.sp,
                                 style = OshoTypography.tabular
@@ -1299,7 +1550,7 @@ fun FullscreenLandscapeVideoOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Chapters", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            IconButton(onClick = { showChaptersDrawer = false }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { showChaptersDrawer = false }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Close, contentDescription = "Close", tint = OshoColors.TextSecondary)
                             }
                         }
@@ -1365,7 +1616,7 @@ fun VideoQualityBottomSheet(
         ) {
             QualityOptionRow(
                 label = "Auto (Recommended)",
-                subtitle = if (activeHeight > 0) "Scaling dynamically • Now ${activeHeight}p" else "Fast start -> up to 1080p Wi-Fi / 480p Saver",
+                subtitle = if (activeHeight > 0) "Scaling dynamically • Now ${activeHeight}p" else "Fast start -> up to 1080p VP9 / 480p Saver",
                 selected = selectedCapHeight == 0,
                 onClick = {
                     onSelectCap(0)
@@ -1375,6 +1626,8 @@ fun VideoQualityBottomSheet(
             availableTracks.sortedByDescending { it.height }.forEach { track ->
                 val kbps = (track.bitrateBps / 1000).coerceAtLeast(100)
                 val tierDesc = when {
+                    track.height >= 2160 -> "4K Ultra HD • ${kbps} kbps"
+                    track.height >= 1440 -> "2K QHD • ${kbps} kbps"
                     track.height >= 1080 -> "Full HD • ${kbps} kbps"
                     track.height >= 720 -> "Crisp HD • ${kbps} kbps"
                     track.height >= 480 -> "Balanced SD • ${kbps} kbps"

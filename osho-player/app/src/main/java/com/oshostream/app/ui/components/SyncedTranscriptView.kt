@@ -242,6 +242,8 @@ fun SyncedTranscriptView(
         }
     }
 
+    var didInitialScroll by remember(transcript?.episodeSlug) { mutableStateOf(false) }
+
     LaunchedEffect(activeIndex, autoScrollEnabled, displayedLines, transcriptFilterQuery, selectQuoteMode) {
         val shouldFollow = autoScrollEnabled &&
             transcriptFilterQuery.isBlank() &&
@@ -250,8 +252,14 @@ fun SyncedTranscriptView(
         if (shouldFollow) {
             val visibleIdx = displayedLines.indexOfFirst { it.first == activeIndex }
             if (visibleIdx >= 0) {
+                val targetIdx = (visibleIdx - 1).coerceAtLeast(0)
                 runCatching {
-                    listState.animateScrollToItem(index = (visibleIdx - 1).coerceAtLeast(0))
+                    if (!didInitialScroll) {
+                        didInitialScroll = true
+                        listState.scrollToItem(index = targetIdx)
+                    } else {
+                        listState.animateScrollToItem(index = targetIdx)
+                    }
                 }
             }
         }
@@ -630,7 +638,7 @@ fun SyncedTranscriptView(
                         ) {
                             Icon(Icons.Default.MyLocation, contentDescription = null, tint = OshoColors.AccentGlow, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Resume Auto-Scroll", color = OshoColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Follow audio", color = OshoColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oshostream.app.ui.design.CadenceIcons
 import com.oshostream.app.ui.design.CadenceTheme
+import com.oshostream.app.ui.design.cadenceBoundedWidth
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 
 /**
  * Canonical opaque modal sheet contract from Part 1:
@@ -68,12 +70,14 @@ fun CadenceScaffoldSheet(
     val colors = CadenceTheme.colors
     val spacing = CadenceTheme.spacing
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val windowMetrics = rememberCadenceWindowMetrics()
     val maxSheetHeight = (screenHeightDp * 0.90f).dp
     val modalState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = modalState,
+        sheetMaxWidth = if (windowMetrics.isTablet) 640.dp else 640.dp,
         containerColor = colors.surface3,
         contentColor = colors.textPrimary,
         scrimColor = colors.scrim,
@@ -89,9 +93,13 @@ fun CadenceScaffoldSheet(
             )
         }
     ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .cadenceBoundedWidth(windowMetrics.sheetMaxWidth)
                 .heightIn(max = maxSheetHeight)
                 .imePadding()
                 .navigationBarsPadding()
@@ -163,6 +171,7 @@ fun CadenceScaffoldSheet(
                     footer()
                 }
             }
+        }
         }
     }
 }

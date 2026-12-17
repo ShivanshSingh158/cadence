@@ -20,6 +20,7 @@ class PacketStreamingTest {
         assertEquals(max512, PacketRangePlanner.computeSliceLength(C.LENGTH_UNSET.toLong(), max512))
         assertEquals(max512, PacketRangePlanner.computeSliceLength(60L * 1024L * 1024L, max512))
         assertEquals(3072L, PacketRangePlanner.computeSliceLength(3072L, max512))
+        assertEquals(2L * 1024L * 1024L, PacketRangePlanner.STREAM_SLICE_BYTES_WIFI)
     }
 
     @Test

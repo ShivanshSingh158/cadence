@@ -121,13 +121,22 @@ object DashManifestBuilder {
         }
         if (validVideos.isEmpty()) return buildSingleTrackMpdXml(audioTrack, effectiveDur)
 
-        val videoMime = if (validVideos.any { it.mimeType == "video/mp4" }) {
-            "video/mp4"
-        } else {
-            validVideos.first().mimeType
+        val webmVideos = validVideos.filter {
+            it.mimeType == "video/webm" && !it.codecs.startsWith("av01", ignoreCase = true)
         }
-        val profile = if (audioTrack.mimeType == "audio/webm" || videoMime == "video/webm") {
-            "urn:mpeg:dash:profile:isoff-on-demand:2011"
+        val mp4Videos = validVideos.filter {
+            it.mimeType == "video/mp4" && !it.codecs.startsWith("av01", ignoreCase = true)
+        }
+        val webmMaxH = webmVideos.maxOfOrNull { it.height } ?: 0
+        val mp4MaxH = mp4Videos.maxOfOrNull { it.height } ?: 0
+        val videoMime = when {
+            webmVideos.size >= 2 && webmMaxH >= mp4MaxH -> "video/webm"
+            webmMaxH > mp4MaxH && webmVideos.isNotEmpty() -> "video/webm"
+            mp4Videos.isNotEmpty() -> "video/mp4"
+            else -> validVideos.first().mimeType
+        }
+        val profile = if (audioTrack.mimeType == "audio/webm" && videoMime == "video/webm") {
+            "urn:webm:dash:profile:webm-on-demand:2012"
         } else {
             "urn:mpeg:dash:profile:isoff-on-demand:2011"
         }
@@ -198,6 +207,88 @@ object DashManifestBuilder {
         durationMs: Long
     ): Uri? {
         val xml = buildDualAudioVideoMpdXml(audioTrack, videoTracks, durationMs) ?: return null
+        return Uri.parse(encodeHierarchicalMpdUriString(xml))
+    }
+
+    /**
+     * Constructs a video-only adaptive ABR DASH MPD so [MergingMediaSource] can pair any
+     * standalone HQ audio track (including progressive MP3 or Opus WebM) with H.264/VP9 video
+     * without container profile mismatches or audio cache eviction.
+     */
+    fun buildVideoOnlyMpdXml(
+        videoTracks: List<VideoTrackOption>,
+        durationMs: Long
+    ): String? {
+        val validVideos = videoTracks.filter {
+            it.streamUrl.startsWith("http", ignoreCase = true) &&
+                it.initStart >= 0 &&
+                it.initEnd > it.initStart &&
+                it.indexStart > it.initEnd &&
+                it.indexEnd > it.indexStart
+        }
+        if (validVideos.isEmpty()) return null
+
+        val webmVideos = validVideos.filter {
+            it.mimeType == "video/webm" && !it.codecs.startsWith("av01", ignoreCase = true)
+        }
+        val mp4Videos = validVideos.filter {
+            it.mimeType == "video/mp4" && !it.codecs.startsWith("av01", ignoreCase = true)
+        }
+        val webmMaxH = webmVideos.maxOfOrNull { it.height } ?: 0
+        val mp4MaxH = mp4Videos.maxOfOrNull { it.height } ?: 0
+        val videoMime = when {
+            webmVideos.size >= 2 && webmMaxH >= mp4MaxH -> "video/webm"
+            webmMaxH > mp4MaxH && webmVideos.isNotEmpty() -> "video/webm"
+            mp4Videos.isNotEmpty() -> "video/mp4"
+            else -> validVideos.first().mimeType
+        }
+        val profile = if (videoMime == "video/webm") {
+            "urn:webm:dash:profile:webm-on-demand:2012"
+        } else {
+            "urn:mpeg:dash:profile:isoff-on-demand:2011"
+        }
+        val effectiveDur = durationMs.coerceAtLeast(validVideos.first().durationMs).coerceAtLeast(1000L)
+        val durationIso = String.format(Locale.US, "PT%.3fS", effectiveDur / 1000.0)
+        val ladderVideos = validVideos.filter { it.mimeType == videoMime }.ifEmpty { validVideos }
+
+        return buildString {
+            append("""<?xml version="1.0" encoding="UTF-8"?>""")
+            append('\n')
+            append("""<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="$profile" type="static" mediaPresentationDuration="$durationIso" minBufferTime="PT1.5S">""")
+            append('\n')
+            append("""  <Period id="0" duration="$durationIso">""")
+            append('\n')
+            append("""    <AdaptationSet id="1" contentType="video" mimeType="$videoMime" subsegmentAlignment="true" startWithSAP="1">""")
+            append('\n')
+            for (v in ladderVideos) {
+                val safeVCodecs = escapeXml(v.codecs.ifBlank { if (v.mimeType == "video/webm") "vp9" else "avc1.4d401f" })
+                val safeVUrl = escapeXml(v.streamUrl)
+                append("""      <Representation id="v_${v.itag}" width="${v.width}" height="${v.height}" frameRate="${v.fps}" bandwidth="${v.bitrateBps.coerceAtLeast(150_000)}" codecs="$safeVCodecs">""")
+                append('\n')
+                append("""        <BaseURL>$safeVUrl</BaseURL>""")
+                append('\n')
+                append("""        <SegmentBase indexRange="${v.indexStart}-${v.indexEnd}">""")
+                append('\n')
+                append("""          <Initialization range="${v.initStart}-${v.initEnd}"/>""")
+                append('\n')
+                append("""        </SegmentBase>""")
+                append('\n')
+                append("""      </Representation>""")
+                append('\n')
+            }
+            append("""    </AdaptationSet>""")
+            append('\n')
+            append("""  </Period>""")
+            append('\n')
+            append("""</MPD>""")
+        }
+    }
+
+    fun buildVideoDataUri(
+        videoTracks: List<VideoTrackOption>,
+        durationMs: Long
+    ): Uri? {
+        val xml = buildVideoOnlyMpdXml(videoTracks, durationMs) ?: return null
         return Uri.parse(encodeHierarchicalMpdUriString(xml))
     }
 

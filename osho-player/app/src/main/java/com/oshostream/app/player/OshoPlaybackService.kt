@@ -15,6 +15,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
@@ -22,15 +23,30 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
+import androidx.media3.exoplayer.source.preload.TargetPreloadStatusControl
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -83,17 +99,54 @@ class OshoPlaybackService : MediaLibraryService() {
     private var isVideoModeActive: Boolean = false
     private var maxVideoHeight: Int = 1080
     private var currentVideoHeight: Int = 0
+    private var lastVideoErrorFallback: Boolean = false
+    private var isRecoveringStream: Boolean = false
+    private var liveCapsuleController: LiveCapsuleOverlayController? = null
+    private var preloadManager: DefaultPreloadManager? = null
+    private var videoCapReleaseJob: Job? = null
+    @Volatile
+    private var isVideoLoadProfileActive: Boolean = false
+    @Volatile
+    private var isLocalOrCachedActive: Boolean = false
 
     companion object {
         @Volatile
         var activeExoPlayer: ExoPlayer? = null
             private set
 
+        @Volatile
+        private var activePreloadManager: DefaultPreloadManager? = null
+
+        private val preloadedMediaItemById = ConcurrentHashMap<String, MediaItem>()
+
+        @Volatile
+        var lastFrozenVideoFrame: Pair<String?, android.graphics.Bitmap>? = null
+
         private val _activePlayerFlow = MutableStateFlow<ExoPlayer?>(null)
         val activePlayerFlow: StateFlow<ExoPlayer?> = _activePlayerFlow.asStateFlow()
 
         @Volatile
         var activePlayerViewRef: WeakReference<androidx.media3.ui.PlayerView>? = null
+
+        const val EXTRA_SEPARATE_VIDEO_MPD_URI = "cadence_separate_video_mpd_uri"
+        const val EXTRA_MUXED_VIDEO_FALLBACK_URL = "cadence_muxed_video_fallback_url"
+
+        fun preloadNextItems(items: List<Pair<MediaItem, Long>>) {
+            val mgr = activePreloadManager ?: return
+            if (items.isEmpty()) return
+            runCatching {
+                preloadedMediaItemById.clear()
+                mgr.reset()
+                items.take(2).forEachIndexed { idx, (item, _) ->
+                    if (item.localConfiguration != null) {
+                        preloadedMediaItemById[item.mediaId] = item
+                        mgr.add(item, idx)
+                    }
+                }
+                mgr.setCurrentPlayingIndex(-1)
+                mgr.invalidate()
+            }
+        }
 
         const val CMD_SET_CLARITY_PRESET = "com.oshostream.app.SET_CLARITY_PRESET"
         const val ARG_PRESET = "preset"
@@ -107,6 +160,7 @@ class OshoPlaybackService : MediaLibraryService() {
         const val CMD_SET_TRIM_SILENCE_MODE = "com.oshostream.app.SET_TRIM_SILENCE_MODE"
         const val ARG_ENABLED = "enabled"
         const val ARG_REOPEN_OFFLOAD = "reopen_offload"
+        const val ARG_PIN_EXACT_VIDEO = "pin_exact_video"
         const val ARG_TRIM_MODE = "trim_mode"
         const val ARG_VIDEO_HEIGHT = "video_height"
         const val ARG_EQ_BANDS = "eq_bands"
@@ -127,6 +181,8 @@ class OshoPlaybackService : MediaLibraryService() {
         const val EXTRA_OFFLOAD_MODE = "dsp_offload_mode"
         const val EXTRA_VIDEO_ACTIVE = "video_active"
         const val EXTRA_VIDEO_HEIGHT = "video_height"
+        const val EXTRA_VIDEO_FALLBACK = "video_fallback"
+        const val EXTRA_RECOVERING = "stream_recovering"
         const val EXTRA_DSP_TRIM_SAVED_MS = "dsp_trim_saved_ms"
         const val EXTRA_TRIM_MODE = "dsp_trim_mode"
 
@@ -164,23 +220,94 @@ class OshoPlaybackService : MediaLibraryService() {
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
         ExoCacheProvider.setSaverPacketMode(app.preferences.streamQualityMode == "saver")
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20_000, 60_000, 100, 1_000)
-            .setBackBuffer(15_000, false)
+        val sharedAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
+        val audioLoadControl = DefaultLoadControl.Builder()
+            .setAllocator(sharedAllocator)
+            .setBufferDurationsMs(20_000, 45_000, 150, 800)
+            .setBackBuffer(30_000, false)
             .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val videoLoadControl = DefaultLoadControl.Builder()
+            .setAllocator(sharedAllocator)
+            .setBufferDurationsMs(10_000, 25_000, 300, 1_100)
+            .setTargetBufferBytes(16 * 1024 * 1024)
+            .setBackBuffer(15_000, false)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        val loadControl = object : LoadControl {
+            private fun activeDelegate(): DefaultLoadControl =
+                if (isVideoLoadProfileActive) videoLoadControl else audioLoadControl
+
+            override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                audioLoadControl.onPrepared(playerId)
+                videoLoadControl.onPrepared(playerId)
+            }
+
+            override fun onTracksSelected(
+                parameters: LoadControl.Parameters,
+                trackGroups: TrackGroupArray,
+                trackSelections: Array<out ExoTrackSelection?>
+            ) {
+                activeDelegate().onTracksSelected(parameters, trackGroups, trackSelections)
+            }
+
+            override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                audioLoadControl.onStopped(playerId)
+                videoLoadControl.onStopped(playerId)
+            }
+
+            override fun onReleased(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                audioLoadControl.onReleased(playerId)
+                videoLoadControl.onReleased(playerId)
+            }
+
+            override fun getAllocator(): Allocator = sharedAllocator
+
+            override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long =
+                activeDelegate().getBackBufferDurationUs(playerId)
+
+            override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean =
+                activeDelegate().retainBackBufferFromKeyframe(playerId)
+
+            override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+                activeDelegate().shouldContinueLoading(parameters)
+
+            override fun shouldContinuePreloading(
+                timeline: androidx.media3.common.Timeline,
+                mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+                bufferedDurationUs: Long
+            ): Boolean = bufferedDurationUs < 2_000_000L
+
+            override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+                // Spotify-inspired fast-start for local/cached audio without starving streaming video
+                if (!isVideoLoadProfileActive && isLocalOrCachedActive && !parameters.rebuffering) {
+                    val minCachedStartUs = 80_000L
+                    val effectiveBufferedUs = (parameters.bufferedDurationUs / parameters.playbackSpeed).toLong()
+                    if (effectiveBufferedUs >= minCachedStartUs) return true
+                }
+                return activeDelegate().shouldStartPlayback(parameters)
+            }
+        }
+
+        val playbackHttpClient = app.oshoClient.httpClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
             .build()
 
         val cacheDataSourceFactory = ExoCacheProvider.buildDataSourceFactory(
             context = this,
-            okHttpClient = app.oshoClient.httpClient,
+            okHttpClient = playbackHttpClient,
             uriResolver = { spec ->
                 val uriStr = spec.uri.toString()
                 val cacheKey = spec.key ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
+                val nowSec = System.currentTimeMillis() / 1000L
                 if (cacheKey != null &&
                     (cacheKey.startsWith("ytv_t:") || cacheKey.startsWith("ytv:") || cacheKey.startsWith("ytv_orig:")) &&
                     !uriStr.startsWith("file:") &&
@@ -188,7 +315,6 @@ class OshoPlaybackService : MediaLibraryService() {
                     !uriStr.startsWith("${DashManifestBuilder.MPD_SCHEME}:")
                 ) {
                     val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
-                    val nowSec = System.currentTimeMillis() / 1000L
                     if (expSec != null && nowSec >= expSec - 120L) {
                         val (ytTarget, trackKey) = if (cacheKey.startsWith("ytv_t:")) {
                             val parts = cacheKey.removePrefix("ytv_t:").split(":", limit = 2)
@@ -211,6 +337,26 @@ class OshoPlaybackService : MediaLibraryService() {
                             return@buildDataSourceFactory spec.buildUpon()
                                 .setUri(Uri.parse(fresh))
                                 .setKey(cacheKey)
+                                .build()
+                        }
+                    }
+                } else if (ExoCacheProvider.isUncachedVideoUrl(uriStr)) {
+                    val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
+                    val epSlug = ExoCacheProvider.lookupVideoEpisodeKey(uriStr)
+                    if (expSec != null && nowSec >= expSec - 120L && !epSlug.isNullOrBlank()) {
+                        val reqItag = spec.uri.getQueryParameter("itag")?.toIntOrNull()
+                        val freshVid = runCatching {
+                            runBlocking {
+                                app.youtubeClient.resolveVideoTracks(epSlug, forceRefresh = true)
+                            }
+                        }.getOrNull()
+                        val picked = freshVid?.firstOrNull { reqItag == null || it.itag == reqItag }
+                            ?: freshVid?.firstOrNull()
+                        if (picked != null && picked.streamUrl.isNotBlank()) {
+                            ExoCacheProvider.registerUncachedVideoUrl(picked.streamUrl)
+                            ExoCacheProvider.registerVideoEpisodeKey(picked.streamUrl, epSlug)
+                            return@buildDataSourceFactory spec.buildUpon()
+                                .setUri(Uri.parse(picked.streamUrl))
                                 .build()
                         }
                     }
@@ -239,33 +385,149 @@ class OshoPlaybackService : MediaLibraryService() {
         val seekBackMs = (app.preferences.skipBackSec * 1000L).coerceIn(5_000L, 60_000L)
         val seekFwdMs = (app.preferences.skipForwardSec * 1000L).coerceIn(5_000L, 60_000L)
         val bandwidthMeter = DefaultBandwidthMeter.Builder(this)
-            .setInitialBitrateEstimate(2_500_000L)
+            .setInitialBitrateEstimate(3_000_000L)
             .build()
         val adaptiveFactory = AdaptiveTrackSelection.Factory(
-            /* minDurationForQualityIncreaseMs = */ 1_500,
+            /* minDurationForQualityIncreaseMs = */ 2_000,
             /* maxDurationForQualityDecreaseMs = */ 10_000,
             /* minDurationToRetainAfterDiscardMs = */ 10_000,
             /* bandwidthFraction = */ 0.80f
         )
         val trackSelector = DefaultTrackSelector(this, adaptiveFactory)
 
-        val player = ExoPlayer.Builder(this, renderersFactory)
+        val fastFailoverPolicy = object : DefaultLoadErrorHandlingPolicy(2) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val httpErr = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
+                if (httpErr != null && httpErr.responseCode in setOf(403, 404, 410)) {
+                    // Dead/expired signed URL: never waste 6-15s retrying the same rejected CDN token
+                    return C.TIME_UNSET
+                }
+                return ((loadErrorInfo.errorCount - 1L).coerceAtLeast(0L) * 350L + 250L).coerceAtMost(1_000L)
+            }
+        }
+
+        val rawMediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory)
+            .setLoadErrorHandlingPolicy(fastFailoverPolicy)
+
+        val creatingForPreload = ThreadLocal<Boolean>()
+        val preloadAwareMediaSourceFactory = object : MediaSource.Factory {
+            override fun setDrmSessionManagerProvider(
+                drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+            ): MediaSource.Factory {
+                rawMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
+                return this
+            }
+
+            override fun setLoadErrorHandlingPolicy(
+                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
+            ): MediaSource.Factory {
+                rawMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                return this
+            }
+
+            override fun getSupportedTypes(): IntArray = rawMediaSourceFactory.supportedTypes
+
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                val extras = mediaItem.mediaMetadata.extras
+                val sepVideoMpd = extras?.getString(EXTRA_SEPARATE_VIDEO_MPD_URI)?.takeIf { it.isNotBlank() }
+                if (sepVideoMpd != null) {
+                    val cleanAudioItem = mediaItem.buildUpon()
+                        .setMediaMetadata(
+                            mediaItem.mediaMetadata.buildUpon()
+                                .setExtras(Bundle(extras).apply { remove(EXTRA_SEPARATE_VIDEO_MPD_URI) })
+                                .build()
+                        )
+                        .build()
+                    val videoOnlyItem = MediaItem.Builder()
+                        .setMediaId("${mediaItem.mediaId}_v")
+                        .setUri(Uri.parse(sepVideoMpd))
+                        .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .build()
+                    return MergingMediaSource(
+                        true,
+                        true,
+                        rawMediaSourceFactory.createMediaSource(cleanAudioItem),
+                        rawMediaSourceFactory.createMediaSource(videoOnlyItem)
+                    )
+                }
+                val muxedFallback = extras?.getString(EXTRA_MUXED_VIDEO_FALLBACK_URL)?.takeIf { it.isNotBlank() }
+                if (muxedFallback != null) {
+                    val cleanAudioItem = mediaItem.buildUpon()
+                        .setMediaMetadata(
+                            mediaItem.mediaMetadata.buildUpon()
+                                .setExtras(Bundle(extras).apply { remove(EXTRA_MUXED_VIDEO_FALLBACK_URL) })
+                                .build()
+                        )
+                        .build()
+                    val muxedItem = MediaItem.Builder()
+                        .setMediaId("${mediaItem.mediaId}_mv")
+                        .setUri(Uri.parse(muxedFallback))
+                        .build()
+                    return MergingMediaSource(
+                        true,
+                        true,
+                        rawMediaSourceFactory.createMediaSource(cleanAudioItem),
+                        FilteringMediaSource(rawMediaSourceFactory.createMediaSource(muxedItem), C.TRACK_TYPE_VIDEO)
+                    )
+                }
+                if (creatingForPreload.get() != true) {
+                    val preloaded = preloadManager?.getMediaSource(mediaItem)
+                        ?: preloadedMediaItemById[mediaItem.mediaId]
+                            ?.takeIf { it.localConfiguration?.uri == mediaItem.localConfiguration?.uri }
+                            ?.let { preloadManager?.getMediaSource(it) }
+                    if (preloaded != null) {
+                        return preloaded
+                    }
+                }
+                return rawMediaSourceFactory.createMediaSource(mediaItem)
+            }
+        }
+
+        val preloadTargetControl = TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> { idx ->
+            when (idx) {
+                0 -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, 2_000L)
+                1 -> DefaultPreloadManager.PreloadStatus.TRACKS_SELECTED
+                else -> null
+            }
+        }
+        val preloadSourceWrapperFactory = object : MediaSource.Factory {
+            override fun setDrmSessionManagerProvider(
+                drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+            ): MediaSource.Factory = this
+            override fun setLoadErrorHandlingPolicy(
+                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
+            ): MediaSource.Factory = this
+            override fun getSupportedTypes(): IntArray = rawMediaSourceFactory.supportedTypes
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                creatingForPreload.set(true)
+                return try {
+                    preloadAwareMediaSourceFactory.createMediaSource(mediaItem)
+                } finally {
+                    creatingForPreload.set(false)
+                }
+            }
+        }
+        val preloadBuilder = DefaultPreloadManager.Builder(this, preloadTargetControl)
+            .setMediaSourceFactory(preloadSourceWrapperFactory)
+            .setRenderersFactory(renderersFactory)
+            .setTrackSelectorFactory { trackSelector }
+            .setBandwidthMeter(bandwidthMeter)
+            .setLoadControl(loadControl)
+
+        val exoBuilder = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setBandwidthMeter(bandwidthMeter)
-            .setTrackSelector(trackSelector)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory))
             .setSeekBackIncrementMs(seekBackMs)
             .setSeekForwardIncrementMs(seekFwdMs)
-            .build()
+        val player = preloadBuilder.buildExoPlayer(exoBuilder)
             .also { exo ->
                 activeExoPlayer = exo
                 _activePlayerFlow.value = exo
                 updateVideoTrackSelection(exo, enabled = false, capHeight = maxVideoHeight, reopenOffload = false)
                 updateAudioOffload(exo, reopenOnPcmSwitch = false)
             }
+        preloadManager = preloadBuilder.build().also { activePreloadManager = it }
 
         player.addListener(OshoAudioFocusListener(this, player))
         player.addListener(object : Player.Listener {
@@ -295,12 +557,38 @@ class OshoPlaybackService : MediaLibraryService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY &&
-                    retryCount > 0 &&
-                    lastRetryAtMs > 0L &&
-                    System.currentTimeMillis() - lastRetryAtMs >= 15_000L
-                ) {
+                if (playbackState == Player.STATE_READY) {
+                    if (isRecoveringStream) {
+                        isRecoveringStream = false
+                        publishDspExtras()
+                    }
+                    if (retryCount > 0 &&
+                        lastRetryAtMs > 0L &&
+                        System.currentTimeMillis() - lastRetryAtMs >= 15_000L
+                    ) {
+                        retryCount = 0
+                    }
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val newId = mediaItem?.mediaId ?: ""
+                val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val cKey = mediaItem?.localConfiguration?.customCacheKey
+                    ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
+                isLocalOrCachedActive = uriStr.startsWith("file:") ||
+                    uriStr.startsWith("content:") ||
+                    (!cKey.isNullOrBlank() && ExoCacheProvider.hasHeadPacketCached(this@OshoPlaybackService, cKey))
+                if (newId != lastRetryMediaId) {
+                    retryJob?.cancel()
+                    retryJob = null
+                    lastRetryMediaId = newId
                     retryCount = 0
+                    lastVideoErrorFallback = false
+                    if (isRecoveringStream) {
+                        isRecoveringStream = false
+                        publishDspExtras()
+                    }
                 }
             }
 
@@ -312,13 +600,22 @@ class OshoPlaybackService : MediaLibraryService() {
                     lastRetryMediaId = mediaId
                     retryCount = 0
                 }
-                if (retryCount >= 3) return
+                if (retryCount >= 3) {
+                    if (isRecoveringStream) {
+                        isRecoveringStream = false
+                        publishDspExtras()
+                    }
+                    return
+                }
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val attempt = ++retryCount
                 lastRetryAtMs = System.currentTimeMillis()
+                isRecoveringStream = true
+                publishDspExtras()
                 retryJob?.cancel()
                 retryJob = serviceScope.launch {
-                    delay(attempt * 500L)
+                    if (attempt == 1) delay(120L) else delay(attempt * 350L)
+                    if (player.currentMediaItem?.mediaId != mediaId) return@launch
                     val curUri = curItem?.localConfiguration?.uri?.toString()
                     val curCacheKey = curItem?.localConfiguration?.customCacheKey
                         ?: curUri?.let { ExoCacheProvider.lookupStreamCacheKey(it) }
@@ -329,26 +626,96 @@ class OshoPlaybackService : MediaLibraryService() {
                     }
                     val isYt = YouTubeSpokenClient.isYouTubeSlug(mediaId) || mediaId.startsWith("ytv:")
                     if (isYt && curItem != null) {
-                        val useFallbackSaver = attempt >= 2 || app.preferences.streamQualityMode == "saver"
+                        // Never downgrade audio quality to Data Saver solely because a video track failed
+                        val useFallbackSaver = (app.preferences.streamQualityMode == "saver") ||
+                            (!isVideoModeActive && attempt >= 2)
                         val curTrackKey = if (curCacheKey?.startsWith("ytv_t:") == true) {
                             curCacheKey.removePrefix("ytv_t:").substringAfter(":", "").ifBlank { null }
                         } else null
-                        val freshUrl = runCatching {
-                            app.youtubeClient.resolveAudioStreamUrl(
-                                videoIdOrSlug = mediaId,
-                                dataSaver = useFallbackSaver,
-                                forceRefresh = true,
-                                preferredTrackKey = curTrackKey
-                            )
-                        }.getOrNull()
-                        if (!freshUrl.isNullOrBlank()) {
-                            if (!curCacheKey.isNullOrBlank()) {
-                                ExoCacheProvider.registerStreamCacheKey(freshUrl, curCacheKey)
+                        // Alternate extraction clients immediately on recovery so we never loop on the same failing client
+                        val bundle = app.youtubeClient.resolveFreshPlaybackBundle(
+                            videoIdOrSlug = mediaId,
+                            dataSaver = useFallbackSaver,
+                            preferredTrackKey = curTrackKey,
+                            preferWebCipher = (attempt % 2 == 1)
+                        )
+                        if (player.currentMediaItem?.mediaId != mediaId) return@launch
+
+                        val freshAudio = bundle.audioTrack
+                        val ytId = mediaId.removePrefix("ytv_t:").removePrefix("ytv_orig:").removePrefix("ytv:")
+                            .removePrefix("ytc_ep:").substringBefore(":")
+                        val resolvedCacheKey = curCacheKey ?: freshAudio?.trackKey?.let { "ytv_t:$ytId:$it" }
+
+                        if (freshAudio != null && !resolvedCacheKey.isNullOrBlank()) {
+                            ExoCacheProvider.registerStreamCacheKey(freshAudio.streamUrl, resolvedCacheKey)
+                        }
+
+                        // On attempt 1, preserve Video Mode cleanly by rebuilding the fresh Dual Audio+Video MPD!
+                        if (isVideoModeActive && attempt == 1 && freshAudio != null && bundle.videoTracks.isNotEmpty()) {
+                            bundle.videoTracks.forEach { vt ->
+                                ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
+                                ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, mediaId)
                             }
+                            val effDur = freshAudio.durationMs.takeIf { it > 0L }
+                                ?: player.duration.takeIf { it > 0L }
+                                ?: 0L
+                            val dualUri = DashManifestBuilder.buildDualDataUri(freshAudio, bundle.videoTracks, effDur)
+                            if (dualUri != null) {
+                                lastVideoErrorFallback = false
+                                val refreshed = curItem.buildUpon()
+                                    .setUri(dualUri)
+                                    .setMimeType(MimeTypes.APPLICATION_MPD)
+                                    .setCustomCacheKey(null)
+                                    .build()
+                                player.setMediaItem(refreshed, resumePos)
+                                player.prepare()
+                                player.play()
+                                return@launch
+                            }
+                        }
+
+                        // If Dual MPD had no video tracks or failed once, merge HQ adaptive audio with muxed video-only
+                        // (FilteringMediaSource strips the low-bitrate 96kbps muxed audio so audio quality never drops!)
+                        if (isVideoModeActive && attempt == 1 && freshAudio != null) {
+                            val muxedUrl = runCatching { app.youtubeClient.resolveMuxedVideoStreamUrl(mediaId) }.getOrNull()
+                            if (player.currentMediaItem?.mediaId != mediaId) return@launch
+                            if (!muxedUrl.isNullOrBlank()) {
+                                ExoCacheProvider.registerUncachedVideoUrl(muxedUrl)
+                                ExoCacheProvider.registerVideoEpisodeKey(muxedUrl, mediaId)
+                                lastVideoErrorFallback = false
+                                val audioUri = DashManifestBuilder.buildDataUri(freshAudio, freshAudio.durationMs)
+                                    ?: Uri.parse(freshAudio.streamUrl)
+                                val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
+                                baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
+                                baseExtras.putString(EXTRA_MUXED_VIDEO_FALLBACK_URL, muxedUrl)
+                                val refreshed = curItem.buildUpon()
+                                    .setUri(audioUri)
+                                    .setMimeType(if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME) MimeTypes.APPLICATION_MPD else null)
+                                    .setCustomCacheKey(if (audioUri.scheme == DashManifestBuilder.MPD_SCHEME) null else resolvedCacheKey)
+                                    .setMediaMetadata(curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build())
+                                    .build()
+                                player.setMediaItem(refreshed, resumePos)
+                                player.prepare()
+                                player.play()
+                                return@launch
+                            }
+                        }
+
+                        val freshUrl = freshAudio?.streamUrl
+                        if (!freshUrl.isNullOrBlank()) {
+                            if (isVideoModeActive) {
+                                // Clear failing dual-MPD video selection only after video recovery attempts fail
+                                lastVideoErrorFallback = true
+                                updateVideoTrackSelection(player, enabled = false, capHeight = maxVideoHeight, reopenOffload = false)
+                            }
+                            val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
+                            baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
+                            baseExtras.remove(EXTRA_MUXED_VIDEO_FALLBACK_URL)
                             val refreshed = curItem.buildUpon()
                                 .setUri(freshUrl)
                                 .setMimeType(null)
-                                .setCustomCacheKey(curCacheKey)
+                                .setCustomCacheKey(resolvedCacheKey)
+                                .setMediaMetadata(curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build())
                                 .build()
                             player.setMediaItem(refreshed, resumePos)
                             player.prepare()
@@ -356,6 +723,7 @@ class OshoPlaybackService : MediaLibraryService() {
                             return@launch
                         }
                     }
+                    if (player.currentMediaItem?.mediaId != mediaId) return@launch
                     player.seekTo(resumePos)
                     player.prepare()
                     player.play()
@@ -508,14 +876,16 @@ class OshoPlaybackService : MediaLibraryService() {
                         val enable = args.getBoolean(ARG_ENABLED, false)
                         val capH = args.getInt(ARG_VIDEO_HEIGHT, maxVideoHeight)
                         val reopenOffload = args.getBoolean(ARG_REOPEN_OFFLOAD, true)
-                        updateVideoTrackSelection(player, enabled = enable, capHeight = capH, reopenOffload = reopenOffload)
+                        val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+                        updateVideoTrackSelection(player, enabled = enable, capHeight = capH, reopenOffload = reopenOffload, pinExactResolution = pinExact)
                         return Futures.immediateFuture(
                             SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
                         )
                     }
                     CMD_SET_VIDEO_QUALITY -> {
                         val capH = args.getInt(ARG_VIDEO_HEIGHT, 1080)
-                        updateVideoTrackSelection(player, enabled = isVideoModeActive, capHeight = capH, reopenOffload = false)
+                        val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+                        updateVideoTrackSelection(player, enabled = isVideoModeActive, capHeight = capH, reopenOffload = false, pinExactResolution = pinExact)
                         return Futures.immediateFuture(
                             SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
                         )
@@ -632,6 +1002,13 @@ class OshoPlaybackService : MediaLibraryService() {
 
         publishDspExtras()
         setupAudioRouteMonitoring(app, player)
+        liveCapsuleController = LiveCapsuleOverlayController(this, serviceScope).also {
+            it.start()
+        }
+        LiveCapsuleBridge.setSettingEnabled(app.preferences.liveCapsuleEnabled)
+        if (app.preferences.liveCapsuleEnabled) {
+            serviceScope.launch { app.playerController }
+        }
     }
 
     private suspend fun loadBrowseChildren(app: OshoStreamApp, parentId: String): List<MediaItem> {
@@ -913,45 +1290,89 @@ class OshoPlaybackService : MediaLibraryService() {
         player: ExoPlayer,
         enabled: Boolean,
         capHeight: Int,
-        reopenOffload: Boolean
+        reopenOffload: Boolean,
+        pinExactResolution: Boolean = false
     ) {
+        val wasEnabled = isVideoModeActive
         isVideoModeActive = enabled
+        isVideoLoadProfileActive = enabled
+        if (enabled) lastVideoErrorFallback = false
         trimSilenceProcessor.suspendForVideo = enabled
         maxVideoHeight = capHeight.coerceAtLeast(0)
-        if (!enabled) currentVideoHeight = 0
+        if (!enabled) {
+            currentVideoHeight = 0
+            videoCapReleaseJob?.cancel()
+        }
+
+        // Fast-start ABR ramp on Audio -> Video toggle: briefly cap initial video fetch to 720p
+        // when unpinned so frame 1 paints within <250ms without starving the audio buffer, then
+        // unlock full 1080p/2160p ABR headroom 2.5s later.
+        val isAutoSwitchStart = enabled && !wasEnabled && !pinExactResolution && (maxVideoHeight == 0 || maxVideoHeight > 720)
+        val initialHeightCap = if (isAutoSwitchStart) 720 else maxVideoHeight
 
         val builder = player.trackSelectionParameters
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
-        if (maxVideoHeight > 0) {
-            builder.setMaxVideoSize(3840, maxVideoHeight)
+        if (initialHeightCap > 0) {
+            builder.setMaxVideoSize(3840, initialHeightCap)
+            if (pinExactResolution && enabled) {
+                builder.setMinVideoSize(0, (initialHeightCap * 0.85f).toInt())
+            } else {
+                builder.setMinVideoSize(0, 0)
+            }
         } else {
             builder.clearVideoSizeConstraints()
         }
         player.trackSelectionParameters = builder.build()
-        updateAudioOffload(player, reopenOnPcmSwitch = reopenOffload)
+
+        if (isAutoSwitchStart) {
+            videoCapReleaseJob?.cancel()
+            videoCapReleaseJob = serviceScope.launch {
+                delay(2_500L)
+                if (isVideoModeActive && activeExoPlayer === player) {
+                    val releaseBuilder = player.trackSelectionParameters.buildUpon()
+                    if (maxVideoHeight > 0) {
+                        releaseBuilder.setMaxVideoSize(3840, maxVideoHeight).setMinVideoSize(0, 0)
+                    } else {
+                        releaseBuilder.clearVideoSizeConstraints()
+                    }
+                    player.trackSelectionParameters = releaseBuilder.build()
+                }
+            }
+        }
+
+        // Never call player.seekTo(curPos) on Audio <-> Video toggle: keeping AudioTrack intact
+        // preserves 100% seamless audio continuity, prevents 22ms fade dips, and keeps biquad/RMS DSP warm.
+        updateAudioOffload(player, reopenOnPcmSwitch = false)
         publishDspExtras()
     }
 
     @OptIn(UnstableApi::class)
     private fun updateAudioOffload(player: ExoPlayer, reopenOnPcmSwitch: Boolean) {
-        // Use standard PCM AudioTrack across all devices instead of OEM compressed DSP offload,
-        // avoiding hardware offload teardown/underrun play-pause loops on segmented HTTP streams.
-        lastAllowOffload = false
         val pcmProcessingActive = audioProcessor.isAnyProcessingEnabled() || trimSilenceProcessor.isEnabled()
         val dspStateChanged = lastPcmProcessingActive != pcmProcessingActive
         lastPcmProcessingActive = pcmProcessingActive
 
+        val allowOffload = !pcmProcessingActive && !isVideoModeActive
+        lastAllowOffload = allowOffload
+
+        val offloadMode = if (allowOffload) {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        } else {
+            AUDIO_OFFLOAD_MODE_DISABLED
+        }
         val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(AUDIO_OFFLOAD_MODE_DISABLED)
+            .setAudioOffloadMode(offloadMode)
+            .setIsSpeedChangeSupportRequired(true)
+            .setIsGaplessSupportRequired(true)
             .build()
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
             .setAudioOffloadPreferences(offloadPrefs)
             .build()
 
-        // Force AudioSink / pipeline recreation when DSP / TrimSilence engages or disengages
-        // so PCM AudioProcessor attaches or bypasses immediately.
+        // Force AudioSink / pipeline recreation ONLY when user toggles DSP / TrimSilence,
+        // never during Audio <-> Video toggles.
         if (reopenOnPcmSwitch && dspStateChanged && player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE) {
             val pos = player.currentPosition.coerceAtLeast(0L)
             val resumePlay = player.playWhenReady
@@ -982,6 +1403,8 @@ class OshoPlaybackService : MediaLibraryService() {
             putBoolean(EXTRA_OFFLOAD_MODE, lastAllowOffload)
             putBoolean(EXTRA_VIDEO_ACTIVE, isVideoModeActive)
             putInt(EXTRA_VIDEO_HEIGHT, currentVideoHeight)
+            putBoolean(EXTRA_VIDEO_FALLBACK, lastVideoErrorFallback)
+            putBoolean(EXTRA_RECOVERING, isRecoveringStream)
             putLong(EXTRA_DSP_TRIM_SAVED_MS, trimSilenceProcessor.getTotalTrimmedMs())
             putString(EXTRA_TRIM_MODE, trimSilenceProcessor.trimMode.name)
         }
@@ -1047,6 +1470,14 @@ class OshoPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        liveCapsuleController?.destroy()
+        liveCapsuleController = null
+        activePreloadManager = null
+        preloadedMediaItemById.clear()
+        runCatching { preloadManager?.release() }
+        preloadManager = null
+        videoCapReleaseJob?.cancel()
+        lastFrozenVideoFrame = null
         activeExoPlayer = null
         _activePlayerFlow.value = null
         activePlayerViewRef = null

@@ -193,12 +193,11 @@ fun CadenceMediaAspectFrame(
                     sourceType = sourceType,
                     fallbackTitle = fallbackTitle,
                     contentScale = ContentScale.Crop,
-                    cornerRadius = 8,
+                    cornerRadius = CadenceTheme.shapes.artworkRadius.value.toInt(),
                     targetSizePx = 280,
                     modifier = Modifier
                         .fillMaxHeight(0.86f)
                         .aspectRatio(1f)
-                        .border(0.75.dp, colors.divider, CadenceTheme.shapes.artwork)
                 )
             }
             else -> {
@@ -207,12 +206,11 @@ fun CadenceMediaAspectFrame(
                     sourceType = sourceType,
                     fallbackTitle = fallbackTitle,
                     contentScale = ContentScale.Crop,
-                    cornerRadius = 8,
+                    cornerRadius = CadenceTheme.shapes.artworkRadius.value.toInt(),
                     targetSizePx = 360,
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
                         .aspectRatio(16f / 9f)
-                        .border(0.75.dp, colors.divider, CadenceTheme.shapes.artwork)
                 )
             }
         }

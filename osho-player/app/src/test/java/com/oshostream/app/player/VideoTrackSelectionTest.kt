@@ -1,8 +1,10 @@
 package com.oshostream.app.player
 
 import com.oshostream.app.data.remote.AudioTrackOption
+import com.oshostream.app.data.remote.InnerTubeClientProfile
 import com.oshostream.app.data.remote.VideoTrackOption
 import com.oshostream.app.data.remote.YouTubeSpokenClient
+import com.oshostream.app.data.remote.YouTubeStreamResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -104,5 +106,55 @@ class VideoTrackSelectionTest {
         val singleFallback = DashManifestBuilder.buildDualAudioVideoMpdXml(audio, emptyList(), 3_600_000L)
         assertNotNull(singleFallback)
         assertFalse(singleFallback!!.contains("""contentType="video""""))
+    }
+
+    @Test
+    fun streamResolverAndMpd_preferCrispVp9LadderAndMatchClientUserAgent() {
+        val mixedTracks = listOf(
+            VideoTrackOption(136, "720p", 1280, 720, 30, 1_400_000, "video/mp4", "avc1.4d401f", "https://rr1.googlevideo.com/videoplayback?itag=136&c=ANDROID_VR", 0, 700, 701, 3100, 3_600_000L),
+            VideoTrackOption(247, "720p", 1280, 720, 30, 1_500_000, "video/webm", "vp9", "https://rr1.googlevideo.com/videoplayback?itag=247&c=ANDROID_VR", 0, 700, 701, 3100, 3_600_000L),
+            VideoTrackOption(248, "1080p", 1920, 1080, 30, 2_800_000, "video/webm", "vp9", "https://rr1.googlevideo.com/videoplayback?itag=248&c=ANDROID_VR", 0, 700, 701, 3100, 3_600_000L),
+            VideoTrackOption(271, "1440p", 2560, 1440, 30, 7_200_000, "video/webm", "vp9", "https://rr1.googlevideo.com/videoplayback?itag=271&c=ANDROID_VR", 0, 700, 701, 3100, 3_600_000L),
+            VideoTrackOption(399, "1080p", 1920, 1080, 30, 2_100_000, "video/mp4", "av01.0.08M.08", "https://rr1.googlevideo.com/videoplayback?itag=399&c=ANDROID_VR", 0, 700, 701, 3100, 3_600_000L)
+        )
+        val vp9Ladder = YouTubeStreamResolver.selectBestVideoTracks(mixedTracks, maxHeight = 2160, preferVp9 = true)
+        assertEquals(listOf(720, 1080, 1440), vp9Ladder.map { it.height })
+        assertTrue(vp9Ladder.all { it.mimeType == "video/webm" && !it.codecs.startsWith("av01") })
+
+        val audio = AudioTrackOption(
+            trackKey = "en_orig",
+            label = "English",
+            shortBadge = "ORIG",
+            languageCode = "en",
+            isOriginal = true,
+            isAutoDubbed = false,
+            streamUrl = "https://rr1.googlevideo.com/videoplayback?itag=251&c=ANDROID_VR",
+            mimeType = "audio/webm",
+            codecs = "opus",
+            bitrateBps = 160_000,
+            initStart = 0,
+            initEnd = 500,
+            indexStart = 501,
+            indexEnd = 2400,
+            durationMs = 3_600_000L
+        )
+        val dualXml = DashManifestBuilder.buildDualAudioVideoMpdXml(audio, mixedTracks, 3_600_000L)!!
+        assertTrue(dualXml.contains("""mimeType="video/webm""""))
+        assertTrue(dualXml.contains("""height="1440""""))
+        assertTrue(dualXml.contains("""profiles="urn:webm:dash:profile:webm-on-demand:2012""""))
+
+        val videoOnlyXml = DashManifestBuilder.buildVideoOnlyMpdXml(mixedTracks, 3_600_000L)!!
+        assertTrue(videoOnlyXml.contains("""contentType="video""""))
+        assertFalse(videoOnlyXml.contains("""contentType="audio""""))
+        assertTrue(videoOnlyXml.contains("""profiles="urn:webm:dash:profile:webm-on-demand:2012""""))
+
+        assertEquals(
+            InnerTubeClientProfile.ANDROID_VR.userAgent,
+            ExoCacheProvider.userAgentForStreamUrl("https://rr1.googlevideo.com/videoplayback?itag=248&c=ANDROID_VR")
+        )
+        assertEquals(
+            InnerTubeClientProfile.IOS.userAgent,
+            ExoCacheProvider.userAgentForStreamUrl("https://rr1.googlevideo.com/videoplayback?itag=140&c=IOS")
+        )
     }
 }

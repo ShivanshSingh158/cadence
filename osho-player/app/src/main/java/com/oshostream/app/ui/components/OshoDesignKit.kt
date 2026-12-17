@@ -149,7 +149,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.oshostream.app.ui.design.CadenceTheme
-import com.oshostream.app.ui.design.DarkCadenceColors
 import com.oshostream.app.ui.design.LocalReducedMotion
 import com.oshostream.app.ui.design.rememberCadenceScreenGutter
 import androidx.compose.ui.unit.Constraints
@@ -175,7 +174,7 @@ import com.oshostream.app.ui.theme.OshoRadius
 import com.oshostream.app.ui.theme.OshoSpacing
 import com.oshostream.app.ui.theme.OshoTypography
 import com.oshostream.app.ui.theme.rememberDynamicArtworkColors
-import com.oshostream.app.ui.util.cleanEditorialTitle
+import com.oshostream.app.ui.util.DisplayMetaFormatter
 
 private class OshoPressScaleNode(
     private val interactionSource: InteractionSource,
@@ -193,19 +192,18 @@ private class OshoPressScaleNode(
                     is PressInteraction.Press -> {
                         pendingPressJob?.cancel()
                         pendingPressJob = coroutineScope.launch {
-                            // Brief stabilization avoids twitchy squishes/haptics during scroll touches
-                            delay(45L)
                             if (hapticOnTap) {
                                 currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            scaleAnim.animateTo(pressedScale, tween(110, easing = OshoMotion.CrispEase))
+                            scaleAnim.animateTo(pressedScale, tween(75, easing = OshoMotion.CrispEase))
                         }
                     }
                     is PressInteraction.Release, is PressInteraction.Cancel -> {
                         pendingPressJob?.cancel()
-                        pendingPressJob = null
-                        if (scaleAnim.value != 1f) {
-                            scaleAnim.animateTo(1f, OshoMotion.PressSpring)
+                        pendingPressJob = coroutineScope.launch {
+                            if (scaleAnim.value != 1f) {
+                                scaleAnim.animateTo(1f, OshoMotion.PressSpring)
+                            }
                         }
                     }
                 }
@@ -236,6 +234,19 @@ private data class OshoPressScaleIndication(
     }
 }
 
+@Composable
+fun rememberOshoPressIndication(
+    pressedScale: Float = 0.96f,
+    hapticOnTap: Boolean = false
+): androidx.compose.foundation.IndicationNodeFactory {
+    val reducedMotion = LocalReducedMotion.current
+    val effectiveScale = if (reducedMotion) 1f else pressedScale.coerceIn(0.92f, 1f)
+    val effectiveHaptic = hapticOnTap && !reducedMotion
+    return remember(effectiveScale, effectiveHaptic) {
+        OshoPressScaleIndication(effectiveScale, effectiveHaptic)
+    }
+}
+
 /**
  * Shared zero-composition Modifier.Node press-scale clickable modifier respecting reduced motion.
  */
@@ -248,9 +259,13 @@ fun Modifier.oshoPressClickable(
 ): Modifier {
     val reducedMotion = LocalReducedMotion.current
     val effectiveScale = if (reducedMotion) 1f else pressedScale.coerceIn(0.97f, 1f)
+    val effectiveHaptic = hapticOnTap && !reducedMotion
+    val pressIndication = remember(effectiveScale, effectiveHaptic) {
+        OshoPressScaleIndication(effectiveScale, effectiveHaptic)
+    }
     return this.clickable(
         interactionSource = null,
-        indication = OshoPressScaleIndication(effectiveScale, hapticOnTap && !reducedMotion),
+        indication = pressIndication,
         enabled = enabled,
         onClick = onClick
     )
@@ -680,33 +695,36 @@ fun OshoSeriesCoverCard(
     width: Dp = 140.dp,
     badgeText: String? = null,
     isCurrent: Boolean = false,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    aspectRatioOverride: Float? = null
 ) {
     val effectiveSource = inferSourceTypeFromSlug(series.slug, series.sourceType)
-    val isWideBook = effectiveSource == ContentSource.YOUTUBE_VIDEO
+    val isWideBook = effectiveSource == ContentSource.YOUTUBE_VIDEO ||
+        (aspectRatioOverride != null && aspectRatioOverride > 1.2f)
     val isChannel = effectiveSource == ContentSource.YOUTUBE_CHANNEL
+    val isFlexibleWidth = width == Dp.Unspecified
     val cardWidth = when {
+        isFlexibleWidth -> Dp.Unspecified
         isWideBook && width <= 156.dp -> 224.dp
         width <= 156.dp -> 136.dp
         else -> width
     }
-    val coverHeight = if (isWideBook) {
-        if (width <= 156.dp) 126.dp else (cardWidth * 9f / 16f)
-    } else {
-        cardWidth
+    val resolvedAspect = aspectRatioOverride ?: when {
+        effectiveSource == ContentSource.YOUTUBE_VIDEO -> 16f / 9f
+        else -> 1f
     }
     val coverShape = if (isChannel) CircleShape else RoundedCornerShape(OshoRadius.Card)
     val cornerDp = if (isChannel) 999 else 12
 
     Column(
         modifier = modifier
-            .width(cardWidth)
+            .then(if (isFlexibleWidth) Modifier.fillMaxWidth() else Modifier.width(cardWidth))
             .oshoPressClickable(pressedScale = 0.94f, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .width(cardWidth)
-                .height(coverHeight)
+                .fillMaxWidth()
+                .aspectRatio(resolvedAspect)
                 .clip(coverShape)
                 .background(OshoColors.SurfaceCardL1)
                 .border(
@@ -755,124 +773,6 @@ fun OshoSeriesCoverCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-/**
- * Editorial Featured Spotlight Card (Audiobooks & Featured Series).
- */
-@Composable
-fun OshoSpotlightHeroCard(
-    series: DiscourseSeries,
-    badgeLabel: String,
-    metaLine: String,
-    isSaved: Boolean,
-    ctaLabel: String = "Listen Now",
-    onOpen: () -> Unit,
-    onPlay: () -> Unit,
-    onToggleSave: () -> Unit,
-    modifier: Modifier = Modifier,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false
-) {
-    val effectiveSource = inferSourceTypeFromSlug(series.slug, series.sourceType)
-    val isWideBook = effectiveSource == ContentSource.YOUTUBE_VIDEO
-    val isChannel = effectiveSource == ContentSource.YOUTUBE_CHANNEL
-    val artWidth = if (isWideBook) 148.dp else 96.dp
-    val artHeight = if (isWideBook) 83.dp else 96.dp
-    val artShape = if (isChannel) CircleShape else RoundedCornerShape(OshoRadius.Card)
-    val artCornerDp = if (isChannel) 999 else 12
-    val shape = CadenceTheme.shapes.collection
-    val colors = CadenceTheme.colors
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = rememberCadenceScreenGutter())
-            .clip(shape)
-            .background(colors.surface1)
-            .border(
-                width = if (isCurrent) 1.25.dp else 0.75.dp,
-                color = if (isCurrent) colors.accent else colors.divider,
-                shape = shape
-            )
-            .oshoPressClickable(pressedScale = 0.98f, onClick = onOpen)
-    ) {
-        Column(modifier = Modifier.padding(OshoSpacing.HeroPad)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .width(artWidth)
-                        .height(artHeight)
-                        .clip(artShape)
-                        .border(0.6.dp, OshoColors.DividerHairline, artShape)
-                ) {
-                    DiscourseArtwork(
-                        imageUrl = series.imageUrl,
-                        sourceType = effectiveSource,
-                        fallbackTitle = series.title,
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = artCornerDp
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (isCurrent) (if (isPlaying) "NOW PLAYING" else "PAUSED") else badgeLabel,
-                            style = OshoTypography.microBadge,
-                            color = OshoColors.AccentGlow
-                        )
-                        if (isCurrent) {
-                            AnimatedEqualizerBars(isPlaying = isPlaying, color = OshoColors.AccentGlow)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = series.title,
-                        color = OshoColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 22.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = metaLine,
-                        style = OshoTypography.meta,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OshoActionPill(
-                    label = when {
-                        isPlaying -> "Pause"
-                        isCurrent -> "Resume"
-                        else -> ctaLabel
-                    },
-                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    filled = true,
-                    onClick = onPlay
-                )
-                CadenceIconButton(
-                    icon = if (isSaved) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
-                    contentDescription = if (isSaved) "Remove ${series.title} from saved" else "Save ${series.title}",
-                    tint = if (isSaved) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                    iconSize = 24.dp,
-                    onClick = onToggleSave
-                )
-            }
-        }
     }
 }
 
@@ -928,143 +828,6 @@ fun OshoFollowPill(
         isFollowed = isFollowed,
         onClick = onClick
     )
-}
-
-/**
- * Canonical Wide Card for Trending Podcasts & Featured Channel Episodes.
- */
-@Composable
-fun OshoTrendingEpisodeCard(
-    title: String,
-    channelName: String,
-    channelAvatarUrl: String?,
-    coverImageUrl: String?,
-    durationLabel: String?,
-    badgeLabel: String,
-    sourceType: ContentSource,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
-    progressFraction: Float? = null
-) {
-    val shape = RoundedCornerShape(OshoRadius.Card)
-    Surface(
-        color = OshoColors.SurfaceCardL1,
-        shape = shape,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isCurrent) 1.2.dp else 0.6.dp,
-            color = if (isCurrent) OshoColors.AccentPrimary.copy(alpha = if (isPlaying) 0.90f else 0.55f)
-            else OshoColors.DividerHairline
-        ),
-        modifier = modifier
-            .width(224.dp)
-            .clip(shape)
-            .oshoPressClickable(pressedScale = 0.95f, onClick = onClick)
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(126.dp)
-                    .background(OshoColors.SurfaceElevatedL2)
-            ) {
-                DiscourseArtwork(
-                    imageUrl = coverImageUrl,
-                    sourceType = sourceType,
-                    fallbackTitle = title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(126.dp),
-                    cornerRadius = 0
-                )
-                if (isCurrent) {
-                    Surface(
-                        color = Color(0xD90B0C0C),
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            AnimatedEqualizerBars(isPlaying = isPlaying, color = OshoColors.AccentGlow)
-                            Text(
-                                text = if (isPlaying) "Playing" else "Paused",
-                                color = OshoColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-                if (progressFraction != null && progressFraction > 0.01f) {
-                    OshoCapsuleProgress(
-                        progress = progressFraction,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(3.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.padding(OshoSpacing.CardPad)) {
-                Text(
-                    text = title,
-                    style = OshoTypography.cardTitle,
-                    color = if (isCurrent) OshoColors.AccentGlow else OshoColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                    ) {
-                        DiscourseArtwork(
-                            imageUrl = channelAvatarUrl,
-                            sourceType = ContentSource.YOUTUBE_CHANNEL,
-                            fallbackTitle = channelName,
-                            modifier = Modifier.size(20.dp),
-                            cornerRadius = 10
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = channelName,
-                        style = OshoTypography.meta,
-                        color = OshoColors.AccentGlow,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val metaRight = listOfNotNull(
-                        badgeLabel.trim().takeIf { it.isNotBlank() },
-                        durationLabel?.trim()?.takeIf { it.isNotBlank() }
-                    ).joinToString(" • ")
-                    if (metaRight.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = metaRight,
-                            style = OshoTypography.meta.merge(OshoTypography.tabular),
-                            color = OshoColors.TextTertiary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 enum class PlayCircleVariant(val size: Dp, val iconSize: Dp) {
@@ -1239,7 +1002,7 @@ fun OshoUnifiedMediaRow(
                 verticalArrangement = Arrangement.spacedBy(spacing.metadataToTitle)
             ) {
                 Text(
-                    text = cleanEditorialTitle(title),
+                    text = DisplayMetaFormatter.sanitizeTitle(title),
                     style = CadenceTheme.typography.mediaTitle,
                     color = if (activeRow) colors.accent else colors.textPrimary,
                     fontWeight = if (activeRow) FontWeight.SemiBold else FontWeight.Medium,
@@ -2048,43 +1811,6 @@ fun OshoSmartFrame(
 }
 
 /**
- * Pure Crisp White Hero/Compact Squircle Play Button (#FFFFFF fill, #0B0B0D icon).
- */
-@Composable
-fun OshoSquirclePlayButton(
-    isPlaying: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    width: Dp = 40.dp,
-    height: Dp = 36.dp,
-    cornerPlaying: Dp = 12.dp,
-    cornerPaused: Dp = 12.dp,
-    iconSize: Dp = 20.dp
-) {
-    val radius by animateDpAsState(
-        targetValue = if (isPlaying) cornerPlaying else cornerPaused,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "squircle_play_radius"
-    )
-    val shape = RoundedCornerShape(radius)
-    Box(
-        modifier = modifier
-            .size(width = width, height = height)
-            .clip(shape)
-            .background(Color.White)
-            .oshoPressClickable(pressedScale = 0.97f, hapticOnTap = false, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-            contentDescription = if (isPlaying) "Pause" else "Play",
-            tint = OshoColors.CanvasObsidian,
-            modifier = Modifier.size(iconSize)
-        )
-    }
-}
-
-/**
  * Concentric Grouped Modular Container (#16161A surface with subtle #232329 hairline).
  */
 @Composable
@@ -2161,88 +1887,7 @@ fun OshoSegmentedPillSwitch(
 }
 
 /**
- * Flush Full-Bleed Grid Card (1 single card box, edge-to-edge top cover with zero nested border box).
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun OshoSmartGridCard(
-    title: String,
-    subtitle: String,
-    imageUrl: String?,
-    sourceType: ContentSource,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    badgeText: String? = null,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
-    progressFraction: Float? = null
-) {
-    val cardShape = RoundedCornerShape(14.dp)
-    Surface(
-        color = if (isCurrent) OshoColors.SurfaceElevatedL2 else OshoColors.SurfaceCardL1,
-        shape = cardShape,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isCurrent) 1.dp else 0.7.dp,
-            color = if (isCurrent) Color.White.copy(alpha = 0.65f) else OshoColors.DividerHairline
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        Column {
-            OshoSmartFrame(
-                imageUrl = imageUrl,
-                sourceType = sourceType,
-                fallbackTitle = title,
-                cornerRadius = 0.dp,
-                badgeText = badgeText,
-                isCurrent = isCurrent,
-                isPlaying = isPlaying,
-                showBorder = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.42f)
-            )
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                Text(
-                    text = cleanEditorialTitle(title),
-                    color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 17.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    color = OshoColors.TextSecondary,
-                    fontSize = 11.5.sp,
-                    style = OshoTypography.tabular,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (progressFraction != null && progressFraction > 0.01f) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OshoCapsuleProgress(
-                        progress = progressFraction,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * List-B Mixed-Media Row: identical 68x48 (4:3) Smart Frame on left + single 34x34 squircle action on right.
+ * List-B Mixed-Media Row: identical 68x48 (4:3) Smart Frame on left + single 34x34 play action on right.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2285,7 +1930,7 @@ fun OshoListBMixedRow(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = cleanEditorialTitle(title),
+                text = DisplayMetaFormatter.sanitizeTitle(title),
                 color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
@@ -2313,7 +1958,7 @@ fun OshoListBMixedRow(
         }
         Spacer(modifier = Modifier.width(8.dp))
         if (onTrailingClick != null) {
-            val btnShape = RoundedCornerShape(OshoRadius.RowAction)
+            val btnShape = CircleShape
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -2329,13 +1974,13 @@ fun OshoListBMixedRow(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(btnShape)
-                        .background(if (isCurrent) Color.White else OshoColors.SurfaceControlTint),
+                        .background(if (isCurrent) CadenceTheme.colors.primaryCta else CadenceTheme.colors.surface2),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = trailingIcon,
                         contentDescription = null,
-                        tint = if (isCurrent) OshoColors.CanvasObsidian else Color.White,
+                        tint = if (isCurrent) CadenceTheme.colors.onPrimaryCta else CadenceTheme.colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2344,12 +1989,12 @@ fun OshoListBMixedRow(
         if (onMoreClick != null) {
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More options for $title",
-                    tint = OshoColors.TextSecondary,
+                    tint = CadenceTheme.colors.textSecondary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -2417,7 +2062,7 @@ fun OshoListAChapterRow(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = cleanEditorialTitle(title),
+                text = DisplayMetaFormatter.sanitizeTitle(title),
                 color = when {
                     isCurrent -> Color.White
                     isCompleted -> OshoColors.TextSecondary
@@ -2474,18 +2119,19 @@ fun OshoPrimaryButton(
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     trailingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
-    val ink = if (enabled) OshoColors.CanvasObsidian else OshoColors.TextTertiary
+    val colors = CadenceTheme.colors
+    val ink = if (enabled) colors.onPrimaryCta else colors.textMuted
     Button(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.White,
-            contentColor = OshoColors.CanvasObsidian,
-            disabledContainerColor = OshoColors.SurfaceControlTint,
-            disabledContentColor = OshoColors.TextTertiary
+            containerColor = colors.primaryCta,
+            contentColor = colors.onPrimaryCta,
+            disabledContainerColor = colors.surface2,
+            disabledContentColor = colors.textMuted
         ),
-        shape = RoundedCornerShape(14.dp),
-        modifier = modifier.height(50.dp)
+        shape = CadenceTheme.shapes.pill,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2496,9 +2142,8 @@ fun OshoPrimaryButton(
             }
             Text(
                 text = label,
+                style = CadenceTheme.typography.buttonLabel,
                 color = ink,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2553,8 +2198,6 @@ fun OshoSurfaceCard(
 // CADENCE MEDIA GEOMETRY SYSTEM & EDITORIAL SPOTIFY-DISCIPLINE CARDS (Obsidian + Glacier)
 // =========================================================================================
 
-private val CADENCE_MINT_ACCENT = DarkCadenceColors.accent
-
 /**
  * Determines whether a card's raw thumbnail is natively 16:9 landscape (YouTube talks & YT book videos)
  * vs square/portrait (Osho albums, Mix collages, Channels).
@@ -2566,855 +2209,11 @@ fun isLandscapeVideoMedia(
 ): Boolean {
     if (!imageUrl.isNullOrBlank()) {
         val lower = imageUrl.lowercase()
+        if (lower.contains("covers.openlibrary.org")) return false
         if (lower.contains("ytimg.com")) return true
         if (lower.contains("yt3.ggpht.com") || lower.contains("yt3.googleusercontent.com")) return false
     }
     if (sourceType == ContentSource.YOUTUBE_CHANNEL || slug.startsWith("ytch:")) return false
     if (sourceType == ContentSource.YOUTUBE_VIDEO || slug.startsWith("ytv:") || slug.startsWith("ytc_ep:")) return true
     return false
-}
-
-/**
- * Aggressively shortens long YouTube/Audiobook titles ONLY for compact 58.dp Quick-Jump tiles
- * so two crisp lines read meaningfully without cutting words awkwardly at trailing ellipses.
- */
-fun formatQuickJumpTitle(rawTitle: String): String {
-    val clean = cleanEditorialTitle(rawTitle)
-        .replace(Regex("\\s*\\((?:Hindi|English|Full Audiobook|Unabridged|Audio Book)[^)]*\\)", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\s*\\|\\s*(?:Full Audiobook|Hindi Audiobook|Summary|Podcast|Episode).*$", RegexOption.IGNORE_CASE), "")
-        .trim()
-    val head = clean.split(" — ", " | ", " : ").firstOrNull()?.trim().orEmpty()
-    return if (head.length in 10..42) head else clean
-}
-
-/**
- * Core of Cadence's MediaGeometrySystem: guarantees uniform container height across a shelf while
- * preventing 44% horizontal slicing on 16:9 YouTube thumbnails OR vertical head slicing on 1:1 Osho covers.
- */
-@Composable
-fun BlurredAuraMatteFrame(
-    imageUrl: String?,
-    sourceType: ContentSource,
-    fallbackTitle: String?,
-    isContainerLandscape: Boolean,
-    modifier: Modifier = Modifier,
-    slug: String = "",
-    cornerRadius: Dp = 8.dp,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
-    showHairline: Boolean = true
-) {
-    CadenceMediaAspectFrame(
-        imageUrl = imageUrl,
-        sourceType = sourceType,
-        fallbackTitle = fallbackTitle,
-        isContainerLandscape = isContainerLandscape,
-        modifier = modifier,
-        slug = slug,
-        cornerRadius = cornerRadius,
-        isCurrent = isCurrent,
-        isPlaying = isPlaying,
-        showHairline = showHairline
-    )
-}
-
-/**
- * Uniform-height horizontal carousel card used across "Because you listened", "More talks on",
- * and "Real Books" so mixed sources share clean alignment and never clip edge titles.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CadenceUniformMediaCard(
-    title: String,
-    subtitle: String,
-    imageUrl: String?,
-    sourceType: ContentSource,
-    slug: String,
-    isShelfLandscape: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false
-) {
-    val cardWidth = if (isShelfLandscape) 224.dp else 148.dp
-    val artHeight = if (isShelfLandscape) 126.dp else 148.dp
-    Column(
-        modifier = modifier
-            .width(cardWidth)
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    ) {
-        BlurredAuraMatteFrame(
-            imageUrl = imageUrl,
-            sourceType = sourceType,
-            fallbackTitle = title,
-            slug = slug,
-            isContainerLandscape = isShelfLandscape,
-            cornerRadius = 10.dp,
-            isCurrent = isCurrent,
-            isPlaying = isPlaying,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(artHeight)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = cleanEditorialTitle(title),
-            color = if (isCurrent) CADENCE_MINT_ACCENT else Color.White,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 17.5.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (subtitle.isNotBlank()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = OshoColors.TextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-/**
- * Cadence's signature architectural Obsidian Mix Cover (`148.dp x 148.dp`),
- * intentionally calm and collector-grade instead of bright pop stickers.
- */
-@Composable
-fun ObsidianMixCoverTile(
-    mix: MadeForYouMix,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    width: Dp = 148.dp,
-    isCurrent: Boolean = false
-) {
-    val coverShape = RoundedCornerShape(10.dp)
-    val palette = rememberDynamicArtworkColors(mix.imageUrl)
-    val accentColors = remember(mix.id) {
-        when {
-            mix.id.contains("morning") -> DarkCadenceColors.accent
-            mix.id.contains("evening") -> DarkCadenceColors.accent
-            mix.id.contains("stoic") -> DarkCadenceColors.warning
-            mix.id.contains("hindi") -> DarkCadenceColors.success
-            mix.id.contains("jung") -> DarkCadenceColors.accent
-            else -> DarkCadenceColors.accent
-        }
-    }
-    val leadSeries = mix.seriesList.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: mix.seriesList.firstOrNull()
-    val leadSource = leadSeries?.let { inferSourceTypeFromSlug(it.slug, it.sourceType) } ?: ContentSource.OSHO_WORLD
-    val collageItems = remember(mix) {
-        mix.seriesList.filter { !it.imageUrl.isNullOrBlank() }.distinctBy { it.imageUrl }.take(4)
-    }
-
-    Column(
-        modifier = modifier
-            .width(width)
-            .oshoPressClickable(pressedScale = 0.95f, onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width)
-                .clip(coverShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(palette.first(), Color(0xFF13151B), Color(0xFF0C0D12))
-                    )
-                )
-                .border(
-                    width = if (isCurrent) 1.3.dp else 0.75.dp,
-                    color = if (isCurrent) accentColors.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.09f),
-                    shape = coverShape
-                )
-        ) {
-            if (collageItems.size >= 4) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        collageItems.take(2).forEach { item ->
-                            BlurredAuraMatteFrame(
-                                imageUrl = item.imageUrl,
-                                sourceType = inferSourceTypeFromSlug(item.slug, item.sourceType),
-                                fallbackTitle = item.title,
-                                slug = item.slug,
-                                isContainerLandscape = false,
-                                cornerRadius = 0.dp,
-                                showHairline = false,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                    }
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        collageItems.drop(2).take(2).forEach { item ->
-                            BlurredAuraMatteFrame(
-                                imageUrl = item.imageUrl,
-                                sourceType = inferSourceTypeFromSlug(item.slug, item.sourceType),
-                                fallbackTitle = item.title,
-                                slug = item.slug,
-                                isContainerLandscape = false,
-                                cornerRadius = 0.dp,
-                                showHairline = false,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                    }
-                }
-            } else {
-                BlurredAuraMatteFrame(
-                    imageUrl = mix.imageUrl ?: leadSeries?.imageUrl,
-                    sourceType = leadSource,
-                    fallbackTitle = mix.title,
-                    slug = leadSeries?.slug.orEmpty(),
-                    isContainerLandscape = false,
-                    cornerRadius = 0.dp,
-                    showHairline = false,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.18f to Color.Transparent,
-                            0.62f to Color(0x990A0B0E),
-                            1.0f to Color(0xEC0A0B0E)
-                        )
-                    )
-            )
-            // Left architectural spine accent (Cadence signature)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(4.dp)
-                    .background(accentColors.copy(alpha = 0.90f))
-            )
-            Text(
-                text = mix.title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 17.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, end = 10.dp, bottom = 10.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = cleanEditorialTitle(mix.subtitle),
-            color = OshoColors.TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 15.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Zone 2: Header with creator avatar ("Fresh pick from [Creator]") + horizontal 120.dp dynamic tinted card.
- */
-@Composable
-fun CadenceNewReleaseSpotlightCard(
-    overline: String,
-    creatorName: String,
-    creatorAvatarUrl: String?,
-    artworkUrl: String?,
-    sourceType: ContentSource,
-    slug: String,
-    metaLabel: String,
-    title: String,
-    subtitle: String,
-    isPlaying: Boolean,
-    isSaved: Boolean,
-    onOpen: () -> Unit,
-    onPlayClick: () -> Unit,
-    onSaveClick: () -> Unit,
-    onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = CadenceTheme.colors
-    val palette = rememberDynamicArtworkColors(artworkUrl)
-    val cardShape = RoundedCornerShape(14.dp)
-    val tintedTop = androidx.compose.ui.graphics.lerp(colors.surface1, palette.first(), 0.24f)
-    val cardBg = remember(tintedTop, colors.surface1) {
-        Brush.verticalGradient(listOf(tintedTop, colors.surface1))
-    }
-    val isLandscape = remember(sourceType, slug, artworkUrl) {
-        isLandscapeVideoMedia(sourceType, slug, artworkUrl)
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(CadenceTheme.shapes.control)
-                .clickable(onClick = onOpen)
-        ) {
-            DiscourseArtwork(
-                imageUrl = creatorAvatarUrl ?: artworkUrl,
-                sourceType = if (!creatorAvatarUrl.isNullOrBlank()) ContentSource.YOUTUBE_CHANNEL else sourceType,
-                fallbackTitle = creatorName,
-                cornerRadius = 999,
-                targetSizePx = 120,
-                modifier = Modifier
-                    .size(36.dp)
-                    .border(0.75.dp, colors.divider, CircleShape)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = overline,
-                    color = colors.textSecondary,
-                    fontSize = 11.5.sp,
-                    maxLines = 1
-                )
-                Text(
-                    text = cleanEditorialTitle(creatorName),
-                    color = colors.textPrimary,
-                    fontSize = 17.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Surface(
-            color = Color.Transparent,
-            shape = cardShape,
-            border = androidx.compose.foundation.BorderStroke(0.75.dp, colors.divider),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(cardBg)
-                .clickable(onClick = onOpen)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    OshoSmartFrame(
-                        imageUrl = artworkUrl,
-                        sourceType = sourceType,
-                        fallbackTitle = cleanEditorialTitle(title),
-                        cornerRadius = 10.dp,
-                        modifier = if (isLandscape) {
-                            Modifier
-                                .width(136.dp)
-                                .aspectRatio(16f / 9f)
-                        } else {
-                            Modifier.size(92.dp)
-                        }
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = metaLabel,
-                                color = colors.textSecondary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            CadenceOverflowButton(
-                                itemTitle = cleanEditorialTitle(title),
-                                onClick = onMoreClick
-                            )
-                        }
-                        Text(
-                            text = cleanEditorialTitle(title),
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 20.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (subtitle.isNotBlank()) {
-                            Text(
-                                text = cleanEditorialTitle(subtitle),
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(CadenceTheme.shapes.pill)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = if (isSaved) {
-                                    "Remove ${cleanEditorialTitle(title)} from saved"
-                                } else {
-                                    "Save ${cleanEditorialTitle(title)}"
-                                }
-                            }
-                            .clickable(onClick = onSaveClick)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
-                            contentDescription = null,
-                            tint = if (isSaved) colors.accent else colors.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = if (isSaved) "Saved" else "Save",
-                            color = if (isSaved) colors.accent else colors.textSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    OshoPlayCircleButton(
-                        isPlaying = isPlaying,
-                        isCurrent = isPlaying,
-                        onClick = onPlayClick,
-                        size = 40.dp
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Zone 4: Artwork-tinted "More like [Seed]" featured mix/series highlight card with inline preview toggle.
- */
-@Composable
-fun CadenceTintedHighlightCard(
-    seedTitle: String,
-    mix: MadeForYouMix,
-    isPlaying: Boolean,
-    isPreviewActive: Boolean,
-    isSaved: Boolean,
-    onOpen: () -> Unit,
-    onPreviewClick: () -> Unit,
-    onSaveClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = rememberDynamicArtworkColors(mix.imageUrl)
-    val leadSeries = mix.seriesList.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: mix.seriesList.firstOrNull()
-    val leadSource = leadSeries?.let { inferSourceTypeFromSlug(it.slug, it.sourceType) } ?: ContentSource.OSHO_WORLD
-    val cardShape = RoundedCornerShape(14.dp)
-    val surfaceGradient = remember(palette) {
-        Brush.verticalGradient(
-            listOf(palette.first(), Color(0xFF15161D))
-        )
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Column {
-            Text(
-                text = "More like",
-                color = OshoColors.TextSecondary,
-                fontSize = 12.sp
-            )
-            Text(
-                text = cleanEditorialTitle(seedTitle),
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Surface(
-            color = Color.Transparent,
-            shape = cardShape,
-            border = androidx.compose.foundation.BorderStroke(0.75.dp, Color.White.copy(alpha = 0.09f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(surfaceGradient)
-                .clickable(onClick = onOpen)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BlurredAuraMatteFrame(
-                        imageUrl = mix.imageUrl ?: leadSeries?.imageUrl,
-                        sourceType = leadSource,
-                        fallbackTitle = mix.title,
-                        slug = leadSeries?.slug.orEmpty(),
-                        isContainerLandscape = false,
-                        cornerRadius = 8.dp,
-                        modifier = Modifier.size(86.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = mix.title,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 20.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Cadence Mix • ${mix.seriesList.size} sources",
-                            color = Color.White.copy(alpha = 0.70f),
-                            fontSize = 12.sp,
-                            maxLines = 1
-                        )
-                    }
-                    CadenceOverflowButton(
-                        itemTitle = mix.title,
-                        onClick = onMoreClick
-                    )
-                }
-                Text(
-                    text = cleanEditorialTitle(mix.subtitle),
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = if (isPreviewActive) CADENCE_MINT_ACCENT.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.36f),
-                        shape = CircleShape,
-                        border = androidx.compose.foundation.BorderStroke(
-                            0.75.dp,
-                            if (isPreviewActive) CADENCE_MINT_ACCENT else Color.White.copy(alpha = 0.14f)
-                        ),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(onClick = onPreviewClick)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isPreviewActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.GraphicEq,
-                                contentDescription = null,
-                                tint = if (isPreviewActive) CADENCE_MINT_ACCENT else Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (isPreviewActive) "Listening preview" else "Preview sample",
-                                color = if (isPreviewActive) CADENCE_MINT_ACCENT else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        CadenceIconButton(
-                            icon = if (isSaved) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
-                            contentDescription = if (isSaved) "Remove ${mix.title} from saved" else "Save ${mix.title}",
-                            tint = if (isSaved) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                            iconSize = 22.dp,
-                            onClick = onSaveClick
-                        )
-                        OshoPlayCircleButton(
-                            isPlaying = isPlaying,
-                            isCurrent = isPlaying,
-                            onClick = onPlayClick,
-                            size = 38.dp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Zone 5: Full-Width 16:9 Editorial Episode Spotlight Card (uncropped landscape artwork,
- * clean floating action cluster on artwork, scannable avatar + 2-line title + muted meta below).
- */
-@Composable
-fun CadenceEpisodeSpotlightCard(
-    episode: DiscourseEpisode,
-    isPlaying: Boolean,
-    isPreviewActive: Boolean,
-    isSaved: Boolean,
-    onPlayClick: () -> Unit,
-    onPreviewToggle: () -> Unit,
-    onSaveClick: () -> Unit,
-    onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onPlayClick),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-        ) {
-            BlurredAuraMatteFrame(
-                imageUrl = episode.imageUrl,
-                sourceType = episode.sourceType,
-                fallbackTitle = episode.title,
-                slug = episode.slug,
-                isContainerLandscape = true,
-                cornerRadius = 14.dp,
-                isCurrent = isPlaying,
-                isPlaying = isPlaying,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (isPreviewActive) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        text = "Previewing",
-                        color = CADENCE_MINT_ACCENT,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
-        ) {
-            DiscourseArtwork(
-                imageUrl = episode.channelAvatarUrl ?: episode.imageUrl,
-                sourceType = if (!episode.channelAvatarUrl.isNullOrBlank()) ContentSource.YOUTUBE_CHANNEL else episode.sourceType,
-                fallbackTitle = episode.seriesTitle.ifBlank { episode.title },
-                cornerRadius = 8,
-                targetSizePx = 120,
-                modifier = Modifier
-                    .size(40.dp)
-                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = cleanEditorialTitle(episode.title),
-                    color = Color.White,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 19.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                val metaParts = buildList {
-                    if (episode.seriesTitle.isNotBlank()) add(cleanEditorialTitle(episode.seriesTitle))
-                    if (episode.publishedDate.isNotBlank()) add(episode.publishedDate)
-                    if (episode.durationText.isNotBlank()) add(episode.durationText)
-                }
-                Text(
-                    text = metaParts.joinToString(" • ").ifBlank { episode.recommendationReason.ifBlank { "Spoken Talk" } },
-                    color = OshoColors.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            CadenceOverflowButton(
-                itemTitle = cleanEditorialTitle(episode.title),
-                onClick = onMoreClick
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                CadenceFilterChip(
-                    label = if (isPreviewActive) "Listening preview" else "Preview",
-                    selected = isPreviewActive,
-                    onClick = onPreviewToggle
-                )
-                CadenceIconButton(
-                    icon = if (isSaved) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
-                    contentDescription = if (isSaved) "Remove ${cleanEditorialTitle(episode.title)} from saved" else "Save ${cleanEditorialTitle(episode.title)}",
-                    tint = if (isSaved) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                    iconSize = 22.dp,
-                    onClick = onSaveClick
-                )
-            }
-            OshoPlayCircleButton(
-                isPlaying = isPlaying,
-                isCurrent = isPlaying,
-                onClick = onPlayClick,
-                size = 40.dp
-            )
-        }
-    }
-}
-
-/**
- * Zone 9: Split-Backdrop Portrait Discovery Card (`160.dp x 204.dp`) that displays 16:9 YouTube
- * art cleanly uncropped in its upper stage while fading seamlessly into an artwork-tinted bottom canvas.
- */
-@Composable
-fun CadenceExpandDiscoveryCard(
-    label: String,
-    subtitle: String,
-    imageUrl: String?,
-    sourceType: ContentSource,
-    slug: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(12.dp)
-    val palette = rememberDynamicArtworkColors(imageUrl)
-    val baseColor = palette.first()
-    val isLandscape = isLandscapeVideoMedia(sourceType, slug, imageUrl)
-    val cardW = if (isLandscape) 216.dp else 160.dp
-    Box(
-        modifier = modifier
-            .size(width = cardW, height = 204.dp)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(baseColor, Color(0xFF101218))
-                )
-            )
-            .border(0.75.dp, Color.White.copy(alpha = 0.09f), shape)
-            .oshoPressClickable(pressedScale = 0.95f, onClick = onClick)
-    ) {
-        if (isLandscape) {
-            // Exact 16:9 stage (216x121.5) so left/right guest names and numbers never crop
-            DiscourseArtwork(
-                imageUrl = imageUrl,
-                sourceType = sourceType,
-                fallbackTitle = label,
-                contentScale = ContentScale.Crop,
-                cornerRadius = 0,
-                targetSizePx = 432,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(
-                        Brush.verticalGradient(
-                            0.45f to Color.Transparent,
-                            0.85f to baseColor.copy(alpha = 0.55f),
-                            1.0f to baseColor
-                        )
-                    )
-            )
-        } else {
-            DiscourseArtwork(
-                imageUrl = imageUrl,
-                sourceType = sourceType,
-                fallbackTitle = label,
-                contentScale = ContentScale.Crop,
-                cornerRadius = 0,
-                targetSizePx = 320,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.35f to Color.Transparent,
-                            0.85f to Color(0xD90A0B0E),
-                            1.0f to Color(0xF20A0B0E)
-                        )
-                    )
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 18.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    color = Color.White.copy(alpha = 0.74f),
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
 }

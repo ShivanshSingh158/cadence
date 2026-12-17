@@ -355,61 +355,78 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
      * Queries LibriVox's open keyless audiobook catalog to return authentic unabridged public-domain
      * literature & philosophy books backed directly by LibriVox RSS feeds (`rss:` series).
      */
-    suspend fun fetchLibriVoxClassics(limit: Int = 10): List<DiscourseSeries> = withContext(Dispatchers.IO) {
+    suspend fun fetchLibriVoxClassics(limit: Int = 30): List<DiscourseSeries> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         cachedLibriVoxBooks?.let { (cached, ts) ->
-            if (cached.isNotEmpty() && now - ts < TimeUnit.HOURS.toMillis(6)) {
+            if (cached.size >= limit.coerceAtMost(24) && now - ts < TimeUnit.HOURS.toMillis(6)) {
                 return@withContext cached.take(limit)
             }
         }
-        val url = "https://librivox.org/api/feed/audiobooks/?format=json&extended=1&limit=${limit.coerceIn(6, 20)}"
         val fastClient = httpClient.newBuilder()
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .build()
-        val books = runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "CadencePodcastPlayer/1.0")
-                .build()
-            fastClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                val raw = resp.body?.string().orEmpty()
-                if (raw.isBlank()) return@use emptyList()
-                val root = cleanJson.parseToJsonElement(raw).jsonObject
-                val arr = root["books"]?.jsonArray ?: return@use emptyList()
-                arr.mapNotNull { el ->
-                    val obj = el.jsonObject
-                    val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    val rssUrl = obj["url_rss"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    if (title.isBlank() || !rssUrl.startsWith("http", true)) return@mapNotNull null
-                    val numSections = obj["num_sections"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
-                    val lang = obj["language"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "English" }
-                    val iarchiveUrl = obj["url_iarchive"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    val archiveId = iarchiveUrl.substringAfterLast("/details/", "").substringBefore("?").trim()
-                    val cover = if (archiveId.isNotBlank()) "https://archive.org/services/img/$archiveId" else null
-                    val authors = obj["authors"]?.jsonArray?.mapNotNull { a ->
-                        val ao = a.jsonObject
-                        val first = ao["first_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                        val last = ao["last_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                        "$first $last".trim().takeIf { it.isNotBlank() }
-                    }?.joinToString(", ").orEmpty()
-                    val seriesSlug = PodcastRssParser.registerKnownFeedUrl(rssUrl)
-                    DiscourseSeries(
-                        slug = seriesSlug,
-                        title = title,
-                        language = "$lang • LibriVox Unabridged",
-                        episodeCount = numSections.coerceAtLeast(1),
-                        imageUrl = cover,
-                        sourceType = ContentSource.YOUTUBE_PLAYLIST,
-                        channelId = rssUrl,
-                        channelName = authors.ifBlank { "LibriVox Unabridged" },
-                        spokenFormat = "Audiobook",
-                        recommendationReason = "Verified LibriVox unabridged edition"
-                    )
+        val genres = listOf("Philosophy", "Literature", "History", "Fiction", "Science")
+        val perGenreLists: List<List<DiscourseSeries>> = coroutineScope {
+            genres.map { genre ->
+                async<List<DiscourseSeries>> {
+                    val encG = java.net.URLEncoder.encode(genre, "UTF-8")
+                    val url = "https://librivox.org/api/feed/audiobooks/?format=json&extended=1&genre=$encG&limit=10"
+                    runCatching {
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "CadencePodcastPlayer/1.0")
+                            .build()
+                        fastClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use emptyList<DiscourseSeries>()
+                            val raw = resp.body?.string().orEmpty()
+                            if (raw.isBlank()) return@use emptyList<DiscourseSeries>()
+                            val root = cleanJson.parseToJsonElement(raw).jsonObject
+                            val arr = root["books"]?.jsonArray ?: return@use emptyList<DiscourseSeries>()
+                            arr.mapNotNull { el ->
+                                val obj = el.jsonObject
+                                val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
+                                val rssUrl = obj["url_rss"]?.jsonPrimitive?.content?.trim().orEmpty()
+                                val totalSecs = obj["totaltimesecs"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+                                if (title.isBlank() || !rssUrl.startsWith("http", true) || totalSecs < 1800L) return@mapNotNull null
+                                val numSections = obj["num_sections"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
+                                val lang = obj["language"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "English" }
+                                if (!lang.equals("English", true) && !lang.equals("Hindi", true)) return@mapNotNull null
+                                val cover: String? = null
+                                val authors = obj["authors"]?.jsonArray?.mapNotNull { a ->
+                                    val ao = a.jsonObject
+                                    val first = ao["first_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                                    val last = ao["last_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                                    "$first $last".trim().takeIf { it.isNotBlank() }
+                                }?.joinToString(", ").orEmpty()
+                                val hours = (totalSecs / 3600L).coerceAtLeast(1L)
+                                val seriesSlug = PodcastRssParser.registerKnownFeedUrl(rssUrl)
+                                DiscourseSeries(
+                                    slug = seriesSlug,
+                                    title = title,
+                                    language = "$lang • ${hours}h unabridged",
+                                    episodeCount = numSections.coerceAtLeast(1),
+                                    imageUrl = cover,
+                                    sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                                    channelId = rssUrl,
+                                    channelName = authors.ifBlank { "LibriVox Unabridged" },
+                                    spokenFormat = "Audiobook",
+                                    recommendationReason = "Verified LibriVox unabridged edition"
+                                )
+                            }
+                        }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll()
+        }
+        val books = buildList {
+            val maxLen = perGenreLists.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (gList in perGenreLists) {
+                    gList.getOrNull(i)?.let { add(it) }
                 }
             }
-        }.getOrDefault(emptyList())
+        }.distinctBy { com.oshostream.app.ui.util.DisplayMetaFormatter.canonicalBookKey(it.title, it.slug) }
         if (books.isNotEmpty()) {
             cachedLibriVoxBooks = books to now
         }

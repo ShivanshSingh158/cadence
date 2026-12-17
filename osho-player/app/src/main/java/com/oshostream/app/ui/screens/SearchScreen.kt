@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -17,7 +20,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -25,6 +30,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -87,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -113,6 +120,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.oshostream.app.data.local.FollowedChannelEntity
 import com.oshostream.app.data.local.OshoGenreTaxonomy
 import com.oshostream.app.data.local.RecommendationEngine
@@ -129,9 +137,12 @@ import com.oshostream.app.ui.components.CadenceFollowButton
 import com.oshostream.app.ui.components.CadenceOverflowButton
 import com.oshostream.app.ui.components.DiscourseArtwork
 import com.oshostream.app.ui.design.CadenceTheme
+import com.oshostream.app.ui.design.cadenceBoundedWidth
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 import com.oshostream.app.ui.design.LocalBottomDockInset
 import com.oshostream.app.ui.components.CadenceIconButton
 import com.oshostream.app.ui.components.CadenceSkeletonMediaList
+import com.oshostream.app.ui.components.CadenceSkeletonSearchResults
 import com.oshostream.app.ui.components.OshoActionPill
 import com.oshostream.app.ui.components.SkeletonMediaVariant
 import com.oshostream.app.ui.components.rememberDelayedSkeletonVisible
@@ -152,7 +163,10 @@ import com.oshostream.app.ui.theme.OshoRadius
 import com.oshostream.app.ui.theme.OshoSpacing
 import com.oshostream.app.ui.theme.OshoTypography
 import com.oshostream.app.ui.util.ThumbnailPrefetcher
+import com.oshostream.app.ui.util.cleanEpisodeNotes
 import com.oshostream.app.ui.util.formatDuration
+import com.oshostream.app.ui.util.formatMediaDuration
+import com.oshostream.app.ui.util.formatSmartEpisodeDate
 import com.oshostream.app.ui.viewmodel.QuoteSearchHit
 import kotlin.math.roundToInt
 
@@ -232,7 +246,8 @@ fun SearchScreen(
     onAddSeriesToQueueNext: (DiscourseSeries) -> Unit = {},
     onDismissRecommendation: (String, String) -> Unit = { _, _ -> },
     onShareSeries: (DiscourseSeries) -> Unit = {},
-    searchError: String? = null
+    searchError: String? = null,
+    personalizationCtx: com.oshostream.app.data.local.UserPersonalizationContext = com.oshostream.app.data.local.UserPersonalizationContext()
 ) {
     var isSearchFocused by remember { mutableStateOf(false) }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -290,6 +305,7 @@ fun SearchScreen(
     BackHandler(
         enabled = !showSearchFilterSheet &&
             resultOptionsTarget == null &&
+            selectedAtlasL1 == null &&
             activeCategoryHeader == null &&
             (isSearchFocused || query.isNotEmpty())
     ) {
@@ -301,15 +317,25 @@ fun SearchScreen(
         }
     }
 
+    fun isDirectPlayItem(item: DiscourseSeries): Boolean =
+        item.slug.startsWith("ytv:") ||
+            item.slug.startsWith("rss_ep:") ||
+            item.slug.startsWith("ytc_ep:")
+
     fun isItemCurrent(series: DiscourseSeries): Boolean {
+        // Direct-play episodes must match the exact active episode slug;
+        // otherwise every video from the same creator channel highlights together.
+        if (isDirectPlayItem(series)) {
+            return activeEpisodeSlug != null && series.slug == activeEpisodeSlug
+        }
         if (activeSeriesSlug != null && series.slug == activeSeriesSlug) return true
         if (activeEpisodeSlug != null && series.slug == activeEpisodeSlug) return true
-        val chId = series.channelId
-        return !chId.isNullOrBlank() && activeSeriesSlug == "ytch:$chId"
+        if (series.sourceType == ContentSource.YOUTUBE_CHANNEL) {
+            val chId = series.channelId
+            return !chId.isNullOrBlank() && activeSeriesSlug == "ytch:$chId"
+        }
+        return false
     }
-
-    fun isDirectPlayItem(item: DiscourseSeries): Boolean =
-        item.slug.startsWith("ytv:") || item.slug.startsWith("rss_ep:")
 
     val showDelayedSkeleton = rememberDelayedSkeletonVisible(
         pending = query.isNotBlank() && isSearching && results.isEmpty() && quoteResults.isEmpty()
@@ -348,9 +374,8 @@ fun SearchScreen(
     }
 
     val channelCount = remember(results) { results.count { it.sourceType == ContentSource.YOUTUBE_CHANNEL } }
-    val audiobookCount = remember(results) {
-        results.count { it.sourceType == ContentSource.YOUTUBE_VIDEO || it.sourceType == ContentSource.YOUTUBE_PLAYLIST }
-    }
+    val showPlaylistCount = remember(results) { results.count { it.sourceType == ContentSource.YOUTUBE_PLAYLIST } }
+    val audiobookCount = remember(results) { results.count { it.sourceType == ContentSource.YOUTUBE_VIDEO } }
     val oshoCount = remember(results) { results.count { it.sourceType == ContentSource.OSHO_WORLD } }
     val quotesCount = quoteResults.size
     val activeAdvFilterCount = remember(searchLanguage, searchDownloadedOnly, searchLengthFilter) {
@@ -378,12 +403,19 @@ fun SearchScreen(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    Column(
+    val searchWindowMetrics = rememberCadenceWindowMetrics()
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(OshoColors.CanvasObsidian)
-            .statusBarsPadding()
+            .statusBarsPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .cadenceBoundedWidth(searchWindowMetrics.contentMaxWidth)
+                .fillMaxHeight()
+        ) {
         val idleListState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
             androidx.compose.foundation.lazy.LazyListState()
         }
@@ -403,7 +435,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(collapsedTitleHeightDp)
-                        .alpha(1f - collapseFraction)
+                        .graphicsLayer { alpha = 1f - collapseFraction }
                         .padding(top = 4.dp)
                 ) {
                     OshoTopTabHeader(title = "Search")
@@ -435,7 +467,7 @@ fun SearchScreen(
                         },
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .size(36.dp)
+                            .size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -520,7 +552,7 @@ fun SearchScreen(
                                     activeCategoryHeader = null
                                     onClearSearch()
                                 },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(46.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
@@ -547,7 +579,7 @@ fun SearchScreen(
                                         voiceStatusMessage = "Voice input unavailable on this device."
                                     }
                                 },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(46.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Mic,
@@ -589,10 +621,11 @@ fun SearchScreen(
                 enter = expandVertically(tween(150)) + fadeIn(tween(140)),
                 exit = shrinkVertically(tween(120)) + fadeOut(tween(100))
             ) {
-                val dynamicScopes = remember(channelCount, audiobookCount, oshoCount, quotesCount, activeResultScope) {
+                val dynamicScopes = remember(channelCount, showPlaylistCount, audiobookCount, oshoCount, quotesCount, activeResultScope) {
                     buildList {
                         add("all" to "All")
-                        if (audiobookCount > 0 || activeResultScope == "audiobooks") add("audiobooks" to "Talks & Books ($audiobookCount)")
+                        if (showPlaylistCount > 0 || activeResultScope == "shows") add("shows" to "Shows & Playlists ($showPlaylistCount)")
+                        if (audiobookCount > 0 || activeResultScope == "audiobooks") add("audiobooks" to "Talks & Episodes ($audiobookCount)")
                         if (channelCount > 0 || activeResultScope == "channels") add("channels" to "Channels ($channelCount)")
                         if (oshoCount > 0 || activeResultScope == "series") add("series" to "Discourses ($oshoCount)")
                         if (quotesCount > 0 || activeResultScope == "quotes") add("quotes" to "Quotes ($quotesCount)")
@@ -720,13 +753,85 @@ fun SearchScreen(
 
         // Scrollable Body Area (positioned underneath clean header + obsidian top scrim)
         val reducedMotion = com.oshostream.app.ui.design.LocalReducedMotion.current
+        // Hoist heavy discovery/topic derivations above AnimatedContent so switching focus/idle never stalls Frame 0
+        val starterTopics = remember(personalizedThemes) {
+            val dynamicSeeds = personalizedThemes.mapNotNull { tid ->
+                RecommendationEngine.MASTER_THEMES.firstOrNull { it.id == tid }?.queryKeyword
+            }
+            (dynamicSeeds + listOf(
+                "carl jung", "ashtavakra gita", "dostoevsky",
+                "vedanta", "marcus aurelius", "zen meditation", "philosophize this"
+            )).distinct().take(8)
+        }
+        val explorePicks = remember(recommendedSeries, allSeries, personalizationCtx) {
+            val pool = (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
+                .distinctBy { it.slug }
+                .filterNot {
+                    com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                        it,
+                        personalizationCtx,
+                        allowCompletedBooksFallback = false
+                    )
+                }
+                .ifEmpty {
+                    (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
+                        .distinctBy { it.slug }
+                        .filterNot {
+                            com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                                it,
+                                personalizationCtx,
+                                allowCompletedBooksFallback = true
+                            )
+                        }
+                }
+            val seenFamilies = HashSet<String>()
+            val seenCreators = HashSet<String>()
+            var oshoAdded = 0
+            val diverse = mutableListOf<DiscourseSeries>()
+            for (s in pool) {
+                if (diverse.size >= 12) break
+                if (s.sourceType == ContentSource.OSHO_WORLD && oshoAdded >= 3) continue
+                val titleBase = s.title.lowercase()
+                    .substringBefore(" vol")
+                    .substringBefore(":")
+                    .replace(Regex("[^a-z0-9 ]"), " ")
+                    .trim()
+                    .split(Regex("\\s+"))
+                    .take(2)
+                    .joinToString("-")
+                val famKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
+                    "osho_${titleBase.ifBlank { s.slug }}"
+                } else {
+                    s.slug.replace(Regex("-vol-?\\d+"), "").replace(Regex("-\\d+$"), "").lowercase()
+                }
+                val crKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
+                    famKey
+                } else {
+                    (s.channelId ?: s.channelName ?: famKey).lowercase()
+                }
+                if (famKey in seenFamilies || crKey in seenCreators) continue
+                if (s.sourceType != ContentSource.OSHO_WORLD &&
+                    !SpokenContentPurityGate.evaluateTrack(
+                        title = s.title,
+                        uploader = s.channelName.orEmpty(),
+                        episodeCount = s.episodeCount.coerceAtLeast(2),
+                        isTrustedTier0 = s.slug.startsWith("rss:") || YouTubeSpokenClient.isCuratedHandle(s.channelId)
+                    ).isClean
+                ) continue
+                seenFamilies.add(famKey)
+                seenCreators.add(crKey)
+                if (s.sourceType == ContentSource.OSHO_WORLD) oshoAdded++
+                diverse.add(s)
+            }
+            diverse
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .nestedScroll(idleScrollConnection)
         ) {
-            val swapMs = if (reducedMotion) 0 else CadenceTheme.motion.tabSwitchMs
+            val swapMs = if (reducedMotion) 0 else minOf(CadenceTheme.motion.tabSwitchMs, 90)
             AnimatedContent(
                 targetState = uiMode,
                 transitionSpec = {
@@ -737,24 +842,13 @@ fun SearchScreen(
             ) { mode ->
                 when (mode) {
                     "skeleton" -> {
-                        CadenceSkeletonMediaList(
-                            count = 7,
-                            variant = SkeletonMediaVariant.TALK,
+                        CadenceSkeletonSearchResults(
                             modifier = Modifier.padding(top = 10.dp)
                         )
                     }
 
                     "focused_recents" -> {
                         val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
-                        val starterTopics = remember(personalizedThemes) {
-                            val dynamicSeeds = personalizedThemes.mapNotNull { tid ->
-                                RecommendationEngine.MASTER_THEMES.firstOrNull { it.id == tid }?.queryKeyword
-                            }
-                            (dynamicSeeds + listOf(
-                                "carl jung", "ashtavakra gita", "dostoevsky",
-                                "vedanta", "marcus aurelius", "zen meditation", "philosophize this"
-                            )).distinct().take(8)
-                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 10.dp, bottom = dockPad),
@@ -955,52 +1049,6 @@ fun SearchScreen(
 
                     "idle" -> {
                         val searchDockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
-                        // Strictly MMR-diverse Cross-Source picks: max 3 Osho, max 1 per series family & creator!
-                        val explorePicks = remember(recommendedSeries, allSeries) {
-                            val pool = (recommendedSeries + allSeries.filter { !it.imageUrl.isNullOrBlank() })
-                                .distinctBy { it.slug }
-                            val seenFamilies = HashSet<String>()
-                            val seenCreators = HashSet<String>()
-                            var oshoAdded = 0
-                            val diverse = mutableListOf<DiscourseSeries>()
-                            for (s in pool) {
-                                if (diverse.size >= 12) break
-                                if (s.sourceType == ContentSource.OSHO_WORLD && oshoAdded >= 3) continue
-                                val titleBase = s.title.lowercase()
-                                    .substringBefore(" vol")
-                                    .substringBefore(":")
-                                    .replace(Regex("[^a-z0-9 ]"), " ")
-                                    .trim()
-                                    .split(Regex("\\s+"))
-                                    .take(2)
-                                    .joinToString("-")
-                                val famKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
-                                    "osho_${titleBase.ifBlank { s.slug }}"
-                                } else {
-                                    s.slug.replace(Regex("-vol-?\\d+"), "").replace(Regex("-\\d+$"), "").lowercase()
-                                }
-                                val crKey = if (s.sourceType == ContentSource.OSHO_WORLD) {
-                                    famKey
-                                } else {
-                                    (s.channelId ?: s.channelName ?: famKey).lowercase()
-                                }
-                                if (famKey in seenFamilies || crKey in seenCreators) continue
-                                if (s.sourceType != ContentSource.OSHO_WORLD &&
-                                    !SpokenContentPurityGate.evaluateTrack(
-                                        title = s.title,
-                                        uploader = s.channelName.orEmpty(),
-                                        episodeCount = s.episodeCount.coerceAtLeast(2),
-                                        isTrustedTier0 = s.slug.startsWith("rss:") || YouTubeSpokenClient.isCuratedHandle(s.channelId)
-                                    ).isClean
-                                ) continue
-                                seenFamilies.add(famKey)
-                                seenCreators.add(crKey)
-                                if (s.sourceType == ContentSource.OSHO_WORLD) oshoAdded++
-                                diverse.add(s)
-                            }
-                            diverse
-                        }
-
                         LazyColumn(
                             state = idleListState,
                             verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -1139,16 +1187,32 @@ fun SearchScreen(
                                                 key = { "prev_${it.slug}" }
                                             ) { ep ->
                                                 val isActivePrev = activePreviewSlug == ep.slug && isPreviewPlaying
+                                                val previewProgress = remember(ep.slug) { Animatable(0f) }
+                                                LaunchedEffect(isActivePrev) {
+                                                    if (isActivePrev) {
+                                                        previewProgress.snapTo(0f)
+                                                        previewProgress.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = tween(durationMillis = 30_000, easing = LinearEasing)
+                                                        )
+                                                    } else {
+                                                        previewProgress.snapTo(0f)
+                                                    }
+                                                }
+                                                val previewQuote = remember(ep.slug, ep.description) {
+                                                    cleanEpisodeNotes(ep.description).takeIf { it.isNotBlank() }
+                                                }
+                                                val cardShape = RoundedCornerShape(8.dp)
                                                 Surface(
                                                     color = OshoColors.SurfaceCardL1,
-                                                    shape = RoundedCornerShape(14.dp),
+                                                    shape = cardShape,
                                                     border = BorderStroke(
                                                         width = if (isActivePrev) 1.dp else 0.7.dp,
                                                         color = if (isActivePrev) OshoColors.AccentGlow else OshoColors.DividerHairline
                                                     ),
                                                     modifier = Modifier
-                                                        .size(width = 152.dp, height = 204.dp)
-                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .size(width = 160.dp, height = 216.dp)
+                                                        .clip(cardShape)
                                                         .clickable {
                                                             focusManager.clearFocus()
                                                             onTogglePreviewClip(ep)
@@ -1160,7 +1224,7 @@ fun SearchScreen(
                                                             sourceType = ep.sourceType,
                                                             fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
                                                             modifier = Modifier.fillMaxSize(),
-                                                            cornerRadius = 14
+                                                            cornerRadius = 8
                                                         )
                                                         Box(
                                                             modifier = Modifier
@@ -1168,16 +1232,16 @@ fun SearchScreen(
                                                                 .background(
                                                                     Brush.verticalGradient(
                                                                         listOf(
-                                                                            Color.Black.copy(alpha = 0.25f),
-                                                                            Color.Black.copy(alpha = 0.12f),
-                                                                            Color.Black.copy(alpha = 0.88f)
+                                                                            Color.Black.copy(alpha = 0.28f),
+                                                                            Color.Black.copy(alpha = if (isActivePrev) 0.45f else 0.14f),
+                                                                            Color.Black.copy(alpha = 0.92f)
                                                                         )
                                                                     )
                                                                 )
                                                         )
-                                                        // Top-left compact preview pill
+                                                        // Single calm top-left clip badge (no competing top-right pill)
                                                         Surface(
-                                                            color = if (isActivePrev) OshoColors.AccentPrimary else Color.Black.copy(alpha = 0.56f),
+                                                            color = if (isActivePrev) OshoColors.AccentPrimary else Color.Black.copy(alpha = 0.62f),
                                                             shape = CircleShape,
                                                             modifier = Modifier
                                                                 .align(Alignment.TopStart)
@@ -1195,48 +1259,41 @@ fun SearchScreen(
                                                                     modifier = Modifier.size(11.dp)
                                                                 )
                                                                 Text(
-                                                                    text = if (isActivePrev) "Playing" else "Preview",
+                                                                    text = if (isActivePrev) "Playing clip" else "30s sample",
                                                                     color = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
                                                                     fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.Bold
+                                                                    fontWeight = FontWeight.SemiBold
                                                                 )
                                                             }
                                                         }
-                                                        // Top-right explicit "Full talk" action
-                                                        Surface(
-                                                            color = Color.Black.copy(alpha = 0.62f),
-                                                            shape = CircleShape,
-                                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)),
-                                                            modifier = Modifier
-                                                                .align(Alignment.TopEnd)
-                                                                .padding(8.dp)
-                                                                .semantics(mergeDescendants = true) {
-                                                                    role = Role.Button
-                                                                    contentDescription = "Play full talk ${ep.title}"
-                                                                }
-                                                                .clip(CircleShape)
-                                                                .clickable {
-                                                                    focusManager.clearFocus()
-                                                                    onPlayEpisodeDirect(ep)
-                                                                }
-                                                        ) {
-                                                            Text(
-                                                                text = "Full",
-                                                                color = Color.White,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                            )
+                                                        if (isActivePrev && previewQuote != null) {
+                                                            Surface(
+                                                                color = Color.Black.copy(alpha = 0.56f),
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                modifier = Modifier
+                                                                    .align(Alignment.Center)
+                                                                    .padding(horizontal = 10.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = previewQuote,
+                                                                    color = Color.White.copy(alpha = 0.92f),
+                                                                    fontSize = 10.5.sp,
+                                                                    lineHeight = 13.5.sp,
+                                                                    maxLines = 2,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                                                )
+                                                            }
                                                         }
-                                                        // Bottom title + audible toggle button
-                                                        Row(
+                                                        // Bottom metadata + separated Preview / Full actions
+                                                        Column(
                                                             modifier = Modifier
                                                                 .align(Alignment.BottomStart)
                                                                 .fillMaxWidth()
                                                                 .padding(10.dp),
-                                                            verticalAlignment = Alignment.Bottom
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                                         ) {
-                                                            Column(modifier = Modifier.weight(1f)) {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                                 Text(
                                                                     text = ep.title,
                                                                     color = Color.White,
@@ -1256,28 +1313,85 @@ fun SearchScreen(
                                                                     )
                                                                 }
                                                             }
-                                                            Spacer(modifier = Modifier.width(6.dp))
-                                                            Surface(
-                                                                color = if (isActivePrev) OshoColors.AccentGlow else Color.White.copy(alpha = 0.22f),
-                                                                shape = CircleShape,
-                                                                modifier = Modifier
-                                                                    .size(36.dp)
-                                                                    .semantics(mergeDescendants = true) {
-                                                                        role = Role.Button
-                                                                        contentDescription = if (isActivePrev) "Pause preview of ${ep.title}" else "Play 30 second preview of ${ep.title}"
-                                                                    }
-                                                                    .clip(CircleShape)
-                                                                    .clickable { onTogglePreviewClip(ep) }
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
                                                             ) {
-                                                                Box(contentAlignment = Alignment.Center) {
-                                                                    Icon(
-                                                                        imageVector = if (isActivePrev) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                                        contentDescription = null,
-                                                                        tint = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
-                                                                        modifier = Modifier.size(18.dp)
+                                                                Surface(
+                                                                    color = if (isActivePrev) OshoColors.AccentGlow else Color.White.copy(alpha = 0.16f),
+                                                                    shape = CircleShape,
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .defaultMinSize(minHeight = 28.dp)
+                                                                        .semantics(mergeDescendants = true) {
+                                                                            role = Role.Button
+                                                                            contentDescription = if (isActivePrev) "Pause preview of ${ep.title}" else "Play 30 second preview of ${ep.title}"
+                                                                        }
+                                                                        .clip(CircleShape)
+                                                                        .clickable {
+                                                                            focusManager.clearFocus()
+                                                                            onTogglePreviewClip(ep)
+                                                                        }
+                                                                ) {
+                                                                    Row(
+                                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                                        horizontalArrangement = Arrangement.Center,
+                                                                        verticalAlignment = Alignment.CenterVertically
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = if (isActivePrev) Icons.Default.Pause else Icons.AutoMirrored.Filled.VolumeUp,
+                                                                            contentDescription = null,
+                                                                            tint = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
+                                                                            modifier = Modifier.size(12.dp)
+                                                                        )
+                                                                        Spacer(Modifier.width(4.dp))
+                                                                        Text(
+                                                                            text = if (isActivePrev) "Pause" else "Preview",
+                                                                            color = if (isActivePrev) OshoColors.CanvasObsidian else Color.White,
+                                                                            fontSize = 10.5.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                            maxLines = 1
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Surface(
+                                                                    color = Color.White.copy(alpha = 0.14f),
+                                                                    shape = CircleShape,
+                                                                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.22f)),
+                                                                    modifier = Modifier
+                                                                        .defaultMinSize(minHeight = 28.dp)
+                                                                        .semantics(mergeDescendants = true) {
+                                                                            role = Role.Button
+                                                                            contentDescription = "Play full talk ${ep.title}"
+                                                                        }
+                                                                        .clip(CircleShape)
+                                                                        .clickable {
+                                                                            focusManager.clearFocus()
+                                                                            onPlayEpisodeDirect(ep)
+                                                                        }
+                                                                ) {
+                                                                    Text(
+                                                                        text = "Full \u2192",
+                                                                        color = Color.White,
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        maxLines = 1,
+                                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                                                     )
                                                                 }
                                                             }
+                                                        }
+                                                        if (isActivePrev) {
+                                                            LinearProgressIndicator(
+                                                                progress = { previewProgress.value },
+                                                                color = OshoColors.AccentGlow,
+                                                                trackColor = Color.White.copy(alpha = 0.16f),
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomCenter)
+                                                                    .fillMaxWidth()
+                                                                    .height(2.5.dp)
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -1289,8 +1403,8 @@ fun SearchScreen(
 
                             // Zone 3: Voices & Thinkers For You (Compact Sleek Creator Cards)
                             item(key = "sec_channels") {
-                                val dynamicChannels = remember(channelPicks, followedChannels) {
-                                    if (channelPicks.isNotEmpty()) {
+                                val dynamicChannels = remember(channelPicks, followedChannels, personalizationCtx) {
+                                    val base = if (channelPicks.isNotEmpty()) {
                                         channelPicks
                                     } else {
                                         YouTubeSpokenClient.CURATED_CHANNELS.map { cur ->
@@ -1309,6 +1423,13 @@ fun SearchScreen(
                                                 channelName = cur.title
                                             )
                                         }
+                                    }
+                                    base.filterNot {
+                                        com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
+                                            it,
+                                            personalizationCtx,
+                                            allowCompletedBooksFallback = true
+                                        )
                                     }
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1578,7 +1699,8 @@ fun SearchScreen(
                                         )
                                     }
                                 }
-                                val categoryPairs = remember(categoryTiles) { categoryTiles.chunked(2) }
+                                val browseCols = searchWindowMetrics.gridColumns
+                                val categoryPairs = remember(categoryTiles, browseCols) { categoryTiles.chunked(browseCols) }
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     OshoSectionHeader("Browse all")
                                     Column(
@@ -1591,7 +1713,7 @@ fun SearchScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 pair.forEach { tile ->
-                                                    val tileShape = RoundedCornerShape(14.dp)
+                                                    val tileShape = RoundedCornerShape(8.dp)
                                                     val tintColor = Color(tile.tintHex)
                                                     Surface(
                                                         color = OshoColors.SurfaceCardL1,
@@ -1670,7 +1792,9 @@ fun SearchScreen(
                                                         }
                                                     }
                                                 }
-                                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                                repeat(browseCols - pair.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }
@@ -1723,15 +1847,18 @@ fun SearchScreen(
                         val allChannels = remember(results) {
                             results.filter { it.sourceType == ContentSource.YOUTUBE_CHANNEL }
                         }
+                        val allShowPlaylists = remember(results) {
+                            results.filter { it.sourceType == ContentSource.YOUTUBE_PLAYLIST }
+                        }
                         val allAudiobooks = remember(results) {
-                            results.filter { it.sourceType == ContentSource.YOUTUBE_VIDEO || it.sourceType == ContentSource.YOUTUBE_PLAYLIST }
+                            results.filter { it.sourceType == ContentSource.YOUTUBE_VIDEO }
                         }
                         val allOsho = remember(results) {
                             results.filter { it.sourceType == ContentSource.OSHO_WORLD }
                         }
                         val effectiveScope = when {
                             searchLanguage == "quotes" -> "quotes"
-                            activeResultScope in setOf("channels", "audiobooks", "series", "quotes") -> activeResultScope
+                            activeResultScope in setOf("channels", "shows", "audiobooks", "series", "quotes") -> activeResultScope
                             else -> "all"
                         }
                         val topResult = remember(results, effectiveScope, qNorm) {
@@ -1744,6 +1871,16 @@ fun SearchScreen(
                             if (effectiveScope == "channels") allChannels
                             else if (effectiveScope == "all") allChannels.filterNot { it.slug == topResult?.slug }
                             else emptyList()
+                        }
+                        val showPlaylistResults = remember(allShowPlaylists, topResult, effectiveScope, searchSortMode) {
+                            val base = if (effectiveScope == "shows") allShowPlaylists
+                            else if (effectiveScope == "all") allShowPlaylists.filterNot { it.slug == topResult?.slug }
+                            else emptyList()
+                            when (searchSortMode) {
+                                "short" -> base.sortedBy { if (it.episodeCount > 0) it.episodeCount else Int.MAX_VALUE }
+                                "long" -> base.sortedByDescending { it.episodeCount }
+                                else -> base
+                            }
                         }
                         val audiobookResults = remember(allAudiobooks, topResult, effectiveScope, searchSortMode) {
                             val base = if (effectiveScope == "audiobooks") allAudiobooks
@@ -1926,89 +2063,120 @@ fun SearchScreen(
                                                     onLongClick = { resultOptionsTarget = topResult }
                                                 )
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(modifier = Modifier.size(64.dp)) {
-                                                    DiscourseArtwork(
-                                                        imageUrl = resolvedTopArt,
-                                                        sourceType = topResult.sourceType,
-                                                        fallbackTitle = topResult.title,
-                                                        modifier = Modifier.size(64.dp),
-                                                        cornerRadius = if (isTopCh) 32 else 10
-                                                    )
-                                                    if (topCurrent) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxSize()
-                                                                .clip(if (isTopCh) CircleShape else RoundedCornerShape(10.dp))
-                                                                .background(OshoColors.CanvasObsidian.copy(alpha = 0.60f)),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            AnimatedEqualizerBars(isPlaying = topPlaying, color = OshoColors.AccentGlow)
+                                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(modifier = Modifier.size(64.dp)) {
+                                                        DiscourseArtwork(
+                                                            imageUrl = resolvedTopArt,
+                                                            sourceType = topResult.sourceType,
+                                                            fallbackTitle = topResult.title,
+                                                            modifier = Modifier.size(64.dp),
+                                                            cornerRadius = if (isTopCh) 32 else 10
+                                                        )
+                                                        if (topCurrent) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .clip(if (isTopCh) CircleShape else RoundedCornerShape(10.dp))
+                                                                    .background(OshoColors.CanvasObsidian.copy(alpha = 0.60f)),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                AnimatedEqualizerBars(isPlaying = topPlaying, color = OshoColors.AccentGlow)
+                                                            }
                                                         }
                                                     }
-                                                }
-                                                Spacer(modifier = Modifier.width(14.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = when {
-                                                            isTopCh && topResult.slug.startsWith("rss:") -> "PODCAST RSS"
-                                                            isTopCh -> "CHANNEL"
-                                                            directTop -> "TALK • EPISODE"
-                                                            topResult.sourceType == ContentSource.OSHO_WORLD -> "DISCOURSE SERIES"
-                                                            else -> "AUDIOBOOK"
-                                                        },
-                                                        style = OshoTypography.microBadge,
-                                                        color = OshoColors.AccentGlow
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Text(
-                                                        text = topResult.title,
-                                                        color = if (topCurrent) OshoColors.AccentGlow else OshoColors.TextPrimary,
-                                                        fontSize = 16.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    val sub = when {
-                                                        isTopCh -> topResult.language.ifBlank { "Podcast & Channel" }
-                                                        topResult.sourceType == ContentSource.OSHO_WORLD ->
-                                                            "Discourse • ${topResult.language.replaceFirstChar { it.uppercase() }}" +
-                                                                if (topResult.episodeCount > 0) " • ${topResult.episodeCount} talks" else ""
-                                                        else -> "${topResult.channelName ?: "Audiobook"} • ${topResult.language}"
+                                                    Spacer(modifier = Modifier.width(14.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = when {
+                                                                isTopCh && topResult.slug.startsWith("rss:") -> "PODCAST RSS"
+                                                                isTopCh -> "CHANNEL"
+                                                                topResult.sourceType == ContentSource.YOUTUBE_PLAYLIST -> "SHOW • PLAYLIST"
+                                                                directTop -> "TALK • EPISODE"
+                                                                topResult.sourceType == ContentSource.OSHO_WORLD -> "DISCOURSE SERIES"
+                                                                else -> "AUDIOBOOK"
+                                                            },
+                                                            style = OshoTypography.microBadge,
+                                                            color = OshoColors.AccentGlow
+                                                        )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Text(
+                                                            text = topResult.title,
+                                                            color = if (topCurrent) OshoColors.AccentGlow else OshoColors.TextPrimary,
+                                                            fontSize = 16.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = if (isTopCh) 1 else 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        val sub = when {
+                                                            isTopCh -> topResult.language.ifBlank { "Podcast & Channel" }
+                                                            topResult.sourceType == ContentSource.YOUTUBE_PLAYLIST ->
+                                                                listOfNotNull(
+                                                                    topResult.channelName?.takeIf { it.isNotBlank() },
+                                                                    if (topResult.episodeCount > 0) "${topResult.episodeCount} episodes" else null
+                                                                ).joinToString(" • ").ifBlank { "Show playlist" }
+                                                            topResult.sourceType == ContentSource.OSHO_WORLD ->
+                                                                "Discourse • ${topResult.language.replaceFirstChar { it.uppercase() }}" +
+                                                                    if (topResult.episodeCount > 0) " • ${topResult.episodeCount} talks" else ""
+                                                            else -> "${topResult.channelName ?: "Audiobook"} • ${topResult.language}"
+                                                        }
+                                                        Text(
+                                                            text = sub,
+                                                            style = OshoTypography.meta,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                     }
-                                                    Text(
-                                                        text = sub,
-                                                        style = OshoTypography.meta,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    if (!isTopCh) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        CadenceOverflowButton(
+                                                            itemTitle = topResult.title,
+                                                            onClick = { resultOptionsTarget = topResult }
+                                                        )
+                                                        OshoPlayCircleButton(
+                                                            isPlaying = topPlaying,
+                                                            isCurrent = topCurrent,
+                                                            size = 38.dp,
+                                                            onClick = {
+                                                                focusManager.clearFocus()
+                                                                isSearchFocused = false
+                                                                onRecordSearchEntityHit(topResult, true)
+                                                                if (topCurrent) onTogglePlayPause() else onPlaySeriesDirect(topResult)
+                                                            }
+                                                        )
+                                                    }
                                                 }
-                                                Spacer(modifier = Modifier.width(6.dp))
                                                 if (isTopCh) {
-                                                    CadenceFollowButton(
-                                                        channelName = topResult.title,
-                                                        isFollowed = followedChannelIds.contains(topChId),
-                                                        onClick = { onToggleFollowChannel(topChId, topResult.title, resolvedTopArt) }
-                                                    )
-                                                } else {
-                                                    CadenceOverflowButton(
-                                                        itemTitle = topResult.title,
-                                                        onClick = { resultOptionsTarget = topResult }
-                                                    )
-                                                    OshoPlayCircleButton(
-                                                        isPlaying = topPlaying,
-                                                        isCurrent = topCurrent,
-                                                        size = 38.dp,
-                                                        onClick = {
-                                                            focusManager.clearFocus()
-                                                            isSearchFocused = false
-                                                            onRecordSearchEntityHit(topResult, true)
-                                                            if (topCurrent) onTogglePlayPause() else onPlaySeriesDirect(topResult)
-                                                        }
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        CadenceFollowButton(
+                                                            channelName = topResult.title,
+                                                            isFollowed = followedChannelIds.contains(topChId),
+                                                            onClick = { onToggleFollowChannel(topChId, topResult.title, resolvedTopArt) }
+                                                        )
+                                                        Spacer(modifier = Modifier.weight(1f))
+                                                        CadenceOverflowButton(
+                                                            itemTitle = topResult.title,
+                                                            onClick = { resultOptionsTarget = topResult }
+                                                        )
+                                                        OshoPlayCircleButton(
+                                                            isPlaying = topPlaying,
+                                                            isCurrent = topCurrent,
+                                                            size = 38.dp,
+                                                            onClick = {
+                                                                focusManager.clearFocus()
+                                                                isSearchFocused = false
+                                                                onRecordSearchEntityHit(topResult, true)
+                                                                if (topCurrent) onTogglePlayPause() else onPlaySeriesDirect(topResult)
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -2031,7 +2199,7 @@ fun SearchScreen(
                                     val resolvedCh = if (ch.imageUrl == resolvedAvatar) ch else ch.copy(imageUrl = resolvedAvatar)
                                     val chSub = ch.language.takeIf { it.isNotBlank() }
                                         ?: if (ch.slug.startsWith("rss:")) "Podcast RSS Feed" else "YouTube Spoken Channel"
-                                    Box(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
+                                    Column(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
                                         OshoUnifiedMediaRow(
                                             title = ch.title,
                                             subtitle = chSub,
@@ -2039,6 +2207,9 @@ fun SearchScreen(
                                             sourceType = ContentSource.YOUTUBE_CHANNEL,
                                             isCurrent = isItemCurrent(ch),
                                             isPlaying = isItemCurrent(ch) && isPlayerPlaying,
+                                            uniformSurface = false,
+                                            preserveArtworkAspect = true,
+                                            artworkSlug = ch.slug,
                                             badgeLabel = if (ch.slug.startsWith("rss:")) "RSS" else null,
                                             onClick = {
                                                 focusManager.clearFocus()
@@ -2054,7 +2225,53 @@ fun SearchScreen(
                                                 )
                                             }
                                         )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 64.dp),
+                                            color = CadenceTheme.colors.divider.copy(alpha = 0.45f)
+                                        )
                                     }
+                                }
+                            }
+
+                            if (showPlaylistResults.isNotEmpty()) {
+                                item(key = "hdr_res_shows") {
+                                    OshoSectionHeader(
+                                        title = "Shows & Playlists (${showPlaylistResults.size})",
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                                itemsIndexed(
+                                    showPlaylistResults,
+                                    key = { idx, s -> "show_${idx}_${s.slug}" },
+                                    contentType = { _, _ -> "search_rich_card" }
+                                ) { _, item ->
+                                    val isCurrent = isItemCurrent(item)
+                                    SearchRichResultCard(
+                                        series = item,
+                                        subtitle = listOfNotNull(
+                                            item.channelName?.takeIf { it.isNotBlank() },
+                                            if (item.episodeCount > 0) "${item.episodeCount} episodes" else null
+                                        ).joinToString(" • ").ifBlank { "Show playlist" },
+                                        isSaved = savedSlugs.contains(item.slug),
+                                        isDownloaded = downloadedSeriesSlugs.contains(item.slug),
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && isPlayerPlaying,
+                                        onOpen = {
+                                            focusManager.clearFocus()
+                                            isSearchFocused = false
+                                            onRecordSearchEntityHit(item, false)
+                                            onOpenSeries(item)
+                                        },
+                                        onPlayDirect = {
+                                            focusManager.clearFocus()
+                                            isSearchFocused = false
+                                            onRecordSearchEntityHit(item, true)
+                                            if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
+                                        },
+                                        onToggleSave = { onToggleSaveSeries(item) },
+                                        onMoreOptions = { resultOptionsTarget = item },
+                                        preferDirectPlayOnRowTap = false
+                                    )
                                 }
                             }
 
@@ -2543,96 +2760,207 @@ fun SearchScreen(
         }
     }
 
-    selectedAtlasL1?.let { atlasL1 ->
-        val childGenres = remember(atlasL1.id) { OshoGenreTaxonomy.L2_BY_L1[atlasL1.id].orEmpty() }
-        val activeL2Id = selectedAtlasL2Id ?: childGenres.firstOrNull()?.id.orEmpty()
-        val matchingSeries = remember(genreExploreSeries, allSeries, activeL2Id) {
-            val catalogMatches = allSeries.filter { s ->
-                s.primaryGenreId == activeL2Id || s.subGenres.contains(activeL2Id)
+    BackHandler(enabled = selectedAtlasL1 != null) {
+        selectedAtlasL1 = null
+    }
+
+    AnimatedVisibility(
+        visible = selectedAtlasL1 != null,
+        modifier = Modifier.zIndex(10f),
+        enter = slideInHorizontally(
+            initialOffsetX = { fullWidth -> fullWidth / 4 },
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+        exit = slideOutHorizontally(
+            targetOffsetX = { fullWidth -> fullWidth / 4 },
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        ) + fadeOut(animationSpec = tween(durationMillis = 150))
+    ) {
+        selectedAtlasL1?.let { atlasL1 ->
+            val windowMetrics = rememberCadenceWindowMetrics()
+            val childGenres = remember(atlasL1.id) { OshoGenreTaxonomy.L2_BY_L1[atlasL1.id].orEmpty() }
+            val activeL2Id = selectedAtlasL2Id ?: childGenres.firstOrNull()?.id.orEmpty()
+            val matchingSeries = remember(genreExploreSeries, allSeries, activeL2Id) {
+                val catalogMatches = allSeries.filter { s ->
+                    s.primaryGenreId == activeL2Id || s.subGenres.contains(activeL2Id)
+                }
+                (genreExploreSeries + catalogMatches).distinctBy { it.slug }.take(30)
             }
-            (genreExploreSeries + catalogMatches).distinctBy { it.slug }.take(12)
-        }
-        val matchingEpisodes = remember(genreExploreEpisodes, activeL2Id) {
-            genreExploreEpisodes.filter { ep ->
-                ep.primaryGenreId == activeL2Id || ep.subGenres.contains(activeL2Id) || ep.primaryGenreId.isBlank()
-            }.distinctBy { it.slug }.take(15)
-        }
-        OshoBottomSheet(
-            title = atlasL1.title,
-            subtitle = atlasL1.subtitle,
-            onDismiss = { selectedAtlasL1 = null }
-        ) {
+            val matchingEpisodes = remember(genreExploreEpisodes, activeL2Id) {
+                genreExploreEpisodes.filter { ep ->
+                    ep.primaryGenreId == activeL2Id || ep.subGenres.contains(activeL2Id) || ep.primaryGenreId.isBlank()
+                }.distinctBy { it.slug }.take(30)
+            }
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxSize()
+                    .background(CadenceTheme.colors.canvas)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .statusBarsPadding()
             ) {
-                Text("SELECT SUB-GENRE", color = OshoColors.TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(childGenres, key = { it.id }) { l2 ->
-                        val active = activeL2Id == l2.id
-                        CadenceFilterChip(
-                            label = l2.title,
-                            selected = active,
-                            onClick = {
-                                selectedAtlasL2Id = l2.id
-                                onExploreGenre(l2.id)
-                            }
-                        )
-                    }
-                }
-                if (isLoadingGenreExplore) {
+                Column(modifier = Modifier.cadenceBoundedWidth(windowMetrics.contentMaxWidth)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                        Text("Discovering spoken talks & series...", color = OshoColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-                if (matchingEpisodes.isNotEmpty()) {
-                    Text("SPOKEN TALKS & EPISODES", color = OshoColors.TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-                    matchingEpisodes.forEach { ep ->
-                        OshoUnifiedMediaRow(
-                            title = ep.title,
-                            subtitle = ep.seriesTitle + (if (ep.durationText.isNotBlank()) " • ${ep.durationText}" else ""),
-                            imageUrl = ep.imageUrl,
-                            sourceType = ep.sourceType,
-                            isCurrent = ep.slug == activeEpisodeSlug,
-                            isPlaying = ep.slug == activeEpisodeSlug && isPlayerPlaying,
-                            onClick = {
-                                selectedAtlasL1 = null
-                                onPlayEpisodeDirect(ep)
-                            }
+                        CadenceIconButton(
+                            onClick = { selectedAtlasL1 = null },
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to Search",
+                            tint = CadenceTheme.colors.textPrimary
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = atlasL1.title,
+                                color = CadenceTheme.colors.textPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = atlasL1.subtitle,
+                                color = CadenceTheme.colors.textSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
-                if (matchingSeries.isNotEmpty()) {
-                    Text("SERIES & CHANNELS", color = OshoColors.TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-                    matchingSeries.forEach { s ->
-                        OshoUnifiedMediaRow(
-                            title = s.title,
-                            subtitle = s.channelName ?: "${s.language} • ${s.episodeCount} talks",
-                            imageUrl = s.imageUrl,
-                            sourceType = s.sourceType,
-                            isCurrent = isItemCurrent(s),
-                            isPlaying = isItemCurrent(s) && isPlayerPlaying,
-                            onClick = {
-                                selectedAtlasL1 = null
-                                onOpenSeries(s)
+                    HorizontalDivider(color = CadenceTheme.colors.divider.copy(alpha = 0.55f))
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 12.dp,
+                            bottom = LocalBottomDockInset.current + 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (childGenres.isNotEmpty()) {
+                            item(key = "atlas_subgenres") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(childGenres, key = { it.id }) { l2 ->
+                                        val active = activeL2Id == l2.id
+                                        CadenceFilterChip(
+                                            label = l2.title,
+                                            selected = active,
+                                            onClick = {
+                                                selectedAtlasL2Id = l2.id
+                                                onExploreGenre(l2.id)
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
+                        if (isLoadingGenreExplore) {
+                            item(key = "atlas_loading") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                        Text("Discovering spoken talks & series...", color = OshoColors.TextSecondary, fontSize = 12.sp)
+                                    }
+                                    if (matchingEpisodes.isEmpty() && matchingSeries.isEmpty()) {
+                                        CadenceSkeletonMediaList(
+                                            count = 5,
+                                            variant = SkeletonMediaVariant.VIDEO
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (matchingEpisodes.isNotEmpty()) {
+                            item(key = "atlas_ep_hdr") {
+                                OshoSectionHeader(
+                                    title = "Spoken talks & episodes",
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            itemsIndexed(
+                                matchingEpisodes,
+                                key = { idx, ep -> "atlas_ep_${idx}_${ep.slug}" }
+                            ) { _, ep ->
+                                val epDate = formatSmartEpisodeDate(ep.publishedDate)
+                                val epDur = formatMediaDuration(ep.durationText, ep.durationMs)
+                                val epMeta = listOf(ep.seriesTitle, epDate, epDur).filter { it.isNotBlank() }.joinToString(" • ")
+                                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    OshoUnifiedMediaRow(
+                                        title = com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(ep.title),
+                                        subtitle = epMeta,
+                                        imageUrl = ep.imageUrl,
+                                        sourceType = ep.sourceType,
+                                        isCurrent = ep.slug == activeEpisodeSlug,
+                                        isPlaying = ep.slug == activeEpisodeSlug && isPlayerPlaying,
+                                        uniformSurface = false,
+                                        preserveArtworkAspect = true,
+                                        artworkSlug = ep.slug,
+                                        onClick = {
+                                            selectedAtlasL1 = null
+                                            onPlayEpisodeDirect(ep)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 64.dp),
+                                        color = CadenceTheme.colors.divider.copy(alpha = 0.45f)
+                                    )
+                                }
+                            }
+                        }
+                        if (matchingSeries.isNotEmpty()) {
+                            item(key = "atlas_series_hdr") {
+                                OshoSectionHeader(
+                                    title = "Series & channels",
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                            itemsIndexed(
+                                matchingSeries,
+                                key = { idx, s -> "atlas_ser_${idx}_${s.slug}" }
+                            ) { _, s ->
+                                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    OshoUnifiedMediaRow(
+                                        title = s.title,
+                                        subtitle = s.channelName ?: "${s.language} • ${s.episodeCount} talks",
+                                        imageUrl = s.imageUrl,
+                                        sourceType = s.sourceType,
+                                        isCurrent = isItemCurrent(s),
+                                        isPlaying = isItemCurrent(s) && isPlayerPlaying,
+                                        uniformSurface = false,
+                                        preserveArtworkAspect = true,
+                                        artworkSlug = s.slug,
+                                        onClick = {
+                                            selectedAtlasL1 = null
+                                            onOpenSeries(s)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 64.dp),
+                                        color = CadenceTheme.colors.divider.copy(alpha = 0.45f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
             }
         }
+    }
     }
 }
 
@@ -2701,7 +3029,7 @@ private fun SearchRichResultCard(
     onMoreOptions: () -> Unit,
     preferDirectPlayOnRowTap: Boolean = true
 ) {
-    Box(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
+    Column(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
         OshoUnifiedMediaRow(
             title = series.title,
             subtitle = subtitle,
@@ -2709,12 +3037,10 @@ private fun SearchRichResultCard(
             sourceType = series.sourceType,
             isCurrent = isCurrent,
             isPlaying = isPlaying,
-            badgeLabel = when {
-                isDownloaded -> "OFFLINE"
-                series.slug.startsWith("rss:") || series.slug.startsWith("rss_ep:") -> "LIBRIVOX • RSS"
-                series.slug.startsWith("yts:") -> "BOOK"
-                else -> null
-            },
+            uniformSurface = false,
+            preserveArtworkAspect = true,
+            artworkSlug = series.slug,
+            badgeLabel = if (isDownloaded) "Offline" else null,
             onClick = if (preferDirectPlayOnRowTap) onPlayDirect else onOpen,
             trailingContent = {
                 if (isCurrent) {
@@ -2730,6 +3056,10 @@ private fun SearchRichResultCard(
                     )
                 }
             }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 64.dp),
+            color = CadenceTheme.colors.divider.copy(alpha = 0.45f)
         )
     }
 }

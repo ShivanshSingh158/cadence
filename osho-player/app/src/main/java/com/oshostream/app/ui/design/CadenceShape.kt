@@ -18,6 +18,8 @@ data class CadenceShapeScale(
     val cardRadius: Dp = 12.dp,
     val collectionRadius: Dp = 16.dp,
     val sheetTopRadius: Dp = 24.dp,
+    val hairlineStroke: Dp = 0.75.dp,
+    val activeStroke: Dp = 1.25.dp,
     val control: Shape = RoundedCornerShape(8.dp),
     val artwork: Shape = RoundedCornerShape(8.dp),
     val card: Shape = RoundedCornerShape(12.dp),

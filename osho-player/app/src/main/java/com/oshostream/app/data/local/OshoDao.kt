@@ -546,7 +546,17 @@ interface OshoDao {
     @Query("SELECT * FROM channel_feed_items ORDER BY discoveredAt DESC LIMIT :limit")
     suspend fun getChannelFeedItemsList(limit: Int = 80): List<ChannelFeedItemEntity>
 
-    @Query("SELECT * FROM transcript_cache ORDER BY cachedAt DESC LIMIT :limit")
+    @Query(
+        """
+        SELECT episodeSlug, episodeTitle, seriesSlug, seriesTitle,
+               substr(fullText, 1, 2000) AS fullText,
+               '' AS linesJson,
+               isWordAligned, cachedAt, sourceOrigin
+        FROM transcript_cache
+        ORDER BY cachedAt DESC
+        LIMIT :limit
+        """
+    )
     suspend fun getTranscriptCachesList(limit: Int = 30): List<TranscriptCacheEntity>
 
     @Query("SELECT * FROM listening_transitions WHERE edgeKey = :edgeKey LIMIT 1")
@@ -563,4 +573,67 @@ interface OshoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertListeningEvents(items: List<ListeningEventEntity>)
+
+    // Discovered Multi-Part Shows & Playlists (organic, non-hardcoded channel shows)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDiscoveredShows(items: List<DiscoveredShowEntity>)
+
+    @Query("SELECT * FROM discovered_shows ORDER BY affinityScore DESC, lastUpdatedAtMs DESC LIMIT :limit")
+    suspend fun getDiscoveredShows(limit: Int = 80): List<DiscoveredShowEntity>
+
+    @Query("SELECT * FROM discovered_shows WHERE parentChannelSlug = :channelSlug ORDER BY episodeCount DESC")
+    suspend fun getShowsForChannel(channelSlug: String): List<DiscoveredShowEntity>
+
+    @Query("SELECT * FROM discovered_shows WHERE title LIKE '%' || :query || '%' OR topicTagsCsv LIKE '%' || :query || '%' OR parentChannelName LIKE '%' || :query || '%' ORDER BY affinityScore DESC LIMIT :limit")
+    suspend fun searchDiscoveredShows(query: String, limit: Int = 20): List<DiscoveredShowEntity>
+
+    @Query("DELETE FROM discovered_shows WHERE playlistSlug IN (:slugs)")
+    suspend fun deleteDiscoveredShowsBySlugs(slugs: List<String>)
+
+    // Self-Learning Thompson Sampling Bandits, Topic Vectors & Episode Retention Metrics
+    @Query("SELECT * FROM creator_bandit_stats ORDER BY lastInteractedAt DESC LIMIT :limit")
+    suspend fun getCreatorBanditStats(limit: Int = 200): List<CreatorBanditStatsEntity>
+
+    @Query("SELECT * FROM creator_bandit_stats WHERE creatorKey = :creatorKey LIMIT 1")
+    suspend fun getCreatorBanditStat(creatorKey: String): CreatorBanditStatsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCreatorBanditStat(item: CreatorBanditStatsEntity)
+
+    @Query("SELECT * FROM user_topic_vectors ORDER BY updatedAt DESC LIMIT :limit")
+    suspend fun getUserTopicVectors(limit: Int = 64): List<UserTopicVectorEntity>
+
+    @Query("SELECT * FROM user_topic_vectors WHERE topicId = :topicId LIMIT 1")
+    suspend fun getUserTopicVector(topicId: String): UserTopicVectorEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertUserTopicVector(item: UserTopicVectorEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEpisodeRetentionMetrics(items: List<EpisodeRetentionMetricEntity>)
+
+    @Query("SELECT * FROM episode_retention_metrics WHERE slug IN (:slugs)")
+    suspend fun getEpisodeRetentionMetrics(slugs: List<String>): List<EpisodeRetentionMetricEntity>
+
+    @Query("SELECT * FROM episode_retention_metrics ORDER BY retentionScore DESC, fetchedAt DESC LIMIT :limit")
+    suspend fun getTopEpisodeRetentionMetrics(limit: Int = 100): List<EpisodeRetentionMetricEntity>
+
+    // Episode Heatmap & Storyboard Cache + Rate-Limited Tier-4 YouTube Feedback Outbox
+    @Query("UPDATE episode_cache SET heatMarkersJson = :heatMarkersJson, storyboardSpec = :storyboardSpec WHERE slug = :slug")
+    suspend fun updateEpisodeHeatmapAndStoryboard(slug: String, heatMarkersJson: String, storyboardSpec: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun enqueueYouTubeFeedback(item: YouTubeFeedbackQueueEntity): Long
+
+    @Query("SELECT * FROM youtube_feedback_queue ORDER BY createdAt ASC LIMIT :limit")
+    suspend fun getPendingYouTubeFeedback(limit: Int = 25): List<YouTubeFeedbackQueueEntity>
+
+    @Query("DELETE FROM youtube_feedback_queue WHERE id IN (:ids)")
+    suspend fun deleteYouTubeFeedbackByIds(ids: List<Long>)
+
+    @Query("UPDATE youtube_feedback_queue SET attempts = attempts + 1 WHERE id = :id")
+    suspend fun incrementYouTubeFeedbackAttempt(id: Long)
+
+    @Query("DELETE FROM youtube_feedback_queue")
+    suspend fun clearYouTubeFeedbackQueue()
 }

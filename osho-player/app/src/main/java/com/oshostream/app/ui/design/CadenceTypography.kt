@@ -83,7 +83,7 @@ data class CadenceTypeScale(
         letterSpacing = 0.sp
     ),
     val microLabel: TextStyle = TextStyle(
-        color = CadencePalette.BlueAccent,
+        color = CadencePalette.Neutral200,
         fontFamily = CadenceInterfaceFamily,
         fontSize = 10.sp,
         lineHeight = 12.sp,
@@ -110,7 +110,7 @@ data class CadenceTypeScale(
     val chipLabel: TextStyle = TextStyle(
         color = CadencePalette.Neutral50,
         fontFamily = CadenceInterfaceFamily,
-        fontSize = 12.5.sp,
+        fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp

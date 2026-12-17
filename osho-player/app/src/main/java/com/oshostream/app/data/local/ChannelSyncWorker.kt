@@ -136,6 +136,34 @@ class ChannelSyncWorker(
             }
         }
 
+        val followedShows = runCatching {
+            dao.getSavedSeriesList().filter { it.seriesSlug.startsWith("ytp:") }
+        }.getOrDefault(emptyList())
+        for (show in followedShows.take(10)) {
+            val detail = runCatching { app.youtubeClient.fetchDetail(show.seriesSlug) }.getOrNull() ?: continue
+            val prefs = runCatching { dao.getSeriesPlaybackPrefs(show.seriesSlug) }.getOrNull()
+            val shouldNotify = prefs?.notifyNewEpisodes == true
+            for (ep in detail.episodes.take(5)) {
+                if (!SpokenContentPurityGate.evaluateEpisode(ep).isClean) continue
+                val rawVid = ep.slug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
+                if (rawVid.isNotBlank() && !existingIds.contains(rawVid)) {
+                    val item = ChannelFeedItemEntity(
+                        videoId = rawVid,
+                        channelId = show.seriesSlug,
+                        channelName = show.title,
+                        channelAvatarUrl = show.imageUrl ?: ep.imageUrl,
+                        title = ep.title,
+                        durationText = ep.durationText,
+                        durationMs = ep.durationMs,
+                        thumbnailUrl = ep.imageUrl,
+                        publishedLabel = ep.publishedDate
+                    )
+                    itemsToInsert.add(item)
+                    if (shouldNotify) newItemsForNotify.add(item)
+                }
+            }
+        }
+
         // Unmetered Wi-Fi YouTube Spoken Genre Crawler & Weekly Channel Health Re-Auditor
         if (app.preferences.wifiGenreSweepsEnabled && app.isUnmetered) {
             runCatching {

@@ -15,6 +15,7 @@ import com.oshostream.app.data.remote.AudioTrackOption
 import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.data.remote.YouTubeStreamResolver
 import com.oshostream.app.ui.util.DisplayMetaFormatter
+import com.oshostream.app.ui.util.formatSmartEpisodeDate
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -529,5 +530,178 @@ class HomeModeSeparationTest {
         )
         val ordered = YouTubeStreamResolver.prioritizeOriginalAudioTracks(listOf(dubbed, original))
         assertEquals("orig", ordered.first().trackKey)
+    }
+
+    @Test
+    fun dailyNewsAndCelebrityNoise_areBlockedFromFeaturedAndPodcasts_evenFromMixedCuratedOutlets() {
+        val concertNews = DiscourseEpisode(
+            slug = "ytv:concert01",
+            seriesSlug = "ytch:@TheLallantop",
+            seriesTitle = "The Lallantop",
+            title = "Guru Randhawa Delhi Concert में Singer Pawan Singh की सरप्राइज़ एंट्री, फिर जो हुआ...",
+            index = 1,
+            durationText = "",
+            durationMs = 0L,
+            audioUrl = "ytv:concert01",
+            imageUrl = null,
+            sourceType = ContentSource.YOUTUBE_CHANNEL,
+            publishedDate = "2026-12-13T13:15:13+00:00",
+            creatorHandle = "@TheLallantop"
+        )
+        assertFalse(SpokenContentPurityGate.isStrictPodcastEpisode(concertNews, ChannelRole.PODCASTER))
+        assertTrue(SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(concertNews.title))
+    }
+
+    @Test
+    fun isoTimestampAndUulfVideosFeedTitle_resolveCleanlyWithoutRawStrings() {
+        val formattedDate = formatSmartEpisodeDate("2025-11-03T13:15:13+00:00", currentYear = 2026)
+        assertFalse(formattedDate.contains("T13:15"))
+        assertEquals("3 Nov 2025", formattedDate)
+
+        val uulfXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+              <title>Videos</title>
+              <entry>
+                <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+                <title>Dwarkesh Interview on Scaling</title>
+                <author><name>Dwarkesh Patel</name></author>
+                <published>2026-12-11T15:30:00+00:00</published>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val yt = YouTubeSpokenClient(OkHttpClient())
+        val eps = yt.parseYoutubeAtomXml(uulfXml, "@DwarkeshPatel", "Dwarkesh Podcast", null)
+        assertEquals(1, eps.size)
+        assertEquals("Dwarkesh Patel", eps.first().seriesTitle)
+    }
+
+    @Test
+    fun nonHardcodedChannelShowsAndSearchQueries_passShowAndSearchGates() {
+        val frenchRevShow = DiscourseSeries(
+            slug = "ytp:PL_frenchrev01",
+            title = "French Revolution | Complete World History Series",
+            language = "hindi",
+            episodeCount = 12,
+            imageUrl = "https://img/rev.jpg",
+            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+            channelId = "@Khabargaon",
+            channelName = "Khabargaon"
+        )
+        assertTrue(SpokenContentPurityGate.isStrictSpokenShowPlaylist(frenchRevShow))
+
+        val alifLailaShow = DiscourseSeries(
+            slug = "ytp:PL_aliflaila01",
+            title = "Alif Laila",
+            language = "hindi",
+            episodeCount = 8,
+            imageUrl = "https://img/alif.jpg",
+            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+            channelId = "@Khabargaon",
+            channelName = "Khabargaon"
+        )
+        assertTrue(SpokenContentPurityGate.isStrictSpokenShowPlaylist(alifLailaShow))
+
+        val rajdootSearch = SpokenContentPurityGate.evaluateTrack(
+            title = "Rajdoot Political Thriller Episode",
+            uploader = "Regional Storyteller",
+            durationMs = 1_500_000L,
+            isSearchOrShowContext = true
+        )
+        assertTrue(rajdootSearch.isClean)
+    }
+
+    @Test
+    fun formatSmartEpisodeDate_handlesAllDateFormatsForSameAndPastYears() {
+        val curYear = LocalDate.now().year
+        assertEquals("20 Nov", com.oshostream.app.ui.util.formatSmartEpisodeDate("$curYear-11-20", currentYear = curYear))
+        assertEquals("20 Dec 2025", com.oshostream.app.ui.util.formatSmartEpisodeDate("2025-12-20T10:15:00Z", currentYear = 2026))
+        assertEquals("20 Nov", com.oshostream.app.ui.util.formatSmartEpisodeDate("Premiered Nov 20, $curYear", currentYear = curYear))
+        assertTrue(com.oshostream.app.ui.util.formatSmartEpisodeDate("2 weeks ago", currentYear = curYear).isNotBlank())
+    }
+
+    @Test
+    fun deHardcodedBootstrapChannels_excludeSansadTvAndRejectNewsCrimeAndMovieReviews() {
+        val handles = YouTubeSpokenClient.CURATED_CHANNELS.map { it.channelHandleOrId.lowercase() }
+        assertTrue(YouTubeSpokenClient.CURATED_CHANNELS.size <= 14)
+        assertFalse(handles.contains("@sansadtv"))
+        assertFalse(handles.contains("@thelallantop"))
+
+        val sansadEp = DiscourseEpisode(
+            slug = "ytv:sansad01",
+            seriesSlug = "ytch:@SansadTV",
+            seriesTitle = "Sansad TV",
+            title = "DEEP INSIDE: The Four IAS IPS IFOS Explained",
+            index = 1,
+            durationText = "1h 12m",
+            durationMs = 4_320_000L,
+            audioUrl = "ytv:sansad01",
+            imageUrl = "https://img/sansad.jpg",
+            sourceType = ContentSource.YOUTUBE_CHANNEL,
+            creatorHandle = "@SansadTV"
+        )
+        assertFalse(SpokenContentPurityGate.isStrictPodcastEpisode(sansadEp, ChannelRole.PODCASTER))
+
+        assertTrue(SpokenContentPurityGate.isDailyNewsOrCelebrityNoise("Shocking Crime Cases: DNA, Fingerprints & Blood"))
+        assertTrue(SpokenContentPurityGate.isDailyNewsOrCelebrityNoise("Ramayana Honest Movie Review vs Real Ramayan"))
+        assertTrue(SpokenContentPurityGate.isDailyNewsOrCelebrityNoise("Bitcoin Crash: Quantum Breakdown"))
+        assertFalse(SpokenContentPurityGate.isDailyNewsOrCelebrityNoise("Secret Hindu Books: Vedas, Upanishads, and Puranas"))
+    }
+
+    @Test
+    fun canonicalBookKey_deduplicatesSameBookAcrossScriptsAndUploaders() {
+        val k1 = DisplayMetaFormatter.canonicalBookKey("Godaan — Munshi Premchand (Hindi)")
+        val k2 = DisplayMetaFormatter.canonicalBookKey("Godaan by Premchand Full Hindi Audiobook Ep 1")
+        val k3 = DisplayMetaFormatter.canonicalBookKey("गोदान | प्रेमचंद संपूर्ण ऑडियोबुक")
+        assertEquals(k1, k2)
+        assertEquals(k1, k3)
+
+        val e1 = DisplayMetaFormatter.canonicalBookKey("1984 by George Orwell - Full Hindi Audiobook")
+        val e2 = DisplayMetaFormatter.canonicalBookKey("1984 (Unabridged Classic)")
+        assertEquals(e1, e2)
+
+        val ep1 = DisplayMetaFormatter.canonicalBookKey("Mahabharata Episode 1: Birth of Bhishma")
+        val ep2 = DisplayMetaFormatter.canonicalBookKey("Mahabharata Episode 14 - The Contest")
+        assertEquals(ep1, ep2)
+    }
+
+    @Test
+    fun cleanYouTubeAudiobookCandidate_acceptsRealLongFormNovelsAndRejectsSummaries() {
+        val hindiNovel = DiscourseSeries(
+            slug = "ytv:gunahon01",
+            title = "Gunahon Ka Devta by Dharmveer Bharati Full Hindi Audiobook",
+            language = "4h 12m",
+            episodeCount = 1,
+            imageUrl = "https://i.ytimg.com/vi/gunahon01/mqdefault.jpg",
+            sourceType = ContentSource.YOUTUBE_VIDEO,
+            channelName = "Hindi Literature Voice"
+        )
+        assertTrue(SpokenContentPurityGate.isCleanYouTubeAudiobookCandidate(hindiNovel))
+        assertTrue(SpokenContentPurityGate.isStrictAudiobookSeries(hindiNovel))
+
+        val summaryJunk = DiscourseSeries(
+            slug = "ytv:sum01",
+            title = "Godaan Book Summary in 10 Minutes Hindi",
+            language = "10m",
+            episodeCount = 1,
+            imageUrl = null,
+            sourceType = ContentSource.YOUTUBE_VIDEO,
+            channelName = "Quick Book Notes"
+        )
+        assertFalse(SpokenContentPurityGate.isCleanYouTubeAudiobookCandidate(summaryJunk))
+        assertFalse(SpokenContentPurityGate.isStrictAudiobookSeries(summaryJunk))
+    }
+
+    @Test
+    fun canonicalChannelKey_deduplicatesHandlesUcIdsAndTitles() {
+        val dostHandle = YouTubeSpokenClient.canonicalChannelKey("@Dostcast", "Dostcast")
+        val dostUc = YouTubeSpokenClient.canonicalChannelKey("UCpeRzRS1b1NvY4og1huE7jw", "Dostcast")
+        val dostRss = YouTubeSpokenClient.canonicalChannelKey("rss:dostcast", "Dostcast")
+        assertEquals(dostHandle, dostUc)
+        assertEquals(dostHandle, dostRss)
+
+        val restHandle = YouTubeSpokenClient.canonicalChannelKey("@restishistorypod", "The Rest Is History")
+        val restUc = YouTubeSpokenClient.canonicalChannelKey("UCUYK0BJZF3yNb2fw1EdAXUQ", "The Rest Is History")
+        assertEquals(restHandle, restUc)
     }
 }

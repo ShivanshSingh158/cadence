@@ -16,7 +16,8 @@ import kotlin.math.min
  * Pure range-planning and byte-offset estimation utilities for bounded packet streaming.
  */
 object PacketRangePlanner {
-    const val PACKET_BYTES_WIFI: Long = 512L * 1024L      // 512 KB HTTP/2 burst packet
+    const val PACKET_BYTES_WIFI: Long = 512L * 1024L      // 512 KB cache-slot alignment & bounded prewarm cap
+    const val STREAM_SLICE_BYTES_WIFI: Long = 2L * 1024L * 1024L // 2 MB HTTP/2 live-stream slice (matches CacheDataSink fragment)
     const val PACKET_BYTES_DATA_SAVER: Long = 256L * 1024L // 256 KB packet on saver/metered
     const val CHAPTER_PACKET_BYTES: Long = 256L * 1024L    // 256 KB instant chapter-start packet
     const val DOWNLOAD_CHUNK_BYTES: Long = 2L * 1024L * 1024L // 2 MB Range bursts for gap fills
@@ -330,9 +331,13 @@ class BoundedRangeDataSource(
         nextReadPosition = dataSpec.position.coerceAtLeast(0L)
         totalRemainingRequested = dataSpec.length
 
-        // Small bounded reads (e.g., DASH init/sidx segments <= packet size) pass through natively.
+        // Small bounded reads (e.g., DASH init/sidx segments <= packet size) OR bounded DASH video
+        // segments (<= 4 MB) pass through natively in a single HTTP/2 read for crisp 1080p+/VP9 throughput.
         val maxPacket = packetSizeBytesProvider().coerceAtLeast(64L * 1024L)
-        if (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= maxPacket) {
+        val isBoundedDashVideo = dataSpec.length != C.LENGTH_UNSET.toLong() &&
+            ExoCacheProvider.isUncachedVideoUrl(dataSpec.uri.toString()) &&
+            dataSpec.length <= 4L * 1024L * 1024L
+        if ((dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= maxPacket) || isBoundedDashVideo) {
             bypassMode = true
             val len = upstream.open(dataSpec)
             upstreamOpened = true

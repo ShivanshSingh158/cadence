@@ -1,6 +1,7 @@
 package com.oshostream.app.ui.util
 
 import com.oshostream.app.data.local.SpokenContentPurityGate
+import java.util.Collections
 import java.util.Locale
 
 /**
@@ -20,12 +21,21 @@ object DisplayMetaFormatter {
     private val PIPE_TAIL_REGEX = Regex("""\s*\|\|?.*$""")
     private val HASH_TAIL_REGEX = Regex("""(?:\s+#[^\s#]+)+$""")
     private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
+    private val SPLIT_SEPARATOR_REGEX = Regex("""[•·|]""")
+    private val titleCache: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > 512
+        }
+    )
 
     /**
      * Strips YouTube SEO clutter (`| ...`, `#hashtags`, `[Full Podcast]`, `(Hindi Audiobook)`, etc.)
      * and any internal system labels before saving or rendering.
      */
     fun sanitizeTitle(raw: String): String {
+        if (raw.isBlank()) return ""
+        titleCache[raw]?.let { return it }
         val base = cleanEditorialTitle(raw)
         val trimmed = base
             .replace(SEO_BRACKET_REGEX, "")
@@ -36,7 +46,9 @@ object DisplayMetaFormatter {
             .trim()
             .trimEnd('-', '|', '•', ':')
             .trim()
-        return trimmed.ifBlank { raw.trim() }
+        val result = trimmed.ifBlank { raw.trim() }
+        titleCache[raw] = result
+        return result
     }
 
     /**
@@ -45,7 +57,7 @@ object DisplayMetaFormatter {
     fun stripInternalJargon(raw: String): String {
         val cleaned = raw
             .replace(INTERNAL_JARGON_REGEX, "")
-            .split(Regex("""[•·|]"""))
+            .split(SPLIT_SEPARATOR_REGEX)
             .map { it.replace(MULTI_SPACE_REGEX, " ").trim().trim('-', ':').trim() }
             .filter { it.isNotBlank() }
             .joinToString("  •  ")
@@ -72,7 +84,15 @@ object DisplayMetaFormatter {
         isTrending: Boolean = false
     ): String {
         val cleanCreator = sanitizeTitle(creator).ifBlank { "Podcast" }
-        val freshness = SpokenContentPurityGate.formatRelativeFreshness(publishedDate).orEmpty()
+        val freshness = SpokenContentPurityGate.formatRelativeFreshness(publishedDate)
+            ?.let { rel ->
+                if (rel == publishedDate.trim() && (rel.contains('T') || Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(rel))) {
+                    formatSmartEpisodeDate(rel)
+                } else {
+                    rel
+                }
+            }
+            .orEmpty()
         val duration = formatMediaDuration(durationText, durationMs)
         val tokens = mutableListOf(cleanCreator)
         if (freshness.isNotBlank()) tokens += freshness
@@ -163,5 +183,92 @@ object DisplayMetaFormatter {
             .take(2)
             .joinToString("  •  ")
             .ifBlank { "Podcast" }
+    }
+
+    private val BOOK_PREFIX_EP_REGEX = Regex("""^(?:ep(?:isode)?|part|chapter|ch\.?)\s*\d+\s*[:\-—|]\s*""", RegexOption.IGNORE_CASE)
+    private val BOOK_TAIL_EP_REGEX = Regex("""\s*[:\-—|]?\s*\b(?:ep(?:isode)?|part|chapter|ch\.?|vol(?:ume)?)\s*#?\d+.*$""", RegexOption.IGNORE_CASE)
+    private val BOOK_BY_TAIL_REGEX = Regex("""\s+by\s+.*$""", RegexOption.IGNORE_CASE)
+    private val BOOK_NOISE_WORDS_REGEX = Regex(
+        """\b(?:full|complete|unabridged|abridged|hindi|english|urdu|audio\s*book|audiobook|book|novel|upanyas|kahani|sahitya|edition|editions|series|classic|classics|part\s*\d+|ep(?:isode)?\s*\d+|chapter\s*\d+|vol(?:ume)?\s*\d+)\b|भाग\s*\d+|संपूर्ण|ऑडियोबुक|उपन्यास""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BOOK_SCRIPT_ALIASES = mapOf(
+        "गोदान" to "godaan",
+        "गबन" to "gaban",
+        "निर्मला" to "nirmala",
+        "कर्मभूमि" to "karmabhoomi",
+        "रंगभूमि" to "rangbhoomi",
+        "सेवासदन" to "sevasadan",
+        "मानसरोवर" to "mansarovar",
+        "रश्मिरथी" to "rashmirathi",
+        "मधुशाला" to "madhushala",
+        "गुनाहोंकादेवता" to "gunahonkadevta",
+        "पिंजर" to "pinjar",
+        "चित्रलेखा" to "chitralekha",
+        "मैलाआंचल" to "mailaaanchal",
+        "रागदरबारी" to "raagdarbari",
+        "श्रीमद्भगवद्गीता" to "bhagavadgita",
+        "भगवद्गीता" to "bhagavadgita",
+        "भगवतगीता" to "bhagavadgita",
+        "चाणक्यनीति" to "chanakyaniti",
+        "अर्थशास्त्र" to "arthashastra",
+        "पंचतंत्र" to "panchatantra"
+    )
+
+    /**
+     * Normalizes a book title across languages/uploaders so the same book never repeats across Home shelves.
+     */
+    fun canonicalBookKey(title: String, fallbackSlug: String = ""): String {
+        val cleaned = sanitizeTitle(title)
+            .replace("\"", "")
+            .replace("'", "")
+            .replace(BOOK_PREFIX_EP_REGEX, "")
+            .replace(BOOK_TAIL_EP_REGEX, "")
+        val core = cleaned
+            .substringBefore("—")
+            .substringBefore(" - ")
+            .substringBefore(" • ")
+            .substringBefore(": ")
+            .replace(BOOK_BY_TAIL_REGEX, "")
+            .replace(BOOK_NOISE_WORDS_REGEX, " ")
+            .lowercase(Locale.ENGLISH)
+            .replace(Regex("[^a-z0-9\\u0900-\\u097F]"), "")
+            .trim()
+        val mapped = BOOK_SCRIPT_ALIASES[core] ?: core
+        return mapped.take(36).ifBlank { fallbackSlug.lowercase(Locale.ENGLISH) }
+    }
+
+    /**
+     * Extracts book author from `"Title by Author"`, `"Title — Author"`, or clean channel attribution.
+     */
+    fun extractBookAuthor(title: String, channelName: String? = null): String {
+        val cleaned = sanitizeTitle(title)
+        val byMatch = Regex("""\s+by\s+([^—\-|\(\[\•]+)""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (byMatch.length >= 3) return byMatch
+        val dashTail = cleaned.substringAfter("—", "").trim().ifBlank {
+            cleaned.substringAfter(" - ", "").trim()
+        }.replace(Regex("""\((?:hindi|english|unabridged|full)[^)]*\)""", RegexOption.IGNORE_CASE), "").trim()
+        if (dashTail.length in 3..42 &&
+            !dashTail.contains("audiobook", ignoreCase = true) &&
+            !dashTail.contains("classic", ignoreCase = true) &&
+            !dashTail.contains("english", ignoreCase = true) &&
+            !dashTail.contains("hindi", ignoreCase = true)
+        ) {
+            return dashTail
+        }
+        return channelName
+            ?.substringBefore("•")
+            ?.trim()
+            ?.takeIf {
+                it.length >= 3 &&
+                    !it.contains("Audiobook", ignoreCase = true) &&
+                    !it.contains("Series", ignoreCase = true) &&
+                    !it.contains("Stories", ignoreCase = true) &&
+                    !it.contains("Stories with", ignoreCase = true) &&
+                    !it.contains("Classic", ignoreCase = true) &&
+                    !it.contains("Channel", ignoreCase = true)
+            }
+            .orEmpty()
     }
 }

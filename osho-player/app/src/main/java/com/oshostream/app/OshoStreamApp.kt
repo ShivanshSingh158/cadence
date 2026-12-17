@@ -61,7 +61,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
         }
         val oshoClient: OshoWorldClient by lazy { OshoWorldClient(this@OshoStreamApp, database.oshoDao()) }
         val youtubeClient: YouTubeSpokenClient by lazy {
-            YouTubeSpokenClient(oshoClient.httpClient, preferences, database.oshoDao(), diskCache)
+            YouTubeSpokenClient(oshoClient.httpClient, preferences, database.oshoDao(), diskCache, this@OshoStreamApp)
         }
         val transcriptRepository: TranscriptRepository by lazy {
             TranscriptRepository(this@OshoStreamApp, oshoClient, youtubeClient, database.oshoDao())
@@ -85,6 +85,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
 
     private val authHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.oshostream.app.data.remote.ResilientDns)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -159,6 +160,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
 
     private val imageHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.oshostream.app.data.remote.ResilientDns)
             .dispatcher(Dispatcher().apply {
                 maxRequests = 96
                 maxRequestsPerHost = 32
@@ -177,14 +179,17 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
         appInitScope.launch {
             _activeProfile.value = profileManager.getActiveProfile()
             com.oshostream.app.data.local.ChannelSyncWorker.schedulePeriodic(this@OshoStreamApp)
+            com.oshostream.app.data.local.CloudSyncWorker.schedulePeriodic(this@OshoStreamApp)
         }
-        // Preconnect DNS + HTTP/2 sockets to thumbnail CDNs so first thumbnails start with zero handshake lag
+        // Preconnect DNS + HTTP/2 sockets to thumbnail CDNs & cloud backend so lookups start warm
         appInitScope.launch(Dispatchers.IO) {
-            listOf("i.ytimg.com", "yt3.ggpht.com").forEach { host ->
-                runCatching { InetAddress.getAllByName(host) }
-                runCatching {
-                    val req = Request.Builder().url("https://$host/").head().build()
-                    imageHttpClient.newCall(req).execute().close()
+            listOf("i.ytimg.com", "yt3.ggpht.com", "rjehzqrubwrenyctfjcf.supabase.co").forEach { host ->
+                runCatching { com.oshostream.app.data.remote.ResilientDns.lookup(host) }
+                if (host != "rjehzqrubwrenyctfjcf.supabase.co") {
+                    runCatching {
+                        val req = Request.Builder().url("https://$host/").head().build()
+                        imageHttpClient.newCall(req).execute().close()
+                    }
                 }
             }
         }
@@ -216,7 +221,16 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
                 }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    _networkStatus.value = computeStatus()
+                    val prev = _networkStatus.value
+                    val next = computeStatus()
+                    _networkStatus.value = next
+                    if (prev == NetworkStatus.NOT_CONNECTED &&
+                        next != NetworkStatus.NOT_CONNECTED &&
+                        authSessionManager.authState.value.status == com.oshostream.app.data.local.AuthStatus.SIGNED_IN &&
+                        authSessionManager.authState.value.isConfigured
+                    ) {
+                        com.oshostream.app.data.local.CloudSyncWorker.enqueueOneShot(this@OshoStreamApp)
+                    }
                 }
 
                 override fun onLost(network: Network) {

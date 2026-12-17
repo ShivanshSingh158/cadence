@@ -18,6 +18,7 @@ def build_home_bundle(
     episodes = collected.get("episodes", [])
     channels = collected.get("channels", [])
     audiobooks = collected.get("audiobooks", [])
+    shows = collected.get("shows", [])
 
     pod_eps = [e for e in episodes if e.get("role") == "PODCASTER"]
     disc_eps = [e for e in episodes if e.get("role") == "DISCOURSE"]
@@ -29,7 +30,9 @@ def build_home_bundle(
             if e.get("age_hours", 999.0) <= 336.0
             and (e.get("duration_ms", 0) == 0 or e.get("duration_ms", 0) >= MIN_TRENDING_PODCAST_SEC * 1000)
         ],
-        key=lambda e: e.get("velocity_score", 0.0),
+        key=lambda e: (e.get("retention_score", 0.45) * 0.55)
+        + (e.get("velocity_score", 0.0) * 0.30)
+        + (min(3.0, e.get("surge_ratio", 1.0)) * 0.15),
         reverse=True,
     )[:24]
     youtube_discourses = sorted(disc_eps, key=lambda e: e.get("age_hours", 999.0))[:20]
@@ -47,6 +50,7 @@ def build_home_bundle(
         "audiobooks": audiobooks,
         "channels": [c for c in channels if c.get("role") == "PODCASTER"],
         "discourse_channels": [c for c in channels if c.get("role") == "DISCOURSE"],
+        "shows": shows,
         "similar_by_slug": similar_map,
     }
 

@@ -21,7 +21,10 @@ import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.oshostream.app.data.remote.InnerTubeClientProfile
+import com.oshostream.app.data.remote.InnerTubeSessionManager
 import okhttp3.Call
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -59,14 +62,15 @@ object ExoCacheProvider {
         }
     )
     private val recentPrewarmKeys = ConcurrentHashMap<String, Long>()
+    private val recentHostPreconnects = ConcurrentHashMap<String, Long>()
     private val videoHeadCache: MutableMap<String, ByteArray> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
                 size > VIDEO_HEAD_REGISTRY_MAX
         }
     )
-    const val FAST_HEAD_WARM_BYTES: Long = 112L * 1024L
-    private const val VIDEO_HEAD_WARM_BYTES: Int = 80 * 1024
+    const val FAST_HEAD_WARM_BYTES: Long = 128L * 1024L
+    private const val VIDEO_HEAD_WARM_BYTES: Int = 96 * 1024
 
     private fun isSyntheticOrLocalUri(url: String): Boolean {
         return url.startsWith("data:") ||
@@ -75,12 +79,92 @@ object ExoCacheProvider {
             url.startsWith("${DashManifestBuilder.MPD_SCHEME}:")
     }
 
+    private val videoEpisodeSlugRegistry: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > STREAM_KEY_REGISTRY_MAX
+        }
+    )
+
+    private val cQueryRegex = Regex("""(?:[?&])c=([^&#]+)""", RegexOption.IGNORE_CASE)
+
+    fun userAgentForStreamUrl(url: String): String {
+        val cParam = cQueryRegex.find(url)?.groupValues?.getOrNull(1)?.uppercase()
+        return when (cParam) {
+            "IOS" -> InnerTubeClientProfile.IOS.userAgent
+            "ANDROID_VR" -> InnerTubeClientProfile.ANDROID_VR.userAgent
+            "ANDROID" -> "com.google.android.youtube/19.28.35 (Linux; U; Android 14; en_US) gzip"
+            "TVHTML5" -> InnerTubeClientProfile.TVHTML5.userAgent
+            "WEB", "WEB_REMIX" -> InnerTubeSessionManager.DEFAULT_WEB_USER_AGENT
+            "MWEB" -> InnerTubeClientProfile.MWEB.userAgent
+            else -> STREAM_USER_AGENT
+        }
+    }
+
+    /**
+     * OkHttp interceptor that stamps each YouTube CDN (`googlevideo.com`) range request with the
+     * exact `User-Agent` (and `Origin`/`Referer` for WEB clients) matching its `&c=` client token,
+     * eliminating HTTP 403 rejections caused by client/UA mismatches.
+     */
+    fun youtubeCdnHeaderInterceptor(): Interceptor = Interceptor { chain ->
+        val req = chain.request()
+        val host = req.url.host.lowercase()
+        if (!host.contains("googlevideo.com") && !host.contains("youtube.com")) {
+            return@Interceptor chain.proceed(req)
+        }
+        val cParam = req.url.queryParameter("c")?.uppercase()
+        val ua = userAgentForStreamUrl(req.url.toString())
+        val builder = req.newBuilder().header("User-Agent", ua)
+        if (cParam == "WEB" || cParam == "MWEB" || cParam == "WEB_REMIX") {
+            if (req.header("Origin") == null) builder.header("Origin", "https://www.youtube.com")
+            if (req.header("Referer") == null) builder.header("Referer", "https://www.youtube.com/")
+        }
+        chain.proceed(builder.build())
+    }
+
+    fun registerVideoEpisodeKey(streamUrl: String, episodeSlug: String) {
+        if (streamUrl.isBlank() || episodeSlug.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
+        videoEpisodeSlugRegistry[streamUrl] = episodeSlug
+    }
+
+    fun lookupVideoEpisodeKey(streamUrl: String): String? = videoEpisodeSlugRegistry[streamUrl]
+
     fun registerUncachedVideoUrl(streamUrl: String) {
         if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
         uncachedVideoUrls[streamUrl] = true
     }
 
     fun isUncachedVideoUrl(streamUrl: String): Boolean = uncachedVideoUrls.containsKey(streamUrl)
+
+    fun hasCachedVideoHead(streamUrl: String): Boolean =
+        streamUrl.isNotBlank() && videoHeadCache.containsKey(streamUrl)
+
+    /**
+     * Warms DNS + TLS + HTTP/2 keep-alive socket to the resolved CDN edge host (e.g. `*.googlevideo.com`)
+     * before playback or video switching begins so first-byte latency avoids a cold handshake.
+     */
+    fun prewarmCdnHost(okHttpClient: OkHttpClient, streamUrl: String) {
+        if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
+        val parsed = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: return
+        val host = parsed.host?.takeIf { it.isNotBlank() } ?: return
+        val now = System.currentTimeMillis()
+        recentHostPreconnects[host]?.let { lastAt ->
+            if (now - lastAt < 60_000L) return
+        }
+        recentHostPreconnects[host] = now
+        if (recentHostPreconnects.size > 64) {
+            recentHostPreconnects.clear()
+        }
+        runCatching {
+            val probeUrl = "${parsed.scheme ?: "https"}://$host/generate_204"
+            val req = okhttp3.Request.Builder()
+                .url(probeUrl)
+                .header("User-Agent", userAgentForStreamUrl(streamUrl))
+                .head()
+                .build()
+            ensureCdnHeadersClient(okHttpClient).newCall(req).execute().close()
+        }
+    }
 
     fun hasHeadPacketCached(context: Context, cacheKey: String, minBytes: Long = 16L * 1024L): Boolean {
         if (cacheKey.isBlank()) return false
@@ -101,6 +185,7 @@ object ExoCacheProvider {
     ) {
         if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
         if (videoHeadCache.containsKey(streamUrl)) return
+        prewarmCdnHost(okHttpClient, streamUrl)
         val targetBytes = if (indexEnd > 0) {
             (indexEnd + 1 + 48 * 1024).coerceIn(32 * 1024, VIDEO_HEAD_WARM_BYTES)
         } else {
@@ -109,7 +194,7 @@ object ExoCacheProvider {
         runCatching {
             val req = okhttp3.Request.Builder()
                 .url(streamUrl)
-                .header("User-Agent", STREAM_USER_AGENT)
+                .header("User-Agent", userAgentForStreamUrl(streamUrl))
                 .header("Range", "bytes=0-${targetBytes - 1}")
                 .build()
             okHttpClient.newCall(req).execute().use { resp ->
@@ -131,6 +216,12 @@ object ExoCacheProvider {
         PacketRangePlanner.PACKET_BYTES_DATA_SAVER
     } else {
         PacketRangePlanner.PACKET_BYTES_WIFI
+    }
+
+    fun currentStreamSliceSizeBytes(): Long = if (saverPacketMode) {
+        PacketRangePlanner.PACKET_BYTES_DATA_SAVER
+    } else {
+        PacketRangePlanner.STREAM_SLICE_BYTES_WIFI
     }
 
     fun registerStreamCacheKey(streamUrl: String, cacheKey: String) {
@@ -191,15 +282,25 @@ object ExoCacheProvider {
         }
     }
 
+    private fun ensureCdnHeadersClient(okHttpClient: OkHttpClient): OkHttpClient {
+        val alreadyAttached = okHttpClient.interceptors.any { it.javaClass.name.contains("ExoCacheProvider") }
+        return if (alreadyAttached) okHttpClient else okHttpClient.newBuilder()
+            .addInterceptor(youtubeCdnHeaderInterceptor())
+            .build()
+    }
+
     private fun createCacheDataSourceFactory(
         context: Context,
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        forPrewarm: Boolean = false
     ): CacheDataSource.Factory {
-        val rawHttpFactory = OkHttpDataSource.Factory(okHttpClient)
+        val rawHttpFactory = OkHttpDataSource.Factory(ensureCdnHeadersClient(okHttpClient))
             .setUserAgent(STREAM_USER_AGENT)
         val packetHttpFactory = BoundedRangeDataSource.Factory(
             upstreamFactory = rawHttpFactory,
-            packetSizeBytesProvider = { currentPacketSizeBytes() }
+            packetSizeBytesProvider = {
+                if (forPrewarm) currentPacketSizeBytes() else currentStreamSliceSizeBytes()
+            }
         )
         val upstreamFactory = DefaultDataSource.Factory(context, packetHttpFactory)
 
@@ -309,13 +410,14 @@ object ExoCacheProvider {
         okHttpClient: OkHttpClient,
         uriResolver: ((DataSpec) -> DataSpec)? = null
     ): DataSource.Factory {
-        val cacheFactory = createCacheDataSourceFactory(context, okHttpClient)
+        val cdnClient = ensureCdnHeadersClient(okHttpClient)
+        val cacheFactory = createCacheDataSourceFactory(context, cdnClient)
         val resolvingCacheFactory = if (uriResolver != null) {
             ResolvingDataSource.Factory(cacheFactory) { dataSpec -> uriResolver(dataSpec) }
         } else {
             cacheFactory
         }
-        val rawHttpFactory = OkHttpDataSource.Factory(okHttpClient)
+        val rawHttpFactory = OkHttpDataSource.Factory(cdnClient)
             .setUserAgent(STREAM_USER_AGENT)
         val resolvingVideoFactory = if (uriResolver != null) {
             ResolvingDataSource.Factory(rawHttpFactory) { dataSpec -> uriResolver(dataSpec) }
@@ -375,11 +477,12 @@ object ExoCacheProvider {
             recentPrewarmKeys.clear()
         }
         runCatching {
+            prewarmCdnHost(okHttpClient, url)
             val cache = getCache(context)
             recordStreamSignature(cache, cacheKey, url)
             val alreadyCached = cache.getCachedBytes(cacheKey, safeOffset, safeLength)
             if (alreadyCached >= safeLength / 2) return
-            val factory = createCacheDataSourceFactory(context, okHttpClient)
+            val factory = createCacheDataSourceFactory(context, okHttpClient, forPrewarm = true)
             val dataSource = factory.createDataSource()
             val spec = DataSpec.Builder()
                 .setUri(Uri.parse(url))

@@ -203,9 +203,62 @@ object SpokenContentPurityGate {
         "vivekananda", "jung", "freud", "nietzsche", "dostoevsky",
         "tolstoy", "aurelius", "boethius", "dawkins", "feynman", "sagan",
         "huberman", "fridman", "dwarkesh", "philosophize this", "in our time",
-        "rest is history", "librivox", "lallantop", "khabargaon", "syllabuswithrohit",
-        "kitabwala", "sahitya", "academy of ideas"
+        "rest is history", "librivox", "syllabuswithrohit",
+        "kitabwala", "baithak", "sahitya", "academy of ideas",
+        "itihas", "itihaas", "rajneeti", "samvad", "constitution",
+        "revolution", "french revolution", "industrial revolution", "world war",
+        "cold war", "geopolitical", "political history", "mimansa"
     )
+
+    private val DAILY_NEWS_AND_CELEB_NOISE_TERMS = listOf(
+        "breaking news", "live news", "news bulletin", "top headlines", "headlines today",
+        "interesting news", "daily news", "hindi news", "latest news", "news update", "news updates",
+        "parliament bulletin", "lok sabha live", "rajya sabha", "newsroom",
+        "aaj tak live", "election rally", "exit poll", "vote counting",
+        "bitcoin crash", "crypto crash", "stock market crash",
+        "ias ips", "ias | ips", "ias/ips", "ifos", "upsc",
+        "concert", "live performance", "stage show", "surprise entry", "सरप्राइज़ एंट्री",
+        "bollywood", "film review", "movie review", "movie vs real", "honest movie review",
+        "trailer breakdown", "trailer", "teaser", "box office",
+        "ipl ", "cricket match", "match highlights", "dream11", "fantasy team",
+        "bigg boss", "reality show", "pawan singh", "guru randhawa",
+        "viral video", "वायरल वीडियो", "viral clip", "best clips", "news clips",
+        "celebrity", "paparazzi",
+        "crime patrol", "shocking crime", "crime cases", "dna, fingerprints", "murder mystery news",
+        "police arrested", "ऐसी चोरी",
+        "ताज़ा खबर", "बड़ी खबर", "ब्रेकिंग न्यूज़", "मुख्य समाचार", "लाइव अपडेट"
+    )
+
+    private val MIXED_NEWS_OUTLET_HANDLES = setOf(
+        "@thelallantop", "@sansadtv", "@khabargaon", "ucx8z14ppntdaxct2hakbqlq", "ucisgnsnwqq2i8lhcun3ktqg"
+    )
+
+    private val HARD_EXCLUDED_NEWS_TV_HANDLES = setOf(
+        "@sansadtv", "ucisgnsnwqq2i8lhcun3ktqg"
+    )
+
+    fun isMixedNewsOutlet(handleOrSlug: String): Boolean {
+        val norm = handleOrSlug.trim().removePrefix("ytch:").lowercase(Locale.ENGLISH)
+        return norm in MIXED_NEWS_OUTLET_HANDLES
+    }
+
+    fun isHardExcludedNewsOutlet(handleOrSlug: String, uploaderName: String = ""): Boolean {
+        val norm = handleOrSlug.trim().removePrefix("ytch:").lowercase(Locale.ENGLISH)
+        val normUp = uploaderName.trim().lowercase(Locale.ENGLISH)
+        return norm in HARD_EXCLUDED_NEWS_TV_HANDLES || normUp.contains("sansad tv")
+    }
+
+    fun isDailyNewsOrCelebrityNoise(title: String, description: String = ""): Boolean {
+        val norm = "$title ${description.take(400)}".lowercase(Locale.ENGLISH)
+        if (DAILY_NEWS_AND_CELEB_NOISE_TERMS.any { norm.contains(it) }) return true
+        // Reject typical sensational tabloid clickbait punctuation + Hindi news hooks
+        if ((norm.contains("फिर जो हुआ") || norm.contains("देखकर दंग") || norm.contains("मचा बवाल")) &&
+            !norm.contains("podcast") && !norm.contains("documentary") && !norm.contains("interview")
+        ) {
+            return true
+        }
+        return false
+    }
 
     private val ACCEPTED_DEEP_CATEGORIES = setOf(
         "education", "science & technology", "nonprofits & activism", "documentary"
@@ -266,14 +319,26 @@ object SpokenContentPurityGate {
         "bram stoker", "dracula", "jane austen", "pride and prejudice",
         "charles dickens", "great expectations", "tale of two cities",
         "victor hugo", "les miserables", "chekhov", "turgenev", "gogol",
-        "arthashastra", "kautilya", "chanakya niti", "panchatantra"
+        "arthashastra", "kautilya", "chanakya niti", "panchatantra",
+        "amrita pritam", "pinjar", "dharmveer bharati", "gunahon ka devta",
+        "shrilal shukla", "raag darbari", "phanishwar nath renu", "maila aanchal",
+        "harivansh rai bachchan", "madhushala", "mahadevi verma", "sarat chandra",
+        "devdas", "bankim chandra", "bhagwati charan verma", "chitralekha",
+        "paramahansa yogananda", "autobiography of a yogi", "kamayani",
+        "jai shankar prasad", "mahabharata", "ramayana", "hitopadesha",
+        "गोदान", "गबन", "निर्मला", "कर्मभूमि", "रंगभूमि", "मानसरोवर", "रश्मिरथी",
+        "मधुशाला", "गुनाहों का देवता", "पिंजर", "राग दरबारी", "मैला आंचल", "प्रेमचंद",
+        "दिनकर", "अमृता प्रीतम", "धर्मवीर भारती", "विवेकानंद", "चाणक्य", "पंचतंत्र",
+        "गीता", "श्रीमद्भगवद्गीता", "योगी कथामृत"
     )
 
     private val UNABRIDGED_BOOK_MARKERS = listOf(
         "unabridged", "complete and unabridged", "complete audiobook",
-        "full audiobook", "full book", "read by", "narrated by",
+        "full audiobook", "full book", "full novel", "complete novel",
+        "hindi audiobook", "english audiobook", "read by", "narrated by",
         "translated by", "complete book", "audiobook chapters", "all chapters",
-        "chapter 1", "part 1", "librivox", "greatest audiobooks", "penguin classic"
+        "chapter 1", "part 1", "librivox", "greatest audiobooks", "penguin classic",
+        "audiobook", "upanyas", "sahitya", "ऑडियोबुक", "संपूर्ण", "उपन्यास"
     )
 
     private val HIGH_CRAFT_BOOK_PUBLISHERS = listOf(
@@ -323,7 +388,8 @@ object SpokenContentPurityGate {
         isOshoSource: Boolean = false,
         isAudiobookContext: Boolean = false,
         isTrustedTier0: Boolean = false,
-        bypassUserChoiceFilter: Boolean = false
+        bypassUserChoiceFilter: Boolean = false,
+        isSearchOrShowContext: Boolean = false
     ): PurityEvaluation {
         val cleanTitle = title.trim()
         val cleanUploader = uploader.trim()
@@ -429,13 +495,16 @@ object SpokenContentPurityGate {
             return PurityEvaluation(PurityVerdict.REJECT_CLICKBAIT_FORMAT, reason = "Clickbait framing / shout typography")
         }
 
-        // 6. Strict YouTube Category gate
+        // 6. Strict YouTube Category & Daily News / Celebrity Noise gate
         val normCat = youtubeCategory.trim().lowercase(Locale.ENGLISH)
         if (normCat.isNotBlank() && normCat in HARD_REJECT_CATEGORIES) {
             return PurityEvaluation(PurityVerdict.REJECT_CATEGORY, reason = "Rejected YouTube category: $youtubeCategory")
         }
         if (normCat in SUSPECT_CATEGORIES && !hasIntellectualRescue && durationSec in 1L until 2_100L) {
             return PurityEvaluation(PurityVerdict.REJECT_CATEGORY, reason = "Short/medium $youtubeCategory video lacks intellectual depth")
+        }
+        if (!isAudiobookContext && (isHardExcludedNewsOutlet(cleanUploader, cleanUploader) || isDailyNewsOrCelebrityNoise(cleanTitle, cleanDesc))) {
+            return PurityEvaluation(PurityVerdict.REJECT_CLICKBAIT_FORMAT, reason = "Daily news / TV bulletin / celebrity or tabloid noise")
         }
 
         // 7. Generic non-Osho Hindi religious/motivational pravachan & horoscope clutter isolation
@@ -485,7 +554,12 @@ object SpokenContentPurityGate {
             )
         }
 
-        if (!isTrustedTier0 && talkScore < MIN_TALK_QUALITY_SCORE) {
+        val minThreshold = if (isSearchOrShowContext && (durationSec == 0L || durationSec >= 720L || episodeCount >= 3)) {
+            0.16f
+        } else {
+            MIN_TALK_QUALITY_SCORE
+        }
+        if (!isTrustedTier0 && talkScore < minThreshold) {
             return PurityEvaluation(
                 verdict = PurityVerdict.REJECT_CLICKBAIT_FORMAT,
                 bookAuthenticityScore = bookScore,
@@ -503,18 +577,39 @@ object SpokenContentPurityGate {
         )
     }
 
+    private val DURATION_HMS_REGEX = Regex("""(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?""", RegexOption.IGNORE_CASE)
+
+    fun parseDurationLabelMs(label: String): Long {
+        val trim = label.trim()
+        if (trim.isBlank()) return 0L
+        val m = DURATION_HMS_REGEX.find(trim) ?: return 0L
+        val hrs = m.groupValues.getOrNull(1)?.toLongOrNull() ?: 0L
+        val mins = m.groupValues.getOrNull(2)?.toLongOrNull() ?: 0L
+        if (hrs == 0L && mins == 0L) return 0L
+        return ((hrs * 3600L) + (mins * 60L)) * 1000L
+    }
+
     fun evaluateSeries(series: DiscourseSeries, isAudiobookContext: Boolean = false): PurityEvaluation {
         val isOsho = inferSourceTypeFromSlug(series.slug, series.sourceType) == ContentSource.OSHO_WORLD
+        val lower = "${series.title} ${series.language}".lowercase(Locale.ENGLISH)
         val looksBookSeries = isAudiobookContext ||
             series.slug.startsWith("yts:") ||
-            series.title.contains("audiobook", ignoreCase = true) ||
-            series.title.contains("full book", ignoreCase = true)
+            lower.contains("audiobook") ||
+            lower.contains("full book") ||
+            lower.contains("upanyas") ||
+            lower.contains("ऑडियोबुक")
+        val parsedDur = parseDurationLabelMs(series.language)
+        val effDurationMs = when {
+            parsedDur > 0L -> parsedDur
+            looksBookSeries -> 7_200_000L
+            else -> 0L
+        }
         return evaluateTrack(
             title = series.title,
             uploader = series.channelName.orEmpty(),
             description = "${series.language} ${series.recommendationReason}",
             tags = series.subGenres,
-            durationMs = if (looksBookSeries) 7_200_000L else 0L,
+            durationMs = effDurationMs,
             episodeCount = series.episodeCount.coerceAtLeast(1),
             isOshoSource = isOsho,
             isAudiobookContext = looksBookSeries
@@ -949,6 +1044,8 @@ object SpokenContentPurityGate {
         if (inferSourceTypeFromSlug(series.slug, series.sourceType) == ContentSource.OSHO_WORLD) return false
         if (series.slug.startsWith("yts:") || series.slug.startsWith("ytp:")) return false
         if (channelRole == ChannelRole.AUDIOBOOK || channelRole == ChannelRole.DISCOURSE) return false
+        val chHandle = series.channelId ?: series.slug.removePrefix("ytch:")
+        if (isHardExcludedNewsOutlet(chHandle, series.channelName ?: series.title)) return false
         val text = "${series.title} ${series.channelName.orEmpty()} ${series.language}".lowercase(Locale.ENGLISH)
         if (isOshoMentioned(text)) return false
         if (text.contains("audiobook") || text.contains("librivox")) return false
@@ -959,7 +1056,7 @@ object SpokenContentPurityGate {
             tags = series.tags + series.subGenres,
             episodeCount = series.episodeCount.coerceAtLeast(4),
             isAudiobookContext = false,
-            isTrustedTier0 = channelRole == ChannelRole.PODCASTER
+            isTrustedTier0 = channelRole == ChannelRole.PODCASTER && !isMixedNewsOutlet(chHandle)
         )
         return eval.isClean && !eval.isHindiDiscourseClutter && eval.verdict != PurityVerdict.CLEAN_BOOK
     }
@@ -971,6 +1068,8 @@ object SpokenContentPurityGate {
         if (inferSourceTypeFromSlug(ep.slug, ep.sourceType) == ContentSource.OSHO_WORLD) return false
         if (ep.seriesSlug.startsWith("yts:") || ep.slug.startsWith("yts:")) return false
         if (channelRole == ChannelRole.AUDIOBOOK || channelRole == ChannelRole.DISCOURSE) return false
+        val rawHandle = ep.creatorHandle.ifBlank { ep.seriesSlug }
+        if (isHardExcludedNewsOutlet(rawHandle, ep.seriesTitle)) return false
         val text = "${ep.title} ${ep.seriesTitle} ${ep.description} ${ep.spokenFormat}".lowercase(Locale.ENGLISH)
         if (isOshoMentioned(text)) return false
         if (ep.spokenFormat.equals("Audiobook", true) ||
@@ -979,6 +1078,7 @@ object SpokenContentPurityGate {
         ) {
             return false
         }
+        val trustedPodcaster = channelRole == ChannelRole.PODCASTER && !isMixedNewsOutlet(rawHandle)
         val eval = evaluateTrack(
             title = ep.title,
             uploader = ep.seriesTitle,
@@ -987,9 +1087,154 @@ object SpokenContentPurityGate {
             youtubeCategory = ep.youtubeCategory,
             durationMs = ep.durationMs,
             isAudiobookContext = false,
-            isTrustedTier0 = channelRole == ChannelRole.PODCASTER
+            isTrustedTier0 = trustedPodcaster
         )
         return eval.isClean && !eval.isHindiDiscourseClutter && eval.verdict == PurityVerdict.CLEAN_PODCAST
+    }
+
+    private val SHOW_SERIES_STRUCTURE_TERMS = listOf(
+        "episode", "part ", "season", "chapter", "alif laila", "mimansa", "laal batti",
+        "kitabwala", "baithak", "duniyadari", "netanagri", "tareekh", "itihaas", "itihas",
+        "history", "civilization", "revolution", "documentary", "storytelling", "dastangoi",
+        "kahani", "katha", "mahabharat", "ramayan", "upanishad", "philosophy", "mindscape",
+        "podcast", "lecture", "series"
+    )
+
+    private val THIRD_PARTY_SHOW_BRAND_KEYWORDS = listOf(
+        "khabargaon", "khabar gaon", "lallantop", "sansad tv", "think school",
+        "osho", "ranveer", "dwarkesh", "huberman", "lex fridman", "sadhguru"
+    )
+
+    fun isSuspectedFanCompilationPlaylist(title: String, uploaderName: String): Boolean {
+        val normTitle = title.trim().lowercase(Locale.ENGLISH)
+        val compactTitle = normTitle.replace(" ", "")
+        val normUploader = uploaderName.trim().lowercase(Locale.ENGLISH)
+        val compactUploader = normUploader.replace(" ", "")
+        if (normTitle.isBlank()) return true
+        // Reject generic channel-name playlists or news compilations uploaded by random personal users
+        if (compactTitle == "khabargaon" || (normUploader.isNotBlank() && compactTitle == compactUploader)) {
+            return true
+        }
+        val mentionsThirdPartyBrand = THIRD_PARTY_SHOW_BRAND_KEYWORDS.any { kw ->
+            val compactKw = kw.replace(" ", "")
+            compactTitle.contains(compactKw) &&
+                normUploader.isNotBlank() &&
+                !compactUploader.contains(compactKw)
+        }
+        if (mentionsThirdPartyBrand) return true
+        val looksLikeGenericNewsDump = (normTitle.contains("news") || normTitle.contains("khabar")) &&
+            SHOW_SERIES_STRUCTURE_TERMS.none { normTitle.contains(it) }
+        return looksLikeGenericNewsDump
+    }
+
+    /**
+     * Scores a playlist for multi-episode show quality using depth (median duration),
+     * viewership (avg views), creator ownership consistency, and bingeable episode count.
+     * Returns 0f when the playlist fails duration, ownership, or noise gates.
+     */
+    fun scorePlaylistShowQuality(
+        title: String,
+        channelName: String,
+        episodeCount: Int,
+        medianDurationMs: Long,
+        avgViewCount: Long,
+        creatorConsistency: Float = 1.0f,
+        isOfficialChannelTab: Boolean = false
+    ): Float {
+        if (isSuspectedFanCompilationPlaylist(title, channelName)) return 0f
+        if (isDailyNewsOrCelebrityNoise(title, channelName)) return 0f
+        if (medianDurationMs in 1L until 480_000L) return 0f
+        if (creatorConsistency < 0.45f) return 0f
+
+        val durationScore = when {
+            medianDurationMs >= 2_100_000L -> 0.32f // 35m+ deep episodes
+            medianDurationMs >= 1_200_000L -> 0.26f // 20m+ long-form
+            medianDurationMs >= 720_000L -> 0.18f   // 12m+ solid talks
+            medianDurationMs >= 480_000L -> 0.10f   // 8-12m acceptable
+            else -> 0.12f
+        }
+        val viewsScore = if (avgViewCount > 0L) {
+            val logV = kotlin.math.log10(avgViewCount.toDouble() + 1.0)
+            (((logV - 3.0) / 3.2).coerceIn(0.0, 1.0) * 0.28).toFloat()
+        } else 0.08f
+
+        val bingeScore = when (episodeCount) {
+            in 6..80 -> 0.18f
+            in 4..150 -> 0.14f
+            in 151..300 -> 0.08f
+            else -> 0.04f
+        }
+        val ownershipScore = (creatorConsistency.coerceIn(0f, 1f) * 0.10f) +
+            if (isOfficialChannelTab) 0.12f else 0f
+        val normTitle = title.lowercase(Locale.ENGLISH)
+        val structureBonus = if (SHOW_SERIES_STRUCTURE_TERMS.any { normTitle.contains(it) }) 0.08f else 0f
+        return (durationScore + viewsScore + bingeScore + ownershipScore + structureBonus).coerceIn(0.10f, 0.99f)
+    }
+
+    /**
+     * Evaluates a YouTube playlist/show (`ytp:...`) for Home & Topics without hardcoding channel names:
+     * approves clean multi-part documentary, history, politics, narrative, or podcast playlists
+     * while rejecting daily news bulletins, music, shorts, fan compilations, and Baba/horoscope clutter.
+     */
+    fun isStrictSpokenShowPlaylist(series: DiscourseSeries): Boolean {
+        if (!series.slug.startsWith("ytp:") && series.sourceType != ContentSource.YOUTUBE_PLAYLIST) return false
+        if (series.episodeCount in 1..3) return false
+        val lower = "${series.title} ${series.channelName.orEmpty()} ${series.language}".lowercase(Locale.ENGLISH)
+        if (isSuspectedFanCompilationPlaylist(series.title, series.channelName.orEmpty())) return false
+        if (isOshoMentioned(lower) && !lower.contains("book")) return false
+        if (isDailyNewsOrCelebrityNoise(series.title, series.channelName.orEmpty())) return false
+        if (HINDI_DISCOURSE_CLUTTER_TERMS.any { lower.contains(it) }) return false
+        if (DEVANAGARI_SLOP_CLICKBAIT_TERMS.any { lower.contains(it) }) return false
+        if (GAMING_ROAST_VLOG_WORDS.any { lower.contains(it) }) return false
+        val hasSeriesStructure = SHOW_SERIES_STRUCTURE_TERMS.any { lower.contains(it) }
+        if (series.episodeCount > 260 && !hasSeriesStructure) return false
+        val eval = evaluateTrack(
+            title = series.title,
+            uploader = series.channelName.orEmpty(),
+            description = series.language,
+            tags = series.tags + series.subGenres,
+            episodeCount = series.episodeCount.coerceAtLeast(4),
+            isAudiobookContext = false,
+            isTrustedTier0 = false,
+            isSearchOrShowContext = true
+        )
+        return eval.isClean && !eval.isHindiDiscourseClutter
+    }
+
+    /**
+     * Validates a real YouTube audiobook video or multi-chapter book playlist without requiring
+     * the author to be on the small static classics allowlist, while still blocking summaries,
+     * study-hacks, hustle/alpha slop, music, and horoscope bait.
+     */
+    fun isCleanYouTubeAudiobookCandidate(
+        series: DiscourseSeries,
+        durationMs: Long = parseDurationLabelMs(series.language)
+    ): Boolean {
+        val normTitle = series.title.lowercase(Locale.ENGLISH)
+        val normUploader = series.channelName.orEmpty().lowercase(Locale.ENGLISH)
+        val full = "$normTitle $normUploader ${series.language.lowercase(Locale.ENGLISH)}"
+        if (FAKE_BOOK_SUMMARY_PHRASES.any { full.contains(it) } || EXTRA_NOISE_BOUNDARY_REGEXES[1].containsMatchIn(full)) return false
+        if (MOTIVATION_HUSTLE_PHRASES.any { full.contains(it) }) return false
+        if (STUDY_HACK_PHRASES.any { normTitle.contains(it) } || STUDY_HACK_TITLE_PATTERNS.any { it.containsMatchIn(normTitle) }) return false
+        if (GAMING_ROAST_VLOG_WORDS.any { normTitle.contains(it) } || GAMING_WORD_REGEXES.any { it.containsMatchIn(full) }) return false
+        if (MUSIC_TERMS.any { normTitle.contains(it) } || normUploader.endsWith("- topic") || normUploader.contains("vevo")) return false
+        if (DEVANAGARI_SLOP_CLICKBAIT_TERMS.any { full.contains(it) } || WATERMARK_SPAM_PATTERNS.any { full.contains(it) }) return false
+        if (HOROSCOPE_OR_BABA_CLUTTER_TERMS.any { full.contains(it) }) return false
+        if (isDailyNewsOrCelebrityNoise(series.title, series.language)) return false
+        if (isOshoMentioned(full) && !full.contains("book") && !full.contains("ऑडियोबुक")) return false
+        if (durationMs in 1L until (MIN_AUDIOBOOK_SEC * 1000L) && series.episodeCount <= 1) return false
+
+        val hasBookMarker = UNABRIDGED_BOOK_MARKERS.any { full.contains(it) } ||
+            CANONICAL_BOOK_AUTHORS_AND_WORKS.any { full.contains(it) } ||
+            series.episodeCount >= 2 ||
+            durationMs >= 2_700_000L
+        return hasBookMarker && scoreBookAuthenticity(
+            title = series.title,
+            uploader = series.channelName.orEmpty(),
+            description = series.language,
+            durationMs = if (durationMs > 0L) durationMs else if (hasBookMarker) 5_400_000L else 0L,
+            episodeCount = series.episodeCount.coerceAtLeast(1)
+        ) >= 0.34f
     }
 
     fun isStrictAudiobookSeries(
@@ -1006,11 +1251,18 @@ object SpokenContentPurityGate {
                 evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
         }
         if (series.slug.startsWith("ytp:")) {
-            val isNotPodcast = !lower.contains("podcast") && !lower.contains("episode") && !lower.contains("interview")
-            return isNotPodcast && evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+            val isNotPodcast = !lower.contains("podcast") && !lower.contains("interview")
+            return isNotPodcast && (
+                evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK ||
+                    isCleanYouTubeAudiobookCandidate(series)
+                )
+        }
+        if (series.slug.startsWith("ytv:")) {
+            return isCleanYouTubeAudiobookCandidate(series)
         }
         if (series.slug.startsWith("ytch:")) return channelRole == ChannelRole.AUDIOBOOK
-        return evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK
+        return evaluateSeries(series, isAudiobookContext = true).verdict == PurityVerdict.CLEAN_BOOK ||
+            isCleanYouTubeAudiobookCandidate(series)
     }
 
     fun isStrictAudiobookEpisode(

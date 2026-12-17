@@ -124,7 +124,57 @@ data class DiscourseEpisode(
     val likeRatio: Float = 0f,
     val recommendationReason: String = "",
     val creatorHandle: String = "",
-    val viewCount: Long = 0L
+    val viewCount: Long = 0L,
+    val velocityScore: Double = 0.0,
+    val surgeRatio: Float = 1.0f,
+    val isHeroEligible: Boolean = false,
+    val isVisualPodcast: Boolean = false,
+    val retentionScore: Float = 0.45f,
+    val mostReplayedPeak: Float = 0.50f,
+    val chapterCount: Int = 0,
+    val feedbackToken: String = "",
+    val storyboardSpec: String = ""
+)
+
+@Serializable
+@Immutable
+data class EpisodeHeatmapPoint(
+    val startMs: Long,
+    val durationMs: Long,
+    val intensity: Float
+)
+
+@Serializable
+@Immutable
+data class ChannelCommunityPost(
+    val postId: String,
+    val authorName: String,
+    val authorAvatarUrl: String? = null,
+    val publishedText: String = "",
+    val contentText: String = "",
+    val imageUrl: String? = null,
+    val likeCountText: String = "",
+    val pollChoices: List<String> = emptyList(),
+    val linkedVideoId: String? = null,
+    val linkedVideoTitle: String? = null
+)
+
+@Serializable
+@Immutable
+data class YouTubePodcastCategoryChip(
+    val id: String,
+    val label: String,
+    val params: String = "",
+    val browseId: String = "FEmusic_podcasts"
+)
+
+@Serializable
+@Immutable
+data class YouTubePodcastHubResult(
+    val shows: List<DiscourseSeries> = emptyList(),
+    val episodes: List<DiscourseEpisode> = emptyList(),
+    val categories: List<YouTubePodcastCategoryChip> = emptyList(),
+    val continuationToken: String? = null
 )
 
 @Serializable
@@ -137,6 +187,8 @@ data class SeriesDetailResult(
     val subscriberCount: Long = -1L,
     val channelHandle: String? = null,
     val relatedPlaylists: List<DiscourseSeries> = emptyList(),
+    val communityPosts: List<ChannelCommunityPost> = emptyList(),
+    val featuredChannels: List<DiscourseSeries> = emptyList(),
     val newSinceLastVisitCount: Int = 0,
     val isFromCache: Boolean = false
 )

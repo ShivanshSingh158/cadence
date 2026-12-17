@@ -1,8 +1,11 @@
 {
   "name": "cadence-share",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Cadence App Links (.well-known/assetlinks.json) and rich preview bridge",
+  "description": "Cadence App Links (.well-known/assetlinks.json), short links, and dynamic OpenGraph previews",
+  "dependencies": {
+    "@vercel/og": "^0.6.5"
+  },
   "engines": {
     "node": "26.x"
   }

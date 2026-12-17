@@ -1,5 +1,6 @@
 package com.oshostream.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,18 +15,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.ui.design.CadenceTheme
-import com.oshostream.app.ui.util.cleanEditorialTitle
+import com.oshostream.app.ui.util.DisplayMetaFormatter
 
 /**
  * Canonical discovery shelf card (artwork + text on canvas, 12 dp art-to-title gap,
@@ -53,7 +56,7 @@ fun CadenceShelfCard(
 ) {
     val colors = CadenceTheme.colors
     val spacing = CadenceTheme.spacing
-    val cleanedTitle = cleanEditorialTitle(title)
+    val cleanedTitle = DisplayMetaFormatter.sanitizeTitle(title)
     val artShape = if (isChannel) CadenceTheme.shapes.person else CadenceTheme.shapes.artwork
     val corner = if (isChannel) 999.dp else CadenceTheme.shapes.artworkRadius
 
@@ -99,7 +102,7 @@ fun CadenceShelfCard(
         Spacer(modifier = Modifier.height(spacing.cardPadding))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
             Column(
                 modifier = Modifier.weight(1f),
@@ -110,6 +113,7 @@ fun CadenceShelfCard(
                     style = CadenceTheme.typography.mediaTitle,
                     color = if (isCurrent) colors.accent else colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -117,6 +121,7 @@ fun CadenceShelfCard(
                     text = metadata,
                     style = CadenceTheme.typography.metadata.merge(CadenceTheme.typography.numeric),
                     color = colors.textSecondary,
+                    minLines = 1,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -125,7 +130,8 @@ fun CadenceShelfCard(
                 CadenceOverflowButton(
                     itemTitle = cleanedTitle,
                     expanded = moreExpanded,
-                    onClick = onMoreClick
+                    onClick = onMoreClick,
+                    flushEnd = true
                 )
             }
         }
@@ -150,55 +156,65 @@ fun CadenceChannelCard(
 ) {
     val colors = CadenceTheme.colors
     val spacing = CadenceTheme.spacing
-    val cleanedName = cleanEditorialTitle(name)
+    val cleanedName = DisplayMetaFormatter.sanitizeTitle(name)
 
-    Box(
-        modifier = modifier
-            .clip(CadenceTheme.shapes.card)
-            .clickable(onClick = onOpen)
-            .padding(vertical = spacing.space12)
-    ) {
-        if (verticalLayout) {
+    if (verticalLayout) {
+        Surface(
+            color = colors.surface1,
+            shape = CadenceTheme.shapes.card,
+            border = BorderStroke(0.75.dp, colors.divider),
+            modifier = modifier
+                .clip(CadenceTheme.shapes.card)
+                .clickable(onClick = onOpen)
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CadencePersonAvatar(
-                        imageUrl = avatarUrl,
-                        name = cleanedName,
-                        modifier = Modifier.size(68.dp)
-                    )
-                    CadenceFollowButton(
-                        channelName = cleanedName,
-                        isFollowed = isFollowed,
-                        isLoading = isFollowLoading,
-                        onClick = onToggleFollow
-                    )
-                }
-                Spacer(modifier = Modifier.height(spacing.cardPadding))
+                CadencePersonAvatar(
+                    imageUrl = avatarUrl,
+                    name = cleanedName,
+                    modifier = Modifier.size(72.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = cleanedName,
                     style = CadenceTheme.typography.mediaTitle,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(spacing.metadataToTitle))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = metadata,
+                    text = metadata.ifBlank { "Channel" },
                     style = CadenceTheme.typography.metadata,
                     color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                CadenceFollowButton(
+                    channelName = cleanedName,
+                    isFollowed = isFollowed,
+                    isLoading = isFollowLoading,
+                    onClick = onToggleFollow
                 )
             }
-        } else {
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(CadenceTheme.shapes.card)
+                .clickable(onClick = onOpen)
+                .padding(vertical = spacing.space12)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically

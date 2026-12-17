@@ -22,7 +22,7 @@ import org.schabi.newpipe.extractor.stream.StreamType
 class RecommendationEngineTest {
 
     @Test
-    fun stickyWindow_holdsThroughSession4_thenEnters7DayCooldownAtSession5() {
+    fun stickyWindow_holdsAtSession1_thenEnters7DayCooldownAtSession2() {
         val t0 = 1_700_000_000_000L
         val itemKey = "vigyan-bhairav-tantra"
         val shelf = "home_osho_best"
@@ -35,17 +35,10 @@ class RecommendationEngineTest {
         val sameEpoch = RecommendationScoringBrain.advanceImpressionRecord(rec, shelf, itemKey, sessionEpoch = 1, nowMs = t0 + 5_000L)
         assertEquals(1, sameEpoch.impressionCount)
 
-        // Visits 2, 3, 4 remain sticky with no cooldown
-        for (epoch in 2..4) {
-            rec = RecommendationScoringBrain.advanceImpressionRecord(rec, shelf, itemKey, sessionEpoch = epoch, nowMs = t0 + epoch * 3_600_000L)
-            assertEquals(epoch, rec.impressionCount)
-            assertNull(rec.cooldownUntilAt)
-        }
-
-        // Visit 5 unclicked hits sticky limit and starts 7-day cooldown
-        val hitTime = t0 + 5 * 3_600_000L
-        rec = RecommendationScoringBrain.advanceImpressionRecord(rec, shelf, itemKey, sessionEpoch = 5, nowMs = hitTime)
-        assertEquals(5, rec.impressionCount)
+        // Visit 2 unclicked hits 1-2 impression cap and starts 7-day cooldown
+        val hitTime = t0 + 2 * 3_600_000L
+        rec = RecommendationScoringBrain.advanceImpressionRecord(rec, shelf, itemKey, sessionEpoch = 2, nowMs = hitTime)
+        assertEquals(2, rec.impressionCount)
         assertNotNull(rec.cooldownUntilAt)
         assertEquals(hitTime + RecommendationScoringBrain.COOLDOWN_MS, rec.cooldownUntilAt)
 
@@ -120,10 +113,10 @@ class RecommendationEngineTest {
             DiscourseSeries("s5", "Vigyan Bhairav Tantra", "hindi", 40, null, channelName = "StickyCreator")
         )
         val impressions = mapOf(
-            // s5 has 2 impressions -> gets StickyBoost (+0.45)
-            "s5" to RecommendationImpressionEntity("home_osho_best::s5", "s5", "home_osho_best", impressionCount = 2, lastSessionEpoch = 2, lastShownAt = now),
-            // s1 already reached 5 unclicked impressions -> cooldown
-            "s1" to RecommendationImpressionEntity("home_osho_best::s1", "s1", "home_osho_best", impressionCount = 5, lastSessionEpoch = 5, lastShownAt = now, cooldownUntilAt = now + RecommendationScoringBrain.COOLDOWN_MS)
+            // s5 has 1 impression -> gets StickyBoost (+0.45)
+            "s5" to RecommendationImpressionEntity("home_osho_best::s5", "s5", "home_osho_best", impressionCount = 1, lastSessionEpoch = 1, lastShownAt = now),
+            // s1 already reached 2 unclicked impressions -> cooldown
+            "s1" to RecommendationImpressionEntity("home_osho_best::s1", "s1", "home_osho_best", impressionCount = 2, lastSessionEpoch = 2, lastShownAt = now, cooldownUntilAt = now + RecommendationScoringBrain.COOLDOWN_MS)
         )
         val profile = RecommendationScoringBrain.buildInterestProfile(
             events = emptyList(),

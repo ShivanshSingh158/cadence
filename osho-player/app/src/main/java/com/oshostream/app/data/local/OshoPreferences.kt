@@ -185,6 +185,10 @@ class OshoPreferences(
         get() = prefs.getBoolean("pip_enabled", true)
         set(v) = prefs.edit().putBoolean("pip_enabled", v).apply()
 
+    var liveCapsuleEnabled: Boolean
+        get() = prefs.getBoolean("live_capsule_enabled", false)
+        set(v) = prefs.edit().putBoolean("live_capsule_enabled", v).apply()
+
     var preferVideoMode: Boolean
         get() = prefs.getBoolean("prefer_video_mode", false)
         set(v) = prefs.edit().putBoolean("prefer_video_mode", v).apply()
@@ -296,7 +300,7 @@ class OshoPreferences(
     fun advanceSessionEpochIfNeeded(
         nowMs: Long = System.currentTimeMillis(),
         forceAdvance: Boolean = false,
-        sessionGapMs: Long = 30L * 60_000L
+        sessionGapMs: Long = 5L * 60_000L
     ): Int {
         val lastAt = lastRecommendationSessionAtMs
         val current = recommendationSessionEpoch
@@ -399,4 +403,16 @@ class OshoPreferences(
             .takeLast(119)
         prefs.edit().putString("ignored_sponsor_uuids_v1", (current + entry).joinToString("\n")).apply()
     }
+
+    var youtubeSyncReadEnabled: Boolean
+        get() = prefs.getBoolean("yt_sync_read_enabled", true)
+        set(v) = prefs.edit().putBoolean("yt_sync_read_enabled", v).apply()
+
+    var youtubeSyncWriteEnabled: Boolean
+        get() = prefs.getBoolean("yt_sync_write_enabled", false)
+        set(v) = prefs.edit().putBoolean("yt_sync_write_enabled", v).apply()
+
+    var youtubeLastSyncAtMs: Long
+        get() = prefs.getLong("yt_last_sync_at_ms", 0L)
+        set(v) = prefs.edit().putLong("yt_last_sync_at_ms", v).apply()
 }

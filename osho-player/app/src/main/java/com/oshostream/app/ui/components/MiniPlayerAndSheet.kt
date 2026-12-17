@@ -22,11 +22,14 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -95,8 +98,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.linc.audiowaveform.AudioWaveform
 import com.oshostream.app.player.AutoEqRepository
 import com.oshostream.app.player.TrimSilenceMode
-import ir.mahozad.multiplatform.wavyslider.WaveDirection
-import ir.mahozad.multiplatform.wavyslider.material3.WavySlider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -119,6 +120,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oshostream.app.ui.design.cadenceBoundedWidth
+import com.oshostream.app.ui.design.rememberCadenceWindowMetrics
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -142,9 +145,11 @@ import com.oshostream.app.player.QueueRepeatMode
 import com.oshostream.app.ui.design.CadenceTheme
 import com.oshostream.app.ui.design.LocalReducedMotion
 import com.oshostream.app.ui.theme.*
+import com.oshostream.app.ui.util.DisplayMetaFormatter
 import com.oshostream.app.ui.util.cleanEditorialTitle
 import com.oshostream.app.ui.util.cleanEpisodeNotes
 import com.oshostream.app.ui.util.formatDuration
+import com.oshostream.app.ui.util.formatMediaDuration
 import com.oshostream.app.ui.util.formatNonRepeatingSubtitle
 import com.oshostream.app.ui.viewmodel.EpisodeAboutState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -164,7 +169,7 @@ private val CHANNEL_ART_BRUSHES = listOf(
     Brush.linearGradient(listOf(Color(0xFF1B2E2D), Color(0xFF0B0C0C))),
     Brush.linearGradient(listOf(Color(0xFF282012), Color(0xFF0B0C0C)))
 )
-private val VIDEO_ART_BRUSH = Brush.linearGradient(listOf(Color(0xFF132625), Color(0xFF0B0C0C)))
+private val VIDEO_ART_BRUSH = Brush.linearGradient(listOf(Color(0xFF191B22), Color(0xFF0E1015)))
 private val OSHO_ART_BRUSH = Brush.linearGradient(listOf(GlacierOcean, GlacierAbyss))
 private val OSHO_ART_VIGNETTE_BRUSH = Brush.radialGradient(
     colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f))
@@ -175,6 +180,12 @@ private enum class PlayerDetailsTab {
     UP_NEXT,
     TRANSCRIPT,
     ABOUT
+}
+
+private enum class PlayerInlineTray {
+    NONE,
+    SPEED,
+    SLEEP
 }
 
 @Composable
@@ -188,7 +199,10 @@ fun DiscourseArtwork(
     targetSizePx: Int = 280
 ) {
     val normalizedInput = imageUrl?.trim()?.let { if (it.startsWith("//")) "https:$it" else it }
-    val effectiveUrl = normalizedInput?.takeIf { it.isNotBlank() }
+    val effectiveUrl = normalizedInput?.takeIf {
+        it.isNotBlank() && !it.contains("no_thumbnail", ignoreCase = true)
+    }
+    var isErrorImage by remember(effectiveUrl) { mutableStateOf(false) }
     val placeholderIcon = when (sourceType) {
         ContentSource.YOUTUBE_CHANNEL -> Icons.Default.Podcasts
         ContentSource.YOUTUBE_VIDEO, ContentSource.YOUTUBE_PLAYLIST -> Icons.AutoMirrored.Filled.MenuBook
@@ -220,7 +234,9 @@ fun DiscourseArtwork(
         contentAlignment = Alignment.Center
     ) {
         val boxWidth = this.maxWidth
-        val showClothJacket = sourceType != ContentSource.OSHO_WORLD &&
+        val showFallbackArtwork = effectiveUrl == null || isErrorImage
+        val showClothJacket = showFallbackArtwork &&
+            sourceType != ContentSource.OSHO_WORLD &&
             sourceType != ContentSource.YOUTUBE_CHANNEL &&
             !fallbackTitle.isNullOrBlank() &&
             boxWidth >= 72.dp
@@ -301,19 +317,19 @@ fun DiscourseArtwork(
                     )
                 }
             }
-        } else if (initials.isNotBlank()) {
+        } else if (showFallbackArtwork && initials.isNotBlank()) {
             Text(
                 text = initials,
-                color = GlacierWhite.copy(alpha = 0.90f),
+                color = GlacierWhite.copy(alpha = 0.85f),
                 fontSize = if (boxWidth >= 72.dp) 18.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp
             )
-        } else {
+        } else if (showFallbackArtwork) {
             Icon(
                 imageVector = placeholderIcon,
                 contentDescription = null,
-                tint = GlacierIce.copy(alpha = 0.78f),
+                tint = GlacierIce.copy(alpha = 0.72f),
                 modifier = Modifier.fillMaxSize(0.40f)
             )
         }
@@ -331,7 +347,7 @@ fun DiscourseArtwork(
                             placeholderMemoryCacheKey("${effectiveUrl}_280")
                         }
                     }
-                    .crossfade(if (targetSizePx > 360) 80 else 0)
+                    .crossfade(false)
                     .build()
             }
             val isLetterboxed4x3 = remember(effectiveUrl) {
@@ -342,6 +358,15 @@ fun DiscourseArtwork(
                 model = request,
                 contentDescription = fallbackTitle,
                 contentScale = contentScale,
+                onLoading = {
+                    isErrorImage = false
+                },
+                onSuccess = {
+                    isErrorImage = false
+                },
+                onError = {
+                    isErrorImage = true
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
@@ -409,12 +434,18 @@ fun MiniPlayerBar(
     playbackTicks: StateFlow<PlaybackTickState> = remember { MutableStateFlow(PlaybackTickState()) }
 ) {
     val ep = state.currentEpisode ?: return
+    val appCtx = LocalContext.current
+    LaunchedEffect(ep.imageUrl) {
+        com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
+    }
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val expandThresholdPx = with(density) { 48.dp.toPx() }
+    val skipThresholdPx = with(density) { 56.dp.toPx() }
     val verticalStartDeadzonePx = with(density) { 14.dp.toPx() }
     val dragOffsetY = remember { Animatable(0f) }
+    val dragOffsetX = remember { Animatable(0f) }
 
     val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -439,7 +470,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
-            .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+            .offset { IntOffset(dragOffsetX.value.roundToInt(), dragOffsetY.value.roundToInt()) }
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -488,18 +519,58 @@ fun MiniPlayerBar(
                     }
                 )
             }
+            .pointerInput(ep.slug, reducedMotion) {
+                var horizAccum = 0f
+                var horizLocked = false
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        horizAccum = 0f
+                        horizLocked = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        horizAccum += dragAmount
+                        if (!horizLocked && kotlin.math.abs(horizAccum) < verticalStartDeadzonePx * 2f) {
+                            return@detectHorizontalDragGestures
+                        }
+                        horizLocked = true
+                        change.consume()
+                        scope.launch {
+                            val nextX = (dragOffsetX.value + dragAmount * 0.65f)
+                                .coerceIn(-skipThresholdPx * 1.4f, skipThresholdPx * 1.4f)
+                            dragOffsetX.snapTo(nextX)
+                        }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            val x = dragOffsetX.value
+                            dragOffsetX.animateTo(
+                                0f,
+                                if (reducedMotion) tween(0) else OshoMotion.DetentSpring
+                            )
+                            when {
+                                x <= -skipThresholdPx -> onNext()
+                                x >= skipThresholdPx -> onPrevious()
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { dragOffsetX.snapTo(0f) }
+                    }
+                )
+            }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 54.dp)
+                    .height(58.dp)
                     .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null
@@ -509,17 +580,14 @@ fun MiniPlayerBar(
                             } else {
                                 onExpand()
                             }
-                        }
-                        .padding(start = 8.dp, top = 7.dp, bottom = 7.dp, end = 6.dp),
+                        },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (state.isVideoMode && state.hasVideoStreams && allowVideoSurface) {
-                        val miniW = if (largerVideoPreview) 92.dp else 64.dp
-                        val miniH = if (largerVideoPreview) 52.dp else 36.dp
                         Box(
                             modifier = Modifier
-                                .size(width = miniW, height = miniH)
-                                .clip(RoundedCornerShape(6.dp))
+                                .fillMaxHeight()
+                                .aspectRatio(16f / 9f)
                                 .background(Color.Black)
                         ) {
                             OshoVideoTextureBox(
@@ -537,29 +605,35 @@ fun MiniPlayerBar(
                             fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
                             isContainerLandscape = miniArtworkLandscape,
                             slug = ep.slug,
-                            cornerRadius = 6.dp,
+                            cornerRadius = 0.dp,
+                            showHairline = false,
                             modifier = if (miniArtworkLandscape) {
                                 Modifier
-                                    .width(64.dp)
-                                    .height(36.dp)
-                                    .oshoSharedElement("mini_art_${ep.slug}")
+                                    .fillMaxHeight()
+                                    .aspectRatio(16f / 9f)
                             } else {
                                 Modifier
-                                    .size(44.dp)
-                                    .oshoSharedElement("mini_art_${ep.slug}")
+                                    .fillMaxHeight()
+                                    .aspectRatio(1f)
                             }
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f).clipToBounds()) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                            .clipToBounds()
+                    ) {
                         Text(
-                            text = cleanEditorialTitle(ep.title),
+                            text = DisplayMetaFormatter.sanitizeTitle(ep.title),
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.cadenceSlowMarquee(!reducedMotion)
                         )
                         Spacer(modifier = Modifier.height(1.dp))
                         val errMsg = state.errorMessage?.takeIf { it.isNotBlank() }
@@ -628,7 +702,7 @@ fun MiniPlayerBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (state.isBuffering) {
+                    if (state.isBuffering && !state.isPlaying && state.positionMs == 0L && !state.isVideoMode) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             color = Color.White,
@@ -673,9 +747,9 @@ private fun MiniPlayerStatusSubtitle(
         else -> null
     }
     val statusTag = when {
-        ticks.sleepTimerRemainingMs != null -> " • ⏱ ${formatDuration(ticks.sleepTimerRemainingMs!!)}"
-        sleepAtEndOfChapter -> " • ⏱ End of Ch"
-        sleepAtEndOfEpisode -> " • ⏱ End"
+        ticks.sleepTimerRemainingMs != null -> " • Sleep ${formatDuration(ticks.sleepTimerRemainingMs!!)}"
+        sleepAtEndOfChapter -> " • Sleep End of Ch"
+        sleepAtEndOfEpisode -> " • Sleep End"
         playbackSourceLabel == "OFFLINE" -> " • Offline"
         playbackSourceLabel == "MASTERED" -> " • Mastered"
         else -> ""
@@ -1226,6 +1300,7 @@ fun NowPlayingSheet(
     onPromoteRecommendedToQueue: (DiscourseEpisode) -> Unit = {},
     onDismissRecommendedFromQueue: (DiscourseEpisode) -> Unit = {},
     onRefreshRecommendedQueue: (String) -> Unit = {},
+    onLoadMoreRecommendedQueue: () -> Unit = {},
     onShuffleQueue: () -> Unit = {},
     onToggleRepeatMode: () -> Unit = {},
     onToggleAutoPlayRecommended: () -> Unit = {},
@@ -1249,12 +1324,17 @@ fun NowPlayingSheet(
     transcriptError: String? = null,
     openTranscriptRequestTick: Int = 0,
     openTranscriptTargetSlug: String = "",
-    onAddBookmarkAt: (String, DiscourseEpisode?, Long?) -> Unit = { note, _, _ -> onAddBookmark(note) }
+    onAddBookmarkAt: (String, DiscourseEpisode?, Long?) -> Unit = { note, _, _ -> onAddBookmark(note) },
+    isSheetExpanded: Boolean = true,
+    isSheetSettled: Boolean = true
 ) {
     val ep = state.currentEpisode ?: return
+    val appCtx = LocalContext.current
+    LaunchedEffect(ep.imageUrl) {
+        com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
+    }
 
-    var showSpeedMenu by remember { mutableStateOf(false) }
-    var showSleepDialog by remember { mutableStateOf(false) }
+    var activeInlineTray by remember { mutableStateOf(PlayerInlineTray.NONE) }
     var showClarityDialog by remember { mutableStateOf(false) }
     var showAudioTrackDialog by remember { mutableStateOf(false) }
     var showBookmarkDialog by remember { mutableStateOf(false) }
@@ -1277,7 +1357,8 @@ fun NowPlayingSheet(
     var expandAboutEpisode by remember(ep.slug) { mutableStateOf(false) }
     var expandAboutCreator by remember(ep.slug) { mutableStateOf(false) }
 
-    LaunchedEffect(ep.slug) {
+    LaunchedEffect(ep.slug, isSheetSettled) {
+        if (!isSheetSettled) return@LaunchedEffect
         onRequestTranscript()
         onRequestAbout()
     }
@@ -1290,6 +1371,23 @@ fun NowPlayingSheet(
     val hasTextContent = matchingTranscript != null
     val isSpotifyVideoMode = state.isVideoMode && state.hasVideoStreams
     val activeStageMode = if (isSpotifyVideoMode) "video" else "art"
+    var belowCardQueueTab by remember(ep.slug) { mutableIntStateOf(0) }
+    val playerLayoutMetrics = rememberCadenceWindowMetrics()
+    val currentQueueIndex = remember(state.queue, ep.slug) {
+        state.queue.indexOfFirst { it.slug == ep.slug }
+    }
+    val manualUpcoming = remember(state.queue, currentQueueIndex, ep.slug) {
+        if (currentQueueIndex >= 0) {
+            state.queue.drop(currentQueueIndex + 1).filter { it.slug != ep.slug }
+        } else {
+            state.queue.filter { it.slug != ep.slug }
+        }
+    }
+    val recommendedUpcoming = remember(state.recommendedQueue, manualUpcoming, ep.slug) {
+        val seen = (manualUpcoming.map { it.slug } + ep.slug).toHashSet()
+        state.recommendedQueue.filter { seen.add(it.slug) }
+    }
+    val peekNextEpisode = manualUpcoming.firstOrNull() ?: recommendedUpcoming.firstOrNull()
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableFloatStateOf(0f) }
@@ -1297,7 +1395,7 @@ fun NowPlayingSheet(
     val reducedMotion = LocalReducedMotion.current
     val effectiveArt = ep.imageUrl?.takeIf { it.isNotBlank() }
     val paletteColors = rememberDynamicArtworkColors(effectiveArt)
-    val topBg by animateColorAsState(paletteColors[0], animationSpec = tween(if (reducedMotion) 0 else 420), label = "topBg")
+    val topBg by animateColorAsState(paletteColors[0], animationSpec = tween(if (reducedMotion) 0 else 240), label = "topBg")
 
     val artScale by animateFloatAsState(
         targetValue = if (reducedMotion || state.isPlaying) 1f else 0.98f,
@@ -1311,6 +1409,11 @@ fun NowPlayingSheet(
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val sheetDragY = remember { Animatable(0f) }
     val listState = rememberLazyListState()
+    LaunchedEffect(isSheetExpanded) {
+        if (isSheetExpanded && sheetDragY.value != 0f) {
+            sheetDragY.snapTo(0f)
+        }
+    }
 
     val dragProgress = (sheetDragY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
     val dragScale = 1f - (dragProgress * 0.04f)
@@ -1377,7 +1480,7 @@ fun NowPlayingSheet(
             onEnterPip = onEnterPip,
             subtitlesEnabled = videoSubtitlesEnabled,
             subtitleTextSizeSp = subtitleTextSizeSp,
-            isPipEligible = pipEnabled && state.isPlaying,
+            isPipEligible = pipEnabled,
             onToggleSubtitles = {
                 onToggleVideoSubtitles()
                 if (!videoSubtitlesEnabled) onRequestTranscript()
@@ -1440,17 +1543,36 @@ fun NowPlayingSheet(
                     )
                 )
         ) {
+            var isScrolledPastHero by remember(isSpotifyVideoMode, ep.slug) { mutableStateOf(false) }
+            LaunchedEffect(listState, isSpotifyVideoMode, ep.slug) {
+                val enterPx = with(density) { (if (isSpotifyVideoMode) 72.dp else 185.dp).roundToPx() }
+                val exitPx = with(density) { (if (isSpotifyVideoMode) 36.dp else 140.dp).roundToPx() }
+                snapshotFlow {
+                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                }.collect { (idx, off) ->
+                    val pastEnter = idx > 0 || off > enterPx
+                    val beforeExit = idx == 0 && off < exitPx
+                    if (!isScrolledPastHero && pastEnter) {
+                        isScrolledPastHero = true
+                    } else if (isScrolledPastHero && beforeExit) {
+                        isScrolledPastHero = false
+                    }
+                }
+            }
+            val stickyCreatorLabel = episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
+                ?: cleanEditorialTitle(ep.seriesTitle).takeIf { it.isNotBlank() }
+                ?: if (isEpOsho) "Discourse" else "Podcast"
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Swipe-down Drag Handle + Unified Quiet 3-Slot Header Bar + Segmented Stage Switcher
+                // Swipe-down Drag Handle + Unified Single-Row Header + Sticky Pinned Video / Mini-Bar
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
                                 onVerticalDrag = { _, dragAmount ->
@@ -1476,23 +1598,23 @@ fun NowPlayingSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(top = 6.dp, bottom = 4.dp)
+                            .padding(top = 6.dp, bottom = 2.dp)
                             .width(36.dp)
                             .height(3.5.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = (0.28f + dragProgress * 0.25f).coerceAtMost(0.6f)))
+                            .background(Color.White.copy(alpha = (0.24f + dragProgress * 0.25f).coerceAtMost(0.55f)))
                     )
                     val modeItems = buildList {
                         add("art" to "Audio")
                         if (state.hasVideoStreams) add("video" to "Video")
                     }
-                    val playingFromLabel = when {
-                        isSpotifyVideoMode -> "WATCHING VIDEO"
-                        isEpOsho -> "PLAYING FROM DISCOURSES"
-                        else -> "PLAYING FROM PODCASTS"
-                    }
+                    val playingFromLabel = if (isEpOsho) "PLAYING FROM DISCOURSES" else "PLAYING FROM PODCASTS"
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1501,20 +1623,34 @@ fun NowPlayingSheet(
                             contentDescription = "Collapse player",
                             onClick = onDismiss
                         )
-                        Text(
-                            text = playingFromLabel,
-                            style = CadenceTheme.typography.metadata,
-                            color = CadenceTheme.colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 8.dp)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .padding(horizontal = 10.dp, vertical = 14.dp)
-                                .wrapContentHeight(),
-                            textAlign = TextAlign.Center
-                        )
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (modeItems.size > 1) {
+                                PlayerStageModeSwitch(
+                                    items = modeItems,
+                                    selectedKey = activeStageMode,
+                                    onSelect = { modeKey ->
+                                        when (modeKey) {
+                                            "art" -> if (state.isVideoMode) onSetVideoMode(false)
+                                            "video" -> if (!state.isVideoMode) onSetVideoMode(true)
+                                        }
+                                    }
+                                )
+                            } else {
+                                Text(
+                                    text = playingFromLabel,
+                                    style = CadenceTheme.typography.metadata,
+                                    color = CadenceTheme.colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                         Box(contentAlignment = Alignment.Center) {
                             if (downloadProgress != null) {
                                 CircularProgressIndicator(
@@ -1531,30 +1667,55 @@ fun NowPlayingSheet(
                             )
                         }
                     }
-                    if (modeItems.size > 1) {
+
+                    // Pinned Sticky Video Stage (synchronized 220ms CrispEase height/alpha with hero artwork stage)
+                    AnimatedVisibility(
+                        visible = isSpotifyVideoMode && (isSheetExpanded || isInPipMode),
+                        enter = if (reducedMotion) fadeIn(tween(0))
+                        else expandVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeIn(tween(200)),
+                        exit = if (reducedMotion) fadeOut(tween(0))
+                        else shrinkVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeOut(tween(150))
+                    ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
+                                .cadenceBoundedWidth(playerLayoutMetrics.playerPortraitMaxWidth)
+                                .fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            OshoSegmentedPillSwitch(
-                                items = modeItems,
-                                selectedKey = activeStageMode,
-                                onSelect = { modeKey ->
-                                    when (modeKey) {
-                                        "art" -> if (state.isVideoMode) onSetVideoMode(false)
-                                        "video" -> if (!state.isVideoMode) onSetVideoMode(true)
-                                    }
-                                }
+                            PortraitVideoStageWithCaptions(
+                                state = state,
+                                matchingTranscript = matchingTranscript,
+                                fallbackPositionMs = state.positionMs,
+                                videoSubtitlesEnabled = videoSubtitlesEnabled,
+                                subtitleTextSizeSp = subtitleTextSizeSp,
+                                pipEnabled = pipEnabled,
+                                playbackTicks = playbackTicks,
+                                onTogglePlay = onTogglePlay,
+                                onSkipBack = onSkipBack,
+                                onSkipForward = onSkipForward,
+                                onToggleFullscreen = onToggleFullscreen,
+                                onEnterPip = onEnterPip,
+                                onOpenQualitySheet = { showVideoQualitySheet = true },
+                                onToggleSubtitles = {
+                                    onToggleVideoSubtitles()
+                                    if (!videoSubtitlesEnabled) onRequestTranscript()
+                                },
+                                onOpenVideoSettings = { showVideoSettingsSheet = true },
+                                onHoldSpeedActive = onHoldSpeedActive
                             )
                         }
                     }
                 }
 
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     contentPadding = PaddingValues(top = if (isSpotifyVideoMode) 0.dp else 4.dp, bottom = 14.dp)
                 ) {
                     // Primary Player Stage sized (~98.5% height) for spacious art, zero cut-off About card, and clean scroll reveal
@@ -1616,309 +1777,159 @@ fun NowPlayingSheet(
                         }
 
                         val artworkCarousel: @Composable () -> Unit = {
-                            val swapMs = if (reducedMotion) 0 else CadenceTheme.motion.tabSwitchMs
-                            AnimatedContent(
-                                targetState = activeStageMode,
-                                transitionSpec = {
-                                    fadeIn(tween(swapMs, easing = OshoMotion.CrispEase)) togetherWith
-                                        fadeOut(tween(swapMs, easing = OshoMotion.ExitEase))
-                                },
-                                label = "audio_video_stage"
-                            ) { stageMode ->
-                            if (stageMode == "video") {
-                                val captionLine = if (videoSubtitlesEnabled && matchingTranscript != null) {
-                                    val liveTicks by playbackTicks.collectAsStateWithLifecycle()
-                                    val pos = if (liveTicks.positionMs > 0L) liveTicks.positionMs else state.positionMs
-                                    remember(pos, matchingTranscript) {
-                                        resolveSingleLineLiveCaption(matchingTranscript.lines, pos, maxChars = 34)
-                                    }
-                                } else null
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                BoxWithConstraints(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    PortraitVideoCardOverlay(
-                                        state = state,
-                                        onTogglePlay = onTogglePlay,
-                                        onSkipBack = onSkipBack,
-                                        onSkipForward = onSkipForward,
-                                        onToggleFullscreen = onToggleFullscreen,
-                                        onEnterPip = onEnterPip,
-                                        onOpenQualitySheet = { showVideoQualitySheet = true },
-                                        cornerRadius = 0.dp,
-                                        subtitlesEnabled = videoSubtitlesEnabled,
-                                        activeCaptionLine = captionLine,
-                                        subtitleTextSizeSp = subtitleTextSizeSp,
-                                        onToggleSubtitles = {
-                                            onToggleVideoSubtitles()
-                                            if (!videoSubtitlesEnabled) onRequestTranscript()
-                                        },
-                                        onOpenVideoSettings = { showVideoSettingsSheet = true },
-                                        onHoldSpeedActive = onHoldSpeedActive
-                                    )
-                                }
-                            } else {
-                            val audioLiveCaption = if (videoSubtitlesEnabled && matchingTranscript != null) {
-                                val liveTicks by playbackTicks.collectAsStateWithLifecycle()
-                                val pos = if (liveTicks.positionMs > 0L) liveTicks.positionMs else state.positionMs
-                                remember(pos, matchingTranscript) {
-                                    resolveSingleLineLiveCaption(matchingTranscript.lines, pos, maxChars = 34)
-                                }
-                            } else null
-                            BoxWithConstraints(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val boxMaxWidth = maxWidth
-                                val squareSize = (minOf(boxMaxWidth, maxHeight) * 0.90f).coerceAtLeast(160.dp)
-                                HorizontalPager(
-                                    state = artPagerState,
-                                    beyondViewportPageCount = 1,
-                                    userScrollEnabled = pagerQueue.size > 1,
-                                    flingBehavior = PagerDefaults.flingBehavior(
+                                    val boxMaxWidth = maxWidth
+                                    val squareSize = (boxMaxWidth * 0.72f).coerceIn(190.dp, 260.dp)
+                                    val wideWidth = (boxMaxWidth * 0.92f).coerceAtMost(360.dp)
+                                    HorizontalPager(
                                         state = artPagerState,
-                                        snapPositionalThreshold = 0.42f
-                                    ),
-                                    pageSpacing = 14.dp,
-                                    contentPadding = PaddingValues(horizontal = if (pagerQueue.size > 1) 10.dp else 0.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) { page ->
-                                    val episode = pagerQueue[page]
-                                    val pageOffset = kotlin.math.abs(
-                                        (artPagerState.currentPage - page) + artPagerState.currentPageOffsetFraction
-                                    ).coerceIn(0f, 1f)
-                                    val pagerScale = 1f - (0.09f * pageOffset)
-                                    val pageAlpha = 1f - (0.38f * pageOffset)
-                                    val isCurrentArtPage = page == activeQueueIndex
-                                    val playScaleFactor = if (isCurrentArtPage) artScale else 0.94f
-                                    val isOshoTalk = episode.sourceType == ContentSource.OSHO_WORLD &&
-                                        !episode.slug.startsWith("yt") &&
-                                        !episode.seriesSlug.startsWith("yt") &&
-                                        !episode.audioUrl.startsWith("ytv:")
+                                        beyondViewportPageCount = if (isSheetSettled) 1 else 0,
+                                        userScrollEnabled = pagerQueue.size > 1,
+                                        flingBehavior = PagerDefaults.flingBehavior(
+                                            state = artPagerState,
+                                            snapPositionalThreshold = 0.42f
+                                        ),
+                                        pageSpacing = 14.dp,
+                                        contentPadding = PaddingValues(horizontal = if (pagerQueue.size > 1) 10.dp else 0.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { page ->
+                                        val episode = pagerQueue[page]
+                                        val pageOffset = kotlin.math.abs(
+                                            (artPagerState.currentPage - page) + artPagerState.currentPageOffsetFraction
+                                        ).coerceIn(0f, 1f)
+                                        val pagerScale = 1f - (0.09f * pageOffset)
+                                        val pageAlpha = 1f - (0.38f * pageOffset)
+                                        val isCurrentArtPage = page == activeQueueIndex
+                                        val playScaleFactor = if (isCurrentArtPage) artScale else 0.94f
+                                        val isOshoTalk = episode.sourceType == ContentSource.OSHO_WORLD &&
+                                            !episode.slug.startsWith("yt") &&
+                                            !episode.seriesSlug.startsWith("yt") &&
+                                            !episode.audioUrl.startsWith("ytv:")
 
-                                    // Default YouTube videos/channels with landscape thumbs to 16:9 until image intrinsic ratio confirms square vs widescreen;
-                                    // Always keep Osho discourses cleanly 1:1 full square.
-                                    var detectedAspect by remember(episode.slug, episode.imageUrl) {
-                                        mutableStateOf<Float?>(null)
-                                    }
-                                    val targetAspect = if (isOshoTalk) {
-                                        1f
-                                    } else {
-                                        val loadedRatio = detectedAspect
-                                        when {
-                                            loadedRatio != null && loadedRatio > 1.28f -> 16f / 9f
-                                            loadedRatio != null -> 1f
+                                        val targetAspect = if (isOshoTalk) {
+                                            1f
+                                        } else if (
                                             episode.sourceType == ContentSource.YOUTUBE_VIDEO ||
-                                                episode.slug.startsWith("ytv:") ||
-                                                episode.audioUrl.startsWith("ytv:") -> 16f / 9f
-                                            else -> 1f
-                                        }
-                                    }
-                                    val animatedAspect by animateFloatAsState(
-                                        targetValue = targetAspect,
-                                        animationSpec = tween(180),
-                                        label = "art_aspect_ratio"
-                                    )
-                                    val isWideCard = animatedAspect > 1.25f
-                                    val wideWidth = (boxMaxWidth * 0.98f).coerceAtMost(maxHeight * (16f / 9f) * 0.94f)
-                                    val cardModifier = if (isWideCard) {
-                                        Modifier
-                                            .width(wideWidth)
-                                            .aspectRatio(animatedAspect)
-                                    } else {
-                                        Modifier.size(squareSize)
-                                    }
-                                    val artShape = RoundedCornerShape(16.dp)
-
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Surface(
-                                            shape = artShape,
-                                            color = OshoColors.SurfaceCardL1,
-                                            shadowElevation = 14.dp,
-                                            border = androidx.compose.foundation.BorderStroke(
-                                                0.8.dp,
-                                                OshoColors.TopSpecularRim
-                                            ),
-                                            modifier = cardModifier
-                                                .then(
-                                                    if (isCurrentArtPage) Modifier.oshoSharedElement("mini_art_${episode.slug}")
-                                                    else Modifier
-                                                )
-                                                .graphicsLayer {
-                                                    val combined = pagerScale * playScaleFactor
-                                                    scaleX = combined
-                                                    scaleY = combined
-                                                    alpha = pageAlpha
-                                                }
+                                            episode.slug.startsWith("ytv:") ||
+                                            episode.audioUrl.startsWith("ytv:")
                                         ) {
-                                            if (isOshoTalk) {
-                                                DiscourseArtwork(
-                                                    imageUrl = episode.imageUrl,
-                                                    contentScale = ContentScale.Crop,
-                                                    sourceType = ContentSource.OSHO_WORLD,
-                                                    fallbackTitle = episode.seriesTitle.ifBlank { episode.title },
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    cornerRadius = 16,
-                                                    targetSizePx = 900
-                                                )
-                                            } else {
-                                                val ctx = LocalContext.current
-                                                val ytUrl = episode.imageUrl?.takeIf { it.isNotBlank() }
-                                                val isChFallback = episode.sourceType == ContentSource.YOUTUBE_CHANNEL || ytUrl == episode.channelAvatarUrl
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(OshoColors.SurfaceCardL1),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    if (ytUrl != null && !isChFallback) {
-                                                        val req = remember(ytUrl) {
-                                                            ImageRequest.Builder(ctx)
-                                                                .data(ytUrl)
-                                                                .size(960)
-                                                                .precision(Precision.INEXACT)
-                                                                .diskCacheKey(ytUrl)
-                                                                .placeholderMemoryCacheKey("${ytUrl}_280")
-                                                                .crossfade(false)
-                                                                .build()
-                                                        }
-                                                        AsyncImage(
-                                                            model = req,
-                                                            contentDescription = episode.title,
+                                            16f / 9f
+                                        } else {
+                                            1f
+                                        }
+                                        val isWideCard = targetAspect > 1.25f
+                                        val cardModifier = if (isWideCard) {
+                                            Modifier
+                                                .width(wideWidth)
+                                                .aspectRatio(targetAspect)
+                                        } else {
+                                            Modifier.size(squareSize)
+                                        }
+                                        val artShape = RoundedCornerShape(16.dp)
+
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Surface(
+                                                shape = artShape,
+                                                color = OshoColors.SurfaceCardL1,
+                                                border = androidx.compose.foundation.BorderStroke(
+                                                    0.75.dp,
+                                                    Color.White.copy(alpha = 0.08f)
+                                                ),
+                                                shadowElevation = 0.dp,
+                                                modifier = cardModifier
+                                                    .graphicsLayer {
+                                                        val combined = pagerScale * playScaleFactor
+                                                        scaleX = combined
+                                                        scaleY = combined
+                                                        alpha = pageAlpha
+                                                    }
+                                            ) {
+                                                Box(modifier = Modifier.fillMaxSize()) {
+                                                    if (isOshoTalk) {
+                                                        DiscourseArtwork(
+                                                            imageUrl = episode.imageUrl,
                                                             contentScale = ContentScale.Crop,
-                                                            onSuccess = { success ->
-                                                                val s = success.result.drawable
-                                                                if (s.intrinsicWidth > 0 && s.intrinsicHeight > 0) {
-                                                                    detectedAspect = s.intrinsicWidth.toFloat() / s.intrinsicHeight.toFloat()
-                                                                }
-                                                            },
-                                                            modifier = Modifier.fillMaxSize()
+                                                            sourceType = ContentSource.OSHO_WORLD,
+                                                            fallbackTitle = episode.seriesTitle.ifBlank { episode.title },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            cornerRadius = 16,
+                                                            targetSizePx = 900
                                                         )
                                                     } else {
-                                                        OshoSmartFrame(
-                                                            imageUrl = ytUrl,
-                                                            sourceType = episode.sourceType,
-                                                            fallbackTitle = episode.seriesTitle.ifBlank { episode.title },
-                                                            cornerRadius = 16.dp,
-                                                            modifier = Modifier.fillMaxSize()
-                                                        )
+                                                        val ctx = LocalContext.current
+                                                        val ytUrl = episode.imageUrl?.takeIf { it.isNotBlank() }
+                                                        val isChFallback = episode.sourceType == ContentSource.YOUTUBE_CHANNEL || ytUrl == episode.channelAvatarUrl
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .background(OshoColors.SurfaceCardL1),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            if (ytUrl != null && !isChFallback) {
+                                                                val req = remember(ytUrl) {
+                                                                    ImageRequest.Builder(ctx)
+                                                                        .data(ytUrl)
+                                                                        .size(960)
+                                                                        .precision(Precision.INEXACT)
+                                                                        .diskCacheKey(ytUrl)
+                                                                        .placeholderMemoryCacheKey("${ytUrl}_280")
+                                                                        .crossfade(false)
+                                                                        .build()
+                                                                }
+                                                                AsyncImage(
+                                                                    model = req,
+                                                                    contentDescription = episode.title,
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier.fillMaxSize()
+                                                                )
+                                                            } else {
+                                                                OshoSmartFrame(
+                                                                    imageUrl = ytUrl,
+                                                                    sourceType = episode.sourceType,
+                                                                    fallbackTitle = episode.seriesTitle.ifBlank { episode.title },
+                                                                    cornerRadius = 16.dp,
+                                                                    modifier = Modifier.fillMaxSize()
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                if (videoSubtitlesEnabled) {
-                                    val liveCap = audioLiveCaption
-                                    val showFallbackPrompt = liveCap.isNullOrBlank() && matchingTranscript != null && state.positionMs < (matchingTranscript.lines.firstOrNull()?.startMs ?: 0L)
-                                    if (!liveCap.isNullOrBlank() || showFallbackPrompt) {
-                                        val allowMultiLine = LocalDensity.current.fontScale > 1.25f
-                                        Surface(
-                                            color = Color.Black.copy(alpha = 0.24f),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .padding(start = 12.dp, end = 48.dp, bottom = 6.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    onRequestTranscript()
-                                                    playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
-                                                    showQueueDialog = true
-                                                }
-                                        ) {
-                                            Text(
-                                                text = liveCap ?: "Captions ready • Tap to read",
-                                                color = Color.White,
-                                                style = TextStyle(
-                                                    fontSize = subtitleTextSizeSp.coerceIn(12f, 15f).sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    lineHeight = (subtitleTextSizeSp.coerceIn(12f, 15f) + 4f).sp,
-                                                    shadow = Shadow(
-                                                        color = Color.Black.copy(alpha = 0.92f),
-                                                        offset = Offset(0f, 1.5f),
-                                                        blurRadius = 6f
-                                                    )
-                                                ),
-                                                textAlign = TextAlign.Center,
-                                                maxLines = if (allowMultiLine) 2 else 1,
-                                                overflow = if (allowMultiLine) TextOverflow.Ellipsis else TextOverflow.Clip,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
+
+                                // Borderless soft live caption (isolated tick scope so HorizontalPager never recomposes 4x/sec)
+                                if (videoSubtitlesEnabled && matchingTranscript != null) {
+                                    AudioLiveCaptionPill(
+                                        transcript = matchingTranscript,
+                                        fallbackPositionMs = state.positionMs,
+                                        playbackTicks = playbackTicks,
+                                        subtitleTextSizeSp = subtitleTextSizeSp,
+                                        onClick = {
+                                            onRequestTranscript()
+                                            playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
+                                            showQueueDialog = true
                                         }
-                                    }
+                                    )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .clip(CircleShape)
-                                        .semantics(mergeDescendants = true) {
-                                            role = Role.Button
-                                            contentDescription = if (videoSubtitlesEnabled) "Turn captions off" else "Turn captions on"
-                                        }
-                                        .clickable {
-                                            onToggleVideoSubtitles()
-                                            if (!videoSubtitlesEnabled) onRequestTranscript()
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Surface(
-                                        color = if (videoSubtitlesEnabled) OshoColors.AccentPrimary.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.20f),
-                                        shape = CircleShape,
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            0.5.dp,
-                                            if (videoSubtitlesEnabled) OshoColors.AccentGlow.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f)
-                                        ),
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Subtitles,
-                                                contentDescription = null,
-                                                tint = if (videoSubtitlesEnabled) OshoColors.AccentGlow.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.68f),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            }
                             }
                         }
 
                         val playerControlsColumn: @Composable () -> Unit = {
                             val edgeGutter = 20.dp
-                            val ticks by playbackTicks.collectAsStateWithLifecycle()
-                            val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
-                            val dur = (if (ticks.durationMs > 0L) ticks.durationMs else state.durationMs).coerceAtLeast(1L)
-                            val sliderVal = if (isScrubbing) scrubPosition else (livePos.toFloat() / dur).coerceIn(0f, 1f)
-                            val displayPos = if (isScrubbing) (scrubPosition * dur).toLong() else livePos
-                            val trackHeight by animateDpAsState(
-                                targetValue = if (isScrubbing) 6.dp else 3.dp,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                                label = "spotify_track_height"
-                            )
-                            var barWidthPx by remember { mutableFloatStateOf(1f) }
-                            val activeChapterIdx = remember(displayPos, state.chapters) {
-                                if (state.chapters.size < 2) -1
-                                else state.chapters.indexOfLast { it.startPositionMs <= displayPos }.coerceAtLeast(0)
-                            }
-                            val hoveredChapter = remember(scrubPosition, isScrubbing, state.chapters, dur) {
-                                if (!isScrubbing || state.chapters.size < 2 || dur <= 0L) null
-                                else {
-                                    val pos = (scrubPosition * dur).toLong()
-                                    state.chapters.lastOrNull { it.startPositionMs <= pos }
-                                }
-                            }
-                            LaunchedEffect(hoveredChapter?.slug) {
-                                if (isScrubbing && hoveredChapter != null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-
                             val creatorSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
                             val creatorDisplayName = episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
                                 ?: cleanEditorialTitle(ep.seriesTitle).takeIf { it.isNotBlank() }
@@ -1928,8 +1939,38 @@ fun NowPlayingSheet(
                                 seriesTitle = if (!isEpOsho) creatorDisplayName else ep.seriesTitle,
                                 fallbackCreator = if (isEpOsho) "Discourse" else creatorDisplayName
                             )
+                            val sortedHeatMarkers = remember(state.heatMarkers) {
+                                state.heatMarkers.sortedBy { it.startMs }
+                            }
 
                             val renderScrubberBlock: @Composable (Boolean) -> Unit = { flushVideoRim ->
+                                val ticks by playbackTicks.collectAsStateWithLifecycle()
+                                val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
+                                val dur = (if (ticks.durationMs > 0L) ticks.durationMs else state.durationMs).coerceAtLeast(1L)
+                                val sliderVal = if (isScrubbing) scrubPosition else (livePos.toFloat() / dur).coerceIn(0f, 1f)
+                                val displayPos = if (isScrubbing) (scrubPosition * dur).toLong() else livePos
+                                val trackHeight by animateDpAsState(
+                                    targetValue = if (isScrubbing) 6.dp else 3.dp,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                    label = "spotify_track_height"
+                                )
+                                var barWidthPx by remember { mutableFloatStateOf(1f) }
+                                val activeChapterIdx = remember(displayPos, state.chapters) {
+                                    if (state.chapters.size < 2) -1
+                                    else state.chapters.indexOfLast { it.startPositionMs <= displayPos }.coerceAtLeast(0)
+                                }
+                                val hoveredChapter = remember(scrubPosition, isScrubbing, state.chapters, dur) {
+                                    if (!isScrubbing || state.chapters.size < 2 || dur <= 0L) null
+                                    else {
+                                        val pos = (scrubPosition * dur).toLong()
+                                        state.chapters.lastOrNull { it.startPositionMs <= pos }
+                                    }
+                                }
+                                LaunchedEffect(hoveredChapter?.slug) {
+                                    if (isScrubbing && hoveredChapter != null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
                                 val useRealWaveform = !flushVideoRim && waveformScrubberEnabled && state.waveformPeaks.isNotEmpty()
                                 val horizontalInset = if (flushVideoRim) 0.dp else edgeGutter
                                 val labelInset = edgeGutter
@@ -1961,47 +2002,20 @@ fun NowPlayingSheet(
                                         }
                                     }
 
-                                    AnimatedVisibility(
+                                    val scrubChapTitle = remember(state.chapters, displayPos) {
+                                        state.chapters.lastOrNull { displayPos >= it.startPositionMs }?.title?.takeIf { it.isNotBlank() }
+                                    }
+                                    StoryboardScrubPreviewBox(
                                         visible = isScrubbing,
-                                        enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.92f),
-                                        exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.92f),
+                                        storyboardSpec = state.storyboardSpec,
+                                        positionMs = displayPos,
+                                        durationMs = dur,
+                                        chapterTitle = scrubChapTitle,
+                                        heatMarkers = sortedHeatMarkers,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = horizontalInset, vertical = 3.dp)
-                                    ) {
-                                        val scrubChapTitle = remember(state.chapters, displayPos) {
-                                            state.chapters.lastOrNull { displayPos >= it.startPositionMs }?.title?.takeIf { it.isNotBlank() }
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Surface(
-                                                color = OshoColors.SurfaceElevatedL2,
-                                                shape = CircleShape,
-                                                border = androidx.compose.foundation.BorderStroke(0.75.dp, Color.White.copy(alpha = 0.35f))
-                                            ) {
-                                                Text(
-                                                    text = buildString {
-                                                        append(formatDuration(displayPos))
-                                                        if (!scrubChapTitle.isNullOrBlank()) {
-                                                            append(" • ")
-                                                            append(scrubChapTitle)
-                                                        }
-                                                    },
-                                                    color = Color.White,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    style = OshoTypography.tabular,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier
-                                                        .widthIn(max = 260.dp)
-                                                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
+                                            .padding(horizontal = horizontalInset, vertical = 4.dp)
+                                    )
 
                                     Box(
                                         modifier = Modifier
@@ -2120,6 +2134,15 @@ fun NowPlayingSheet(
                                                     androidx.compose.ui.graphics.StrokeCap.Round
                                                 }
 
+                                                if (sortedHeatMarkers.isNotEmpty() && !flushVideoRim) {
+                                                    drawYouTubeHeatmapSilhouette(
+                                                        markers = sortedHeatMarkers,
+                                                        durationMs = dur,
+                                                        baselineY = cy - (trackH * 0.6f),
+                                                        maxCurveHeightPx = 11.dp.toPx(),
+                                                        activeFraction = sliderVal
+                                                    )
+                                                }
                                                 drawLine(
                                                     color = Color.White.copy(alpha = 0.22f),
                                                     start = Offset(0f, cy),
@@ -2224,20 +2247,33 @@ fun NowPlayingSheet(
                                         )
                                         if (state.chapters.size >= 2 && activeChapterIdx in state.chapters.indices) {
                                             val curChap = state.chapters[activeChapterIdx]
-                                            Text(
-                                                text = curChap.title,
-                                                color = OshoColors.TextSecondary.copy(alpha = 0.92f),
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                            Row(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .padding(horizontal = 10.dp)
-                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .clip(RoundedCornerShape(6.dp))
                                                     .clickable { showChaptersDialog = true }
-                                            )
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Ch. ${curChap.index} • ${cleanEditorialTitle(curChap.title)}",
+                                                    color = OshoColors.TextSecondary,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = "All chapters",
+                                                    tint = CadenceTheme.colors.textMuted,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                         Text(
                                             text = "-${formatDuration((dur - displayPos).coerceAtLeast(0L))}",
@@ -2301,20 +2337,22 @@ fun NowPlayingSheet(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top,
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
                                             text = cleanEditorialTitle(ep.title),
                                             color = CadenceTheme.colors.textPrimary,
                                             fontFamily = PlusJakartaDisplayFamily,
-                                            fontSize = 22.sp,
+                                            fontSize = 21.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.sp,
-                                            lineHeight = 27.sp,
-                                            maxLines = 2,
+                                            lineHeight = 26.sp,
+                                            maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .cadenceSlowMarquee(!reducedMotion)
                                         )
                                         CadenceIconButton(
                                             icon = Icons.Outlined.BookmarkAdd,
@@ -2335,23 +2373,15 @@ fun NowPlayingSheet(
                                     if (showAudioSeriesSub) {
                                         Row(
                                             modifier = Modifier
-                                                .defaultMinSize(minHeight = 48.dp)
+                                                .defaultMinSize(minHeight = 40.dp)
                                                 .clip(CadenceTheme.shapes.control)
                                                 .clickable(enabled = creatorSlug.isNotBlank()) {
                                                     onOpenCreatorSeries(creatorSlug)
                                                 }
-                                                .padding(vertical = 8.dp),
+                                                .padding(vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            if (isDownloaded) {
-                                                Icon(
-                                                    imageVector = Icons.Default.OfflinePin,
-                                                    contentDescription = "Offline ready",
-                                                    tint = CadenceTheme.colors.textPrimary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
                                             Text(
                                                 text = audioSubtitle,
                                                 color = CadenceTheme.colors.textSecondary,
@@ -2397,11 +2427,15 @@ fun NowPlayingSheet(
                                 label = "forward_scale"
                             )
                             val speedChanged = kotlin.math.abs(state.playbackSpeed - 1.0f) > 0.01f
-                            val sleepActive = state.sleepTimerRemainingMs != null || state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter
+                            val hasTranscriptAvailable = matchingTranscript != null
+                            val audioFiltersActive = state.clarityPreset != ClarityPreset.OFF ||
+                                state.centeredMonoEnabled ||
+                                state.skipSilenceEnabled ||
+                                state.loudnessMode != LoudnessMode.OFF
 
                             val renderTransportAndUtilities: @Composable () -> Unit = {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                // Centered 5-Slot Transport: [Speed 48 dp] · [Rewind 52 dp] · [Play/Pause 64 dp] · [Forward 52 dp] · [Sleep 48 dp]
+                                Spacer(modifier = Modifier.height(14.dp))
+                                // Centered 5-Slot Transport: [Speed] · [Rewind] · [Play/Pause] · [Forward] · [Sleep]
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2409,67 +2443,30 @@ fun NowPlayingSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .clip(CadenceTheme.shapes.control)
-                                                .semantics(mergeDescendants = true) {
-                                                    role = Role.Button
-                                                    contentDescription = "Playback speed ${state.playbackSpeed}x"
-                                                }
-                                                .clickable { showSpeedMenu = true }
-                                                .padding(horizontal = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "${state.playbackSpeed}x",
-                                                color = if (speedChanged) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                                                style = CadenceTheme.typography.numeric,
-                                                fontWeight = if (speedChanged) FontWeight.Bold else FontWeight.SemiBold,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = showSpeedMenu,
-                                            onDismissRequest = { showSpeedMenu = false },
-                                            containerColor = OshoColors.SurfaceSheetL3,
-                                            shape = RoundedCornerShape(14.dp),
-                                            border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
-                                                    val selected = abs(state.playbackSpeed - speed) < 0.01f
-                                                    Surface(
-                                                        color = if (selected) Color.White else Color.Transparent,
-                                                        shape = RoundedCornerShape(9.dp),
-                                                        modifier = Modifier
-                                                            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-                                                            .clip(RoundedCornerShape(9.dp))
-                                                            .clickable {
-                                                                onChangeSpeed(speed)
-                                                                showSpeedMenu = false
-                                                            }
-                                                    ) {
-                                                        Box(contentAlignment = Alignment.Center) {
-                                                            Text(
-                                                                text = if (speed == 1f) "1.0x" else "${speed}x",
-                                                                color = if (selected) OshoColors.CanvasObsidian else Color.White,
-                                                                fontSize = 12.sp,
-                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                                maxLines = 1,
-                                                                style = OshoTypography.tabular,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                    val isSpeedOpen = activeInlineTray == PlayerInlineTray.SPEED
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSpeedOpen) CadenceTheme.colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Playback speed ${state.playbackSpeed}x"
                                             }
-                                        }
+                                            .clickable {
+                                                activeInlineTray = if (isSpeedOpen) PlayerInlineTray.NONE else PlayerInlineTray.SPEED
+                                            }
+                                            .padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val speedStr = if (abs(state.playbackSpeed - 1f) < 0.01f) "1.0×" else "${state.playbackSpeed}×"
+                                        Text(
+                                            text = speedStr,
+                                            color = if (speedChanged || isSpeedOpen) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                                            style = CadenceTheme.typography.numeric,
+                                            fontWeight = if (speedChanged || isSpeedOpen) FontWeight.Bold else FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
                                     }
 
                                     Box(
@@ -2499,7 +2496,7 @@ fun NowPlayingSheet(
 
                                     Box(
                                         modifier = Modifier
-                                            .size(64.dp)
+                                            .size(62.dp)
                                             .graphicsLayer {
                                                 scaleX = playScale
                                                 scaleY = playScale
@@ -2519,7 +2516,7 @@ fun NowPlayingSheet(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (state.isBuffering) {
+                                        if (state.isBuffering && !isSpotifyVideoMode && state.positionMs == 0L && !state.isPlaying) {
                                             CircularProgressIndicator(
                                                 color = CadenceTheme.colors.onPrimaryCta,
                                                 modifier = Modifier.size(24.dp),
@@ -2559,175 +2556,190 @@ fun NowPlayingSheet(
                                         )
                                     }
 
-                                    Box(contentAlignment = Alignment.Center) {
+                                    val renderSleepSlot: @Composable () -> Unit = {
+                                        val sleepTicks by playbackTicks.collectAsStateWithLifecycle()
+                                        val liveSleepRemMs = sleepTicks.sleepTimerRemainingMs ?: state.sleepTimerRemainingMs
+                                        val sleepActive = liveSleepRemMs != null || state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter
+                                        val isSleepOpen = activeInlineTray == PlayerInlineTray.SLEEP
                                         Box(
                                             modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .clip(CadenceTheme.shapes.control)
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSleepOpen) CadenceTheme.colors.accent.copy(alpha = 0.14f) else Color.Transparent)
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
                                                     contentDescription = if (sleepActive) "Sleep timer active" else "Sleep timer"
                                                 }
-                                                .clickable { showSleepDialog = true }
-                                                .padding(horizontal = 6.dp),
+                                                .clickable {
+                                                    activeInlineTray = if (isSleepOpen) PlayerInlineTray.NONE else PlayerInlineTray.SLEEP
+                                                }
+                                                .padding(horizontal = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.Timer,
                                                     contentDescription = null,
-                                                    tint = if (sleepActive) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
-                                                    modifier = Modifier.size(21.dp)
+                                                    tint = if (sleepActive || isSleepOpen) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                                                    modifier = Modifier.size(20.dp)
                                                 )
-                                                if (state.sleepTimerRemainingMs != null) {
+                                                val sleepBadgeText = when {
+                                                    liveSleepRemMs != null -> formatDuration(liveSleepRemMs)
+                                                    state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter -> "End"
+                                                    else -> null
+                                                }
+                                                if (sleepBadgeText != null) {
                                                     Text(
-                                                        text = formatDuration(state.sleepTimerRemainingMs),
+                                                        text = sleepBadgeText,
                                                         color = CadenceTheme.colors.accent,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold,
                                                         style = OshoTypography.tabular,
                                                         maxLines = 1
                                                     )
                                                 }
                                             }
                                         }
-                                        val hasActiveSleep = state.sleepTimerRemainingMs != null ||
-                                            state.sleepAtEndOfEpisode ||
-                                            state.sleepAtEndOfChapter
-                                        DropdownMenu(
-                                            expanded = showSleepDialog,
-                                            onDismissRequest = { showSleepDialog = false },
-                                            containerColor = CadenceTheme.colors.surface2,
-                                            shape = RoundedCornerShape(14.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, CadenceTheme.colors.divider)
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .width(236.dp)
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Sleep timer",
-                                                    style = CadenceTheme.typography.mediaTitle,
-                                                    color = CadenceTheme.colors.textPrimary,
-                                                    modifier = Modifier.padding(horizontal = 2.dp)
-                                                )
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    listOf(15, 30, 45).forEach { mins ->
-                                                        OshoSelectableChip(
-                                                            label = "${mins}m",
-                                                            selected = false,
-                                                            tabular = true,
-                                                            onClick = {
-                                                                onSetSleepMinutes(mins)
-                                                                showSleepDialog = false
-                                                            },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
+                                    }
+                                    renderSleepSlot()
+                                }
+
+                                // Shared Inline Morphing Tray (Speed & Sleep Timer with Sliding Highlight & Auto-Collapse)
+                                val hasActiveSleep = state.sleepTimerRemainingMs != null ||
+                                    state.sleepAtEndOfEpisode ||
+                                    state.sleepAtEndOfChapter
+                                val activeMinutes = state.sleepTimerRemainingMs?.let { ((it + 30_000L) / 60_000L).toInt() }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = activeInlineTray != PlayerInlineTray.NONE,
+                                    enter = expandVertically(tween(if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing)) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+                                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 180, easing = FastOutSlowInEasing)) + fadeOut(tween(if (reducedMotion) 0 else 140))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = edgeGutter)
+                                            .padding(top = 12.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.White.copy(alpha = 0.045f))
+                                            .padding(4.dp)
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = activeInlineTray,
+                                            transitionSpec = {
+                                                fadeIn(tween(if (reducedMotion) 0 else 180)) togetherWith fadeOut(tween(if (reducedMotion) 0 else 120))
+                                            },
+                                            label = "inline_tray_morph"
+                                        ) { tray ->
+                                            when (tray) {
+                                                PlayerInlineTray.SPEED -> {
+                                                    val speedOptions = listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f)
+                                                    val selectedIdx = speedOptions.indexOfFirst { abs(state.playbackSpeed - it) < 0.06f }.let {
+                                                        if (it >= 0) it else speedOptions.indexOf(1.0f)
                                                     }
+                                                    SlidingRailSelector(
+                                                        labels = speedOptions.map { sp -> if (sp == 1.0f) "1.0×" else "${sp}×" },
+                                                        selectedIndex = selectedIdx,
+                                                        reducedMotion = reducedMotion,
+                                                        onSelect = { idx ->
+                                                            onChangeSpeed(speedOptions[idx])
+                                                            scope.launch {
+                                                                delay(230L)
+                                                                if (activeInlineTray == PlayerInlineTray.SPEED) {
+                                                                    activeInlineTray = PlayerInlineTray.NONE
+                                                                }
+                                                            }
+                                                        }
+                                                    )
                                                 }
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    OshoSelectableChip(
-                                                        label = "1h",
-                                                        selected = false,
-                                                        tabular = true,
-                                                        onClick = {
-                                                            onSetSleepMinutes(60)
-                                                            showSleepDialog = false
-                                                        },
-                                                        modifier = Modifier.weight(1f)
+                                                PlayerInlineTray.SLEEP -> {
+                                                    val sleepOptions = listOf(
+                                                        0 to "Off",
+                                                        15 to "15m",
+                                                        30 to "30m",
+                                                        45 to "45m",
+                                                        60 to "1h",
+                                                        -1 to "End"
                                                     )
-                                                    OshoSelectableChip(
-                                                        label = "End Ep",
-                                                        selected = state.sleepAtEndOfEpisode,
-                                                        onClick = {
-                                                            onSetSleepEndOfEpisode(true)
-                                                            showSleepDialog = false
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    if (hasActiveSleep) {
-                                                        OshoSelectableChip(
-                                                            label = "Off",
-                                                            selected = false,
-                                                            onClick = {
-                                                                onSetSleepMinutes(null)
-                                                                showSleepDialog = false
-                                                            },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
+                                                    val selectedIdx = when {
+                                                        !hasActiveSleep -> 0
+                                                        state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter -> 5
+                                                        activeMinutes != null -> sleepOptions.indexOfFirst { (m, _) -> m > 0 && abs(activeMinutes - m) <= 4 }.coerceAtLeast(1)
+                                                        else -> 0
                                                     }
+                                                    SlidingRailSelector(
+                                                        labels = sleepOptions.map { it.second },
+                                                        selectedIndex = selectedIdx,
+                                                        reducedMotion = reducedMotion,
+                                                        onSelect = { idx ->
+                                                            val chosen = sleepOptions[idx].first
+                                                            when {
+                                                                chosen == 0 -> onSetSleepMinutes(null)
+                                                                chosen < 0 -> onSetSleepEndOfEpisode(true)
+                                                                else -> onSetSleepMinutes(chosen)
+                                                            }
+                                                            scope.launch {
+                                                                delay(230L)
+                                                                if (activeInlineTray == PlayerInlineTray.SLEEP) {
+                                                                    activeInlineTray = PlayerInlineTray.NONE
+                                                                }
+                                                            }
+                                                        }
+                                                    )
                                                 }
+                                                PlayerInlineTray.NONE -> Unit
                                             }
                                         }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // One clear details entry point: Up Next, Transcript, About.
+                                Spacer(modifier = Modifier.height(12.dp))
+                                // Unboxed Quiet 5-Action Utility Row (Zero borders, Zero boxes)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = edgeGutter),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        .padding(horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val hasUpNext = state.queue.size > 1 || state.recommendedQueue.isNotEmpty()
-                                    val detailTabs = listOf(
-                                        Triple("Up Next", Icons.AutoMirrored.Filled.QueueMusic, hasUpNext) to PlayerDetailsTab.UP_NEXT,
-                                        Triple("Transcript", Icons.AutoMirrored.Filled.MenuBook, hasTextContent) to PlayerDetailsTab.TRANSCRIPT,
-                                        Triple("About", Icons.Default.Info, true) to PlayerDetailsTab.ABOUT
+                                    UnboxedPlayerUtilityItem(
+                                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                        label = "Queue",
+                                        active = false,
+                                        onClick = {
+                                            playerDetailsTab = PlayerDetailsTab.UP_NEXT
+                                            showQueueDialog = true
+                                        }
                                     )
-                                    detailTabs.forEach { (entry, tab) ->
-                                        val (label, icon, available) = entry
-                                        Surface(
-                                            color = CadenceTheme.colors.surface1,
-                                            shape = CadenceTheme.shapes.control,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp)
-                                                .clip(CadenceTheme.shapes.control)
-                                                .semantics(mergeDescendants = true) {
-                                                    role = Role.Button
-                                                    contentDescription = label
-                                                }
-                                                .clickable {
-                                                    playerDetailsTab = tab
-                                                    showQueueDialog = true
-                                                    if (tab == PlayerDetailsTab.TRANSCRIPT) onRequestTranscript()
-                                                    if (tab == PlayerDetailsTab.ABOUT) onRequestAbout()
-                                                }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = icon,
-                                                    contentDescription = null,
-                                                    tint = if (available) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = label,
-                                                    color = if (available) CadenceTheme.colors.textPrimary else CadenceTheme.colors.textSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1
-                                                )
+                                    UnboxedPlayerUtilityItem(
+                                        icon = Icons.Default.GraphicEq,
+                                        label = "Audio",
+                                        active = audioFiltersActive,
+                                        onClick = { showClarityDialog = true }
+                                    )
+                                    UnboxedPlayerUtilityItem(
+                                        icon = null,
+                                        badgeText = "CC",
+                                        label = "Captions",
+                                        active = videoSubtitlesEnabled && hasTranscriptAvailable,
+                                        enabled = hasTranscriptAvailable,
+                                        onClick = {
+                                            if (hasTranscriptAvailable) {
+                                                onToggleVideoSubtitles()
                                             }
                                         }
-                                    }
+                                    )
+                                    UnboxedPlayerUtilityItem(
+                                        icon = Icons.Default.CenterFocusStrong,
+                                        label = "Focus",
+                                        active = false,
+                                        onClick = onEnterFocusMode
+                                    )
+                                    UnboxedPlayerUtilityItem(
+                                        icon = Icons.Default.Share,
+                                        label = "Share",
+                                        active = false,
+                                        onClick = onShareEpisodeLink
+                                    )
                                 }
                             }
 
@@ -2736,306 +2748,330 @@ fun NowPlayingSheet(
                                     .fillMaxWidth()
                                     .padding(bottom = 12.dp)
                             ) {
-                                if (isSpotifyVideoMode) {
-                                    // Video Mode: Breathing room -> Title -> Quiet Creator link -> Scrubber -> Transport
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    renderTitleRow(false)
-                                    Row(
+                                Spacer(modifier = Modifier.height(if (isSpotifyVideoMode) 12.dp else 8.dp))
+                                renderTitleRow(true)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                renderScrubberBlock(false)
+
+                                if (!state.errorMessage.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Surface(
+                                        color = OshoColors.BannerOfflineBg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = androidx.compose.foundation.BorderStroke(0.5.dp, OshoColors.OfflineAmber.copy(alpha = 0.35f)),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = edgeGutter)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(CadenceTheme.shapes.control)
-                                            .clickable(enabled = creatorSlug.isNotBlank()) {
-                                                onOpenCreatorSeries(creatorSlug)
-                                            },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        if (isDownloaded) {
-                                            Icon(
-                                                imageVector = Icons.Default.OfflinePin,
-                                                contentDescription = "Offline ready",
-                                                tint = CadenceTheme.colors.textPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = creatorDisplayName,
-                                            color = CadenceTheme.colors.textSecondary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        if (creatorSlug.isNotBlank()) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = "Open channel or series",
-                                                tint = CadenceTheme.colors.textSecondary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    renderScrubberBlock(false)
-
-                                    if (!state.errorMessage.isNullOrBlank()) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Surface(
-                                            color = OshoColors.BannerOfflineBg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = androidx.compose.foundation.BorderStroke(0.5.dp, OshoColors.OfflineAmber.copy(alpha = 0.35f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = edgeGutter)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = OshoColors.OfflineAmber, modifier = Modifier.size(16.dp))
-                                                Text(
-                                                    text = state.errorMessage,
-                                                    color = Color(0xFFFFD8A8),
-                                                    fontSize = 12.sp,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                CadenceTextButton(
-                                                    label = "Retry",
-                                                    onClick = onRetryPlayback,
-                                                    color = OshoColors.OfflineAmber
-                                                )
-                                                CadenceIconButton(
-                                                    icon = Icons.Default.Clear,
-                                                    contentDescription = "Dismiss playback error",
-                                                    onClick = onClearError,
-                                                    tint = OshoColors.OfflineAmber,
-                                                    iconSize = 16.dp
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    renderTransportAndUtilities()
-                                } else {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    renderTitleRow(true)
-                                    if (state.chapters.size >= 2) {
-                                        val audioTicks by playbackTicks.collectAsStateWithLifecycle()
-                                        val audioLivePos = if (audioTicks.positionMs > 0L) audioTicks.positionMs else state.positionMs
-                                        val activeAudioChapter = remember(state.chapters, audioLivePos) {
-                                            state.chapters.lastOrNull { audioLivePos >= it.startPositionMs } ?: state.chapters.first()
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = edgeGutter)
-                                                .defaultMinSize(minHeight = 48.dp)
-                                                .clip(CadenceTheme.shapes.control)
-                                                .background(CadenceTheme.colors.surface1)
-                                                .clickable { showChaptersDialog = true }
-                                                .padding(horizontal = 12.dp),
+                                            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                                contentDescription = "Chapters",
-                                                tint = CadenceTheme.colors.textSecondary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = OshoColors.OfflineAmber, modifier = Modifier.size(16.dp))
                                             Text(
-                                                text = "Ch. ${activeAudioChapter.index} • ${cleanEditorialTitle(activeAudioChapter.title)}",
-                                                color = CadenceTheme.colors.textSecondary,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
+                                                text = state.errorMessage,
+                                                color = Color(0xFFFFD8A8),
+                                                fontSize = 12.sp,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                tint = CadenceTheme.colors.textMuted,
-                                                modifier = Modifier.size(16.dp)
+                                            CadenceTextButton(
+                                                label = "Retry",
+                                                onClick = onRetryPlayback,
+                                                color = OshoColors.OfflineAmber
+                                            )
+                                            CadenceIconButton(
+                                                icon = Icons.Default.Clear,
+                                                contentDescription = "Dismiss playback error",
+                                                onClick = onClearError,
+                                                tint = OshoColors.OfflineAmber,
+                                                iconSize = 16.dp
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    renderScrubberBlock(false)
-
-                                    if (!state.errorMessage.isNullOrBlank()) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Surface(
-                                            color = OshoColors.BannerOfflineBg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = androidx.compose.foundation.BorderStroke(0.5.dp, OshoColors.OfflineAmber.copy(alpha = 0.35f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = edgeGutter)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = OshoColors.OfflineAmber, modifier = Modifier.size(16.dp))
-                                                Text(
-                                                    text = state.errorMessage,
-                                                    color = Color(0xFFFFD8A8),
-                                                    fontSize = 12.sp,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                CadenceTextButton(
-                                                    label = "Retry",
-                                                    onClick = onRetryPlayback,
-                                                    color = OshoColors.OfflineAmber
-                                                )
-                                                CadenceIconButton(
-                                                    icon = Icons.Default.Clear,
-                                                    contentDescription = "Dismiss playback error",
-                                                    onClick = onClearError,
-                                                    tint = OshoColors.OfflineAmber,
-                                                    iconSize = 16.dp
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    renderTransportAndUtilities()
                                 }
+
+                                renderTransportAndUtilities()
                             }
                         }
 
+                        val playerWindowMetrics = rememberCadenceWindowMetrics()
                         BoxWithConstraints(
-                            modifier = if (isSpotifyVideoMode) {
-                                Modifier.fillMaxWidth()
-                            } else {
-                                Modifier
-                                    .fillParentMaxHeight(0.955f)
-                                    .fillMaxWidth()
-                            }
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.TopCenter
                         ) {
-                            if (maxWidth >= 560.dp) {
+                            val useLandscapeSplit = !isSpotifyVideoMode &&
+                                ((maxWidth >= 720.dp && maxWidth > maxHeight) || (maxWidth >= 560.dp && maxHeight < 520.dp))
+                            if (useLandscapeSplit) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                        .widthIn(max = 1080.dp)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(0.44f)
-                                            .fillMaxHeight()
+                                            .weight(0.46f)
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) { artworkCarousel() }
                                     Column(
-                                        modifier = Modifier
-                                            .weight(0.56f)
-                                            .fillMaxHeight(),
+                                        modifier = Modifier.weight(0.54f),
                                         verticalArrangement = Arrangement.Center
                                     ) { playerControlsColumn() }
                                 }
-                            } else if (isSpotifyVideoMode) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    artworkCarousel()
-                                    playerControlsColumn()
-                                }
                             } else {
                                 Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
+                                    modifier = Modifier
+                                        .cadenceBoundedWidth(playerWindowMetrics.playerPortraitMaxWidth),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) { artworkCarousel() }
+                                    AnimatedVisibility(
+                                        visible = !isSpotifyVideoMode,
+                                        enter = if (reducedMotion) fadeIn(tween(0))
+                                        else expandVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeIn(tween(200)),
+                                        exit = if (reducedMotion) fadeOut(tween(0))
+                                        else shrinkVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeOut(tween(150))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp, vertical = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) { artworkCarousel() }
+                                    }
                                     playerControlsColumn()
                                 }
                             }
                         }
                     }
 
-                    // Inline Next Recommended Talk (Play or Promote without opening full queue sheet)
-                    val inlineUpNext = state.recommendedQueue.firstOrNull { it.slug != ep.slug }
-                    if (inlineUpNext != null) {
-                        item(key = "inline_up_next_rec") {
-                            val cardShape = RoundedCornerShape(OshoRadius.Card)
-                            Surface(
-                                color = OshoColors.SurfaceCardL1,
-                                shape = cardShape,
-                                border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = OshoSpacing.ScreenGutter, vertical = 6.dp)
-                                    .clip(cardShape)
-                                    .clickable { onPlayRecommendedQueueItem(inlineUpNext) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    val belowSectionModifier = if (playerLayoutMetrics.isTablet) {
+                        Modifier
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+
+                    // Section 1: Unboxed Next Up & Chapters directly on canvas
+                    if (manualUpcoming.isNotEmpty() || recommendedUpcoming.isNotEmpty() || state.chapters.size >= 2) {
+                        item(key = "below_up_next_card") {
+                            val showChaptersTab = belowCardQueueTab == 1 && state.chapters.size >= 2
+                            Column(modifier = belowSectionModifier) {
+                                HorizontalDivider(
+                                    color = Color.White.copy(alpha = 0.08f),
+                                    thickness = 0.6.dp
+                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    OshoSmartFrame(
-                                        imageUrl = inlineUpNext.imageUrl,
-                                        sourceType = inlineUpNext.sourceType,
-                                        fallbackTitle = inlineUpNext.title,
-                                        cornerRadius = 8.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        val recBadge = inlineUpNext.recommendationReason.ifBlank {
-                                            OshoGenreTaxonomy.shortLabelForGenreId(inlineUpNext.primaryGenreId).ifBlank { "UP NEXT RECOMMENDED" }
-                                        }
-                                        Text(
-                                            text = recBadge.uppercase(),
-                                            color = OshoColors.IceCyanTint,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.6.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = cleanEditorialTitle(inlineUpNext.title),
-                                            color = Color.White,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = cleanEditorialTitle(inlineUpNext.seriesTitle),
-                                            color = OshoColors.TextSecondary,
-                                            fontSize = 11.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Surface(
-                                        color = Color.White,
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(30.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
+                                        if (state.chapters.size >= 2) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                listOf(
+                                                    0 to "Up next",
+                                                    1 to "Chapters (${state.chapters.size})"
+                                                ).forEach { (tabIdx, tabLabel) ->
+                                                    val selected = (belowCardQueueTab == tabIdx) || (tabIdx == 0 && !showChaptersTab)
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .clickable { belowCardQueueTab = tabIdx }
+                                                            .padding(vertical = 2.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally
+                                                    ) {
+                                                        Text(
+                                                            text = tabLabel,
+                                                            color = if (selected) Color.White else OshoColors.TextSecondary,
+                                                            fontSize = 14.sp,
+                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                        )
+                                                        Spacer(modifier = Modifier.height(3.dp))
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(if (selected) 32.dp else 0.dp)
+                                                                .height(2.dp)
+                                                                .clip(CircleShape)
+                                                                .background(if (selected) OshoColors.AccentGlow else Color.Transparent)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Up next",
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    if (showChaptersTab) {
+                                                        showChaptersDialog = true
+                                                    } else {
+                                                        playerDetailsTab = PlayerDetailsTab.UP_NEXT
+                                                        showQueueDialog = true
+                                                    }
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (showChaptersTab) "All chapters" else "Open queue",
+                                                color = OshoColors.AccentGlow,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                             Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Play Up Next",
-                                                tint = OshoColors.CanvasObsidian,
-                                                modifier = Modifier.size(16.dp)
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = OshoColors.AccentGlow,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (showChaptersTab) {
+                                        val ticks by playbackTicks.collectAsStateWithLifecycle()
+                                        val liveChapterPos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
+                                        val activeIdx = state.chapters.indexOfLast { liveChapterPos >= it.startPositionMs }.coerceAtLeast(0)
+                                        val windowStart = (activeIdx - 1).coerceIn(0, (state.chapters.size - 1).coerceAtLeast(0))
+                                        val previewChapters = state.chapters.drop(windowStart).take(4)
+                                        Column {
+                                            previewChapters.forEachIndexed { offset, chap ->
+                                                val actualIdx = windowStart + offset
+                                                val isCurrent = actualIdx == activeIdx
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(
+                                                            if (isCurrent) OshoColors.AccentGlowSoft else Color.Transparent
+                                                        )
+                                                        .clickable { onSeek(chap.startPositionMs) }
+                                                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = formatDuration(chap.startPositionMs),
+                                                        color = if (isCurrent) OshoColors.AccentGlow else OshoColors.TextSecondary,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                        style = OshoTypography.tabular
+                                                    )
+                                                    Text(
+                                                        text = cleanEditorialTitle(chap.title),
+                                                        color = if (isCurrent) Color.White else OshoColors.TextPrimary,
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (!isCurrent && offset < previewChapters.lastIndex) {
+                                                    HorizontalDivider(
+                                                        color = Color.White.copy(alpha = 0.05f),
+                                                        thickness = 0.5.dp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        val combinedUpcoming = remember(manualUpcoming, recommendedUpcoming) {
+                                            (manualUpcoming.map { it to true } + recommendedUpcoming.map { it to false }).take(4)
+                                        }
+                                        Column {
+                                            combinedUpcoming.forEachIndexed { idx, (item, isManual) ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            if (isManual) onPlayQueueItem(item) else onPlayRecommendedQueueItem(item)
+                                                        }
+                                                        .padding(vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    OshoSmartFrame(
+                                                        imageUrl = item.imageUrl,
+                                                        sourceType = item.sourceType,
+                                                        fallbackTitle = item.title,
+                                                        cornerRadius = 6.dp,
+                                                        modifier = Modifier.size(44.dp)
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = cleanEditorialTitle(item.title),
+                                                            color = Color.White,
+                                                            fontSize = 13.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        val dur = formatMediaDuration(item.durationText, item.durationMs)
+                                                        val sub = listOfNotNull(
+                                                            cleanEditorialTitle(item.seriesTitle).takeIf { it.isNotBlank() },
+                                                            dur.takeIf { it.isNotBlank() }
+                                                        ).joinToString(" • ")
+                                                        if (sub.isNotBlank()) {
+                                                            Text(
+                                                                text = sub,
+                                                                color = OshoColors.TextSecondary,
+                                                                fontSize = 11.5.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                    Icon(
+                                                        imageVector = if (idx == 0) Icons.Default.PlayArrow else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = if (idx == 0) "Play Next" else null,
+                                                        tint = if (idx == 0) OshoColors.AccentGlow else OshoColors.TextSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                if (idx < combinedUpcoming.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(start = 56.dp),
+                                                        color = Color.White.copy(alpha = 0.05f),
+                                                        thickness = 0.5.dp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val totalUpcoming = manualUpcoming.size + recommendedUpcoming.size
+                                        if (totalUpcoming > 4) {
+                                            Text(
+                                                text = "View all $totalUpcoming in queue",
+                                                color = OshoColors.AccentGlow,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        playerDetailsTab = PlayerDetailsTab.UP_NEXT
+                                                        showQueueDialog = true
+                                                    }
+                                                    .padding(vertical = 4.dp)
                                             )
                                         }
                                     }
@@ -3044,74 +3080,555 @@ fun NowPlayingSheet(
                         }
                     }
 
-                    if (bookmarks.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Bookmarks in this talk",
-                                color = OshoColors.TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter, vertical = 6.dp)
+                    // Section 2: Unboxed Transcript Focal Band (only shown when transcript exists; auto-scrolls smoothly)
+                    if (matchingTranscript != null) {
+                        item(key = "below_transcript_card") {
+                            val transcriptMaskBase = CadenceTheme.colors.canvas
+                            val ticks by playbackTicks.collectAsStateWithLifecycle()
+                            val liveTranscriptPos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
+                            val activeLineIdx = remember(matchingTranscript, liveTranscriptPos) {
+                                findActiveLineIndex(matchingTranscript.lines, liveTranscriptPos).coerceAtLeast(0)
+                            }
+                            val previewListState = rememberLazyListState(
+                                initialFirstVisibleItemIndex = (activeLineIdx - 1).coerceAtLeast(0)
                             )
-                        }
-                        items(bookmarks, key = { it.id }) { bm ->
-                            val bmShape = RoundedCornerShape(OshoRadius.Card)
-                            Surface(
-                                color = OshoColors.SurfaceCardL1,
-                                shape = bmShape,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = OshoSpacing.ScreenGutter, vertical = 4.dp)
-                                    .border(0.6.dp, OshoColors.DividerHairline.copy(alpha = 0.72f), bmShape)
-                                    .clip(bmShape)
-                                    .clickable { onSeek(bm.timestampMs) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            LaunchedEffect(activeLineIdx, matchingTranscript.episodeSlug) {
+                                if (activeLineIdx in matchingTranscript.lines.indices) {
+                                    runCatching {
+                                        previewListState.animateScrollToItem((activeLineIdx - 1).coerceAtLeast(0))
+                                    }
+                                }
+                            }
+
+                            Column(modifier = belowSectionModifier) {
+                                HorizontalDivider(
+                                    color = Color.White.copy(alpha = 0.08f),
+                                    thickness = 0.6.dp
+                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Surface(
-                                        color = OshoColors.AccentGlowSoft,
-                                        shape = CircleShape,
-                                        modifier = Modifier.defaultMinSize(minWidth = 58.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
-                                            text = formatDuration(bm.timestampMs),
-                                            color = OshoColors.AccentGlow,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            style = OshoTypography.tabular,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Transcript",
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(OshoColors.AccentGlow)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
+                                                    showQueueDialog = true
+                                                    onRequestTranscript()
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Expand",
+                                                color = OshoColors.AccentGlow,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = OshoColors.AccentGlow,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(138.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        lerp(transcriptMaskBase, topBg, 0.14f).copy(alpha = 0.65f),
+                                                        Color.White.copy(alpha = 0.025f)
+                                                    )
+                                                )
+                                            )
+                                    ) {
+                                        LazyColumn(
+                                            state = previewListState,
+                                            userScrollEnabled = false,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            itemsIndexed(
+                                                items = matchingTranscript.lines,
+                                                key = { idx, line -> "prev_tr_${idx}_${line.startMs}" }
+                                            ) { idx, line ->
+                                                val isActiveLine = idx == activeLineIdx
+                                                Text(
+                                                    text = line.text,
+                                                    color = if (isActiveLine) Color.White else Color.White.copy(alpha = 0.44f),
+                                                    fontSize = if (isActiveLine) 14.5.sp else 13.sp,
+                                                    fontWeight = if (isActiveLine) FontWeight.SemiBold else FontWeight.Normal,
+                                                    lineHeight = 19.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(
+                                                            if (isActiveLine) Color.White.copy(alpha = 0.08f) else Color.Transparent
+                                                        )
+                                                        .clickable { onSeek(line.startMs) }
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .fillMaxWidth()
+                                                .height(16.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(transcriptMaskBase.copy(alpha = 0.72f), Color.Transparent)
+                                                    )
+                                                )
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(18.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, transcriptMaskBase.copy(alpha = 0.72f))
+                                                    )
+                                                )
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = bm.note.ifBlank { "Saved bookmark" },
-                                        color = OshoColors.TextPrimary,
-                                        fontSize = 14.sp,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 3: Unboxed About Speaker / Episode
+                    item(key = "below_about_card") {
+                        val creatorName = episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
+                            ?: cleanEditorialTitle(ep.seriesTitle).ifBlank { "Speaker" }
+                        val creatorSlug = episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
+                        val rawDesc = episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
+                            ?: ep.description.takeIf { it.isNotBlank() }
+                            ?: ""
+                        val notes = remember(rawDesc, ep.title, creatorName, episodeAbout?.isLoading) {
+                            cleanEpisodeNotes(rawDesc).ifBlank {
+                                if (episodeAbout?.isLoading == true) {
+                                    "Loading episode notes..."
+                                } else {
+                                    "A full-length talk from $creatorName exploring ${cleanEditorialTitle(ep.title)}."
+                                }
+                            }
+                        }
+                        val meta = episodeAbout?.publishedOrMeta?.takeIf { it.isNotBlank() }
+                            ?: formatMediaDuration(ep.durationText, ep.durationMs)
+                        val topicChip = OshoGenreTaxonomy.shortLabelForGenreId(ep.primaryGenreId)
+                            .trim()
+                        Column(modifier = belowSectionModifier) {
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.08f),
+                                thickness = 0.6.dp
+                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    OshoSmartFrame(
+                                        imageUrl = episodeAbout?.creatorAvatarUrl ?: ep.imageUrl,
+                                        sourceType = if (isEpOsho) ContentSource.OSHO_WORLD else ContentSource.YOUTUBE_CHANNEL,
+                                        fallbackTitle = creatorName,
+                                        cornerRadius = if (isEpOsho) 10.dp else 22.dp,
+                                        modifier = Modifier.size(44.dp)
                                     )
-                                    IconButton(
-                                        onClick = { onShareQuote(bm.note, bm.episodeTitle, bm.seriesTitle) },
-                                        modifier = Modifier.size(36.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = creatorSlug.isNotBlank()) {
+                                                onOpenCreatorSeries(creatorSlug)
+                                            }
+                                            .padding(vertical = 2.dp)
                                     ) {
-                                        Icon(Icons.Default.Share, contentDescription = "Share quote card", tint = OshoColors.AccentGlow, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            text = if (isEpOsho) "ABOUT THE SERIES" else "ABOUT THE CHANNEL",
+                                            color = OshoColors.TextSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = creatorName,
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                    IconButton(
-                                        onClick = { onDeleteBookmark(bm.id) },
-                                        modifier = Modifier.size(36.dp)
+                                    Surface(
+                                        color = if (isCreatorFollowedOrSaved) {
+                                            CadenceTheme.colors.accent.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                        shape = CircleShape,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            0.75.dp,
+                                            if (isCreatorFollowedOrSaved) CadenceTheme.colors.accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.20f)
+                                        ),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onToggleFollowOrSaveCreator() }
                                     ) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = OshoColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (isCreatorFollowedOrSaved) "Following ✓" else "Follow",
+                                                color = if (isCreatorFollowedOrSaved) CadenceTheme.colors.accent else Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
+                                }
+
+                                Text(
+                                    text = notes,
+                                    color = OshoColors.TextSecondary,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    maxLines = if (expandAboutEpisode) 16 else 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    val subMeta = listOfNotNull(
+                                        topicChip.takeIf { it.isNotBlank() },
+                                        meta.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • ")
+                                    Text(
+                                        text = subMeta,
+                                        color = OshoColors.TextTertiary,
+                                        fontSize = 12.sp,
+                                        style = OshoTypography.tabular,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(
+                                                if (topicChip.isNotBlank()) {
+                                                    Modifier.clickable { onExploreGenreOrEntity(topicChip, false) }
+                                                } else Modifier
+                                            )
+                                    )
+                                    if (notes.length > 130) {
+                                        Text(
+                                            text = if (expandAboutEpisode) "Show less" else "Read more",
+                                            color = Color.White.copy(alpha = 0.90f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { expandAboutEpisode = !expandAboutEpisode }
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 4: Unboxed Bookmarks in this talk
+                    item(key = "below_bookmarks_card") {
+                        Column(modifier = belowSectionModifier) {
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.08f),
+                                thickness = 0.6.dp
+                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Bookmarks in this talk",
+                                        color = OshoColors.TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = "+ Add",
+                                        color = OshoColors.AccentGlow,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                val capturedMs = playbackTicks.value.positionMs.takeIf { it > 0L } ?: state.positionMs
+                                                bookmarkDraftTarget = ep to capturedMs
+                                                showBookmarkDialog = true
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    )
+                                }
+
+                                if (bookmarks.isNotEmpty()) {
+                                    Column {
+                                        bookmarks.forEachIndexed { bmIdx, bm ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { onSeek(bm.timestampMs) }
+                                                    .padding(vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = formatDuration(bm.timestampMs),
+                                                    color = OshoColors.AccentGlow,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    style = OshoTypography.tabular
+                                                )
+                                                Text(
+                                                    text = bm.note.ifBlank { "Saved bookmark" },
+                                                    color = OshoColors.TextPrimary,
+                                                    fontSize = 13.5.sp,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                IconButton(
+                                                    onClick = { onShareQuote(bm.note, bm.episodeTitle, bm.seriesTitle) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Share, contentDescription = "Share quote card", tint = OshoColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = { onDeleteBookmark(bm.id) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = OshoColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            if (bmIdx < bookmarks.lastIndex) {
+                                                HorizontalDivider(
+                                                    color = Color.White.copy(alpha = 0.05f),
+                                                    thickness = 0.5.dp
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Save memorable lines or timestamps while you listen.",
+                                        color = OshoColors.TextSecondary,
+                                        fontSize = 12.5.sp
+                                    )
                                 }
                             }
                         }
                     }
 
                     item { Spacer(modifier = Modifier.height(24.dp)) }
+                }
+                // Soft Obsidian Fade Scrim below pinned header so scrolled lines never slice abruptly
+                val showTopFadeScrim by remember {
+                    derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 18 }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showTopFadeScrim && !isScrolledPastHero,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(120)),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        CadenceTheme.colors.canvas,
+                                        CadenceTheme.colors.canvas.copy(alpha = 0.62f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+                // Overlay Scrolled Sticky Bar (never resizes LazyColumn -> zero scroll jitter/flicker)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isScrolledPastHero,
+                    enter = if (reducedMotion) fadeIn(tween(0))
+                    else slideInVertically(tween(180, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(150)),
+                    exit = if (reducedMotion) fadeOut(tween(0))
+                    else slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(120)),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    val stickyTicks by playbackTicks.collectAsStateWithLifecycle()
+                    val sPos = if (stickyTicks.positionMs > 0L) stickyTicks.positionMs else state.positionMs
+                    val sDur = (if (stickyTicks.durationMs > 0L) stickyTicks.durationMs else state.durationMs).coerceAtLeast(1L)
+                    val sFrac = (sPos.toFloat() / sDur.toFloat()).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CadenceTheme.colors.canvas.copy(alpha = 0.97f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { scope.launch { listState.animateScrollToItem(0) } }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!isSpotifyVideoMode) {
+                                OshoSmartFrame(
+                                    imageUrl = ep.imageUrl,
+                                    sourceType = ep.sourceType,
+                                    fallbackTitle = stickyCreatorLabel,
+                                    cornerRadius = 6.dp,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cleanEditorialTitle(ep.title),
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.cadenceSlowMarquee(!reducedMotion && !listState.isScrollInProgress)
+                                )
+                                Text(
+                                    text = if (isSpotifyVideoMode) {
+                                        "${formatDuration(sPos)} / ${formatDuration(sDur)} • $stickyCreatorLabel"
+                                    } else {
+                                        "$stickyCreatorLabel • ${formatDuration(sPos)} / ${formatDuration(sDur)}"
+                                    },
+                                    color = CadenceTheme.colors.textSecondary,
+                                    fontSize = 11.sp,
+                                    style = OshoTypography.tabular,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.08f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        scope.launch { listState.animateScrollToItem(0) }
+                                        activeInlineTray = PlayerInlineTray.SPEED
+                                    }
+                            ) {
+                                Text(
+                                    text = "${state.playbackSpeed}×",
+                                    color = if (abs(state.playbackSpeed - 1.0f) > 0.01f) OshoColors.AccentGlow else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = OshoTypography.tabular,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                            if (!isSpotifyVideoMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSkipBack() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    OshoSkipIcon(
+                                        isForward = false,
+                                        seconds = state.skipBackSec,
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        size = 18.dp
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                    .clickable { onTogglePlay() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OshoPlayPauseMorphIcon(
+                                    isPlaying = state.isPlaying,
+                                    color = Color.White,
+                                    size = 17.dp
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(Color.White.copy(alpha = 0.10f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = sFrac
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                    }
+                                    .background(OshoColors.AccentGlow)
+                            )
+                        }
+                    }
+                }
                 }
             }
         }
@@ -3373,10 +3890,20 @@ fun NowPlayingSheet(
         val historyListState = rememberLazyListState()
         var clearedHistorySlugs by remember { mutableStateOf<Set<String>>(emptySet()) }
         val visibleHistory = remember(state.playedHistory, clearedHistorySlugs) {
-            state.playedHistory.filterNot { it.slug in clearedHistorySlugs }
+            state.playedHistory
+                .filterNot { it.slug in clearedHistorySlugs }
+                .distinctBy { it.slug }
         }
         var showQueueHistory by remember { mutableStateOf(false) }
         var isEditMode by remember { mutableStateOf(false) }
+        var showInlineSleepTray by remember { mutableStateOf(false) }
+        var lastQueuedUndoTarget by remember { mutableStateOf<DiscourseEpisode?>(null) }
+        LaunchedEffect(lastQueuedUndoTarget?.slug) {
+            if (lastQueuedUndoTarget != null) {
+                delay(3800L)
+                lastQueuedUndoTarget = null
+            }
+        }
         val currentQueueIdx = remember(state.queue, ep.slug) {
             state.queue.indexOfFirst { it.slug == ep.slug }.coerceAtLeast(0)
         }
@@ -3386,11 +3913,11 @@ fun NowPlayingSheet(
             } else {
                 state.queue.filter { it.slug != ep.slug }
             }
-            rawNext.filter { it.slug != ep.slug }.take(14)
+            rawNext.filter { it.slug != ep.slug }.distinctBy { it.slug }.take(14)
         }
         val displayedRecQueue = remember(state.recommendedQueue, upcomingQueue.size) {
             val recLimit = (14 - upcomingQueue.size).coerceIn(4, 14)
-            state.recommendedQueue.take(recLimit)
+            state.recommendedQueue.distinctBy { it.slug }.take(recLimit)
         }
         val ticksSnapshot by playbackTicks.collectAsStateWithLifecycle()
         val sleepRemMs = ticksSnapshot.sleepTimerRemainingMs ?: state.sleepTimerRemainingMs
@@ -3403,7 +3930,7 @@ fun NowPlayingSheet(
         }
 
         LaunchedEffect(showQueueDialog) {
-            if (state.recommendedQueue.isEmpty()) {
+            if (showQueueDialog && state.recommendedQueue.isEmpty() && !state.isLoadingRecommendedQueue) {
                 onRefreshRecommendedQueue(state.queueVibeFilter)
             }
         }
@@ -3437,130 +3964,79 @@ fun NowPlayingSheet(
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp)
             ) {
-                val detailsTabKey = when (playerDetailsTab) {
-                    PlayerDetailsTab.UP_NEXT -> "up_next"
-                    PlayerDetailsTab.TRANSCRIPT -> "transcript"
-                    PlayerDetailsTab.ABOUT -> "about"
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OshoColors.SurfaceControlTint)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(
-                        "up_next" to "Up Next",
-                        "transcript" to "Transcript",
-                        "about" to "About"
-                    ).forEach { (key, label) ->
-                        val selected = detailsTabKey == key
-                        Surface(
-                            color = if (selected) Color.White else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    playerDetailsTab = when (key) {
-                                        "transcript" -> PlayerDetailsTab.TRANSCRIPT
-                                        "about" -> PlayerDetailsTab.ABOUT
-                                        else -> PlayerDetailsTab.UP_NEXT
-                                    }
-                                    showQueueHistory = false
-                                    isEditMode = false
-                                    if (playerDetailsTab == PlayerDetailsTab.TRANSCRIPT) onRequestTranscript()
-                                    if (playerDetailsTab == PlayerDetailsTab.ABOUT) onRequestAbout()
-                                }
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
                 if (playerDetailsTab == PlayerDetailsTab.UP_NEXT) {
-                // Header: "Queue" left + History/Edit pill right
+                // Minimalist Header: Queue | History (N) tab switch left + clean Reorder/Done action right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = if (showQueueHistory) "Previously Played" else "Queue",
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showQueueHistory = false }
+                                .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Queue",
+                                color = if (!showQueueHistory) Color.White else OshoColors.TextTertiary,
+                                fontSize = 19.sp,
+                                fontWeight = if (!showQueueHistory) FontWeight.Bold else FontWeight.Medium
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(24.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(if (!showQueueHistory) OshoColors.AccentGlow else Color.Transparent)
+                            )
+                        }
                         if (visibleHistory.isNotEmpty()) {
-                            Surface(
-                                color = if (showQueueHistory) Color.White else OshoColors.SurfaceControlTint,
-                                shape = CircleShape,
+                            Column(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .clickable {
-                                        showQueueHistory = !showQueueHistory
-                                        if (showQueueHistory) isEditMode = false
+                                        showQueueHistory = true
+                                        isEditMode = false
+                                        showInlineSleepTray = false
                                     }
+                                    .padding(vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.History,
-                                        contentDescription = "Previously played",
-                                        tint = if (showQueueHistory) OshoColors.CanvasObsidian else Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "History",
-                                        color = if (showQueueHistory) OshoColors.CanvasObsidian else Color.White,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                        if (!showQueueHistory) {
-                            Surface(
-                                color = if (isEditMode) Color.White else OshoColors.SurfaceControlTint,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { isEditMode = !isEditMode }
-                            ) {
+                                Text(
+                                    text = "History (${visibleHistory.size})",
+                                    color = if (showQueueHistory) Color.White else OshoColors.TextTertiary,
+                                    fontSize = 19.sp,
+                                    fontWeight = if (showQueueHistory) FontWeight.Bold else FontWeight.Medium
+                                )
                                 Box(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (isEditMode) "Done" else "Manage order",
-                                        color = if (isEditMode) OshoColors.CanvasObsidian else Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                    modifier = Modifier
+                                        .width(24.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(if (showQueueHistory) OshoColors.AccentGlow else Color.Transparent)
+                                )
                             }
                         }
+                    }
+                    if (!showQueueHistory && upcomingQueue.isNotEmpty()) {
+                        Text(
+                            text = if (isEditMode) "Done" else "Reorder",
+                            color = if (isEditMode) OshoColors.AccentGlow else OshoColors.TextSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { isEditMode = !isEditMode }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
                     }
                 }
 
@@ -3568,14 +4044,14 @@ fun NowPlayingSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                            .padding(horizontal = 20.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${visibleHistory.size} recently played talks",
+                            text = "Recently played",
                             color = OshoColors.TextSecondary,
-                            fontSize = 12.5.sp
+                            fontSize = 12.sp
                         )
                         TextButton(
                             onClick = {
@@ -3590,20 +4066,20 @@ fun NowPlayingSheet(
                         state = historyListState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 240.dp, max = 420.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .heightIn(min = 240.dp, max = 440.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
                     ) {
-                        itemsIndexed(visibleHistory, key = { idx, h -> "hist_${idx}_${h.slug}" }) { _, hEp ->
+                        items(visibleHistory, key = { h -> "hist_${h.slug}" }) { hEp ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .animateItem()
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable {
                                         onPlayQueueItem(hEp)
                                         showQueueDialog = false
                                     }
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -3613,20 +4089,20 @@ fun NowPlayingSheet(
                                     fallbackTitle = hEp.seriesTitle.ifBlank { hEp.title },
                                     cornerRadius = 6.dp,
                                     modifier = Modifier
-                                        .width(56.dp)
-                                        .height(38.dp)
+                                        .width(52.dp)
+                                        .height(36.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = cleanEditorialTitle(hEp.title),
+                                        text = DisplayMetaFormatter.sanitizeTitle(hEp.title),
                                         color = Color.White,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = formatNonRepeatingSubtitle(hEp.title, hEp.seriesTitle, "Talk", hEp.durationText),
+                                        text = formatNonRepeatingSubtitle(hEp.title, hEp.seriesTitle, "Talk", formatMediaDuration(hEp.durationText, hEp.durationMs)),
                                         color = OshoColors.TextSecondary,
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -3634,83 +4110,129 @@ fun NowPlayingSheet(
                                     )
                                 }
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 64.dp),
+                                color = OshoColors.DividerHairline.copy(alpha = 0.45f),
+                                thickness = 0.6.dp
+                            )
                         }
                     }
                 } else {
-                    // Now Playing Section
-                    Text(
-                        text = "Now Playing",
-                        color = OshoColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
-                    )
+                    // Minimalist Compact Playing Now Strip (animated equalizer over thumbnail, understated toggle)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OshoSmartFrame(
-                            imageUrl = ep.imageUrl ?: ep.channelAvatarUrl,
-                            sourceType = inferSourceTypeFromSlug(ep.slug, ep.sourceType),
-                            fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
-                            cornerRadius = 6.dp,
+                        Box(
                             modifier = Modifier
-                                .width(56.dp)
-                                .height(38.dp)
-                        )
+                                .size(width = 52.dp, height = 36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        ) {
+                            OshoSmartFrame(
+                                imageUrl = ep.imageUrl ?: ep.channelAvatarUrl,
+                                sourceType = inferSourceTypeFromSlug(ep.slug, ep.sourceType),
+                                fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
+                                cornerRadius = 6.dp,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(OshoColors.CanvasObsidian.copy(alpha = 0.54f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedEqualizerBars(isPlaying = state.isPlaying, color = OshoColors.AccentGlow)
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = cleanEditorialTitle(ep.title),
+                                text = "PLAYING NOW",
                                 color = OshoColors.AccentGlow,
-                                fontSize = 15.sp,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp
+                            )
+                            Text(
+                                text = DisplayMetaFormatter.sanitizeTitle(ep.title),
+                                color = Color.White,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = formatNonRepeatingSubtitle(ep.title, ep.seriesTitle, "Talk", ep.durationText),
+                                text = formatNonRepeatingSubtitle(ep.title, ep.seriesTitle, "Talk", formatMediaDuration(ep.durationText, ep.durationMs)),
                                 color = OshoColors.TextSecondary,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = if (state.isPlaying) "Pause ${cleanEditorialTitle(ep.title)}" else "Play ${cleanEditorialTitle(ep.title)}"
-                                }
-                                .clip(CircleShape)
-                                .clickable { onTogglePlay() },
-                            contentAlignment = Alignment.Center
-                        ) {
+                        CadenceIconButton(
+                            icon = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Pause ${cleanEditorialTitle(ep.title)}" else "Play ${cleanEditorialTitle(ep.title)}",
+                            onClick = onTogglePlay,
+                            tint = Color.White,
+                            iconSize = 22.dp
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = OshoColors.DividerHairline.copy(alpha = 0.55f),
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+
+                    AnimatedVisibility(
+                        visible = lastQueuedUndoTarget != null,
+                        enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                        exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+                    ) {
+                        lastQueuedUndoTarget?.let { added ->
                             Surface(
-                                color = Color.White,
-                                shape = CircleShape,
-                                modifier = Modifier.size(36.dp)
+                                color = OshoColors.SurfaceElevatedL2,
+                                shape = RoundedCornerShape(8.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.6.dp, OshoColors.AccentPrimary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        tint = OshoColors.CanvasObsidian,
-                                        modifier = Modifier.size(20.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Queued · ${DisplayMetaFormatter.sanitizeTitle(added.title)}",
+                                        color = Color.White,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "Undo",
+                                        color = OshoColors.AccentGlow,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                onRemoveQueueItem(added.slug)
+                                                lastQueuedUndoTarget = null
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
                     }
-
-                    HorizontalDivider(
-                        color = OshoColors.DividerHairline,
-                        thickness = 0.7.dp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
 
                     LazyColumn(
                         state = queueListState,
@@ -3783,7 +4305,7 @@ fun NowPlayingSheet(
                             }
                             itemsIndexed(
                                 items = upcomingQueue,
-                                key = { idx, item -> "up_${idx}_${item.slug}" }
+                                key = { _, item -> "up_${item.slug}" }
                             ) { upIdx, qEp ->
                                 val actualQueueIndex = remember(state.queue, qEp.slug) {
                                     state.queue.indexOfFirst { it.slug == qEp.slug }
@@ -3814,14 +4336,14 @@ fun NowPlayingSheet(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = cleanEditorialTitle(qEp.title),
+                                            text = DisplayMetaFormatter.sanitizeTitle(qEp.title),
                                             color = Color.White,
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val baseSub = formatNonRepeatingSubtitle(qEp.title, qEp.seriesTitle, "Talk", qEp.durationText)
+                                        val baseSub = formatNonRepeatingSubtitle(qEp.title, qEp.seriesTitle, "Talk", formatMediaDuration(qEp.durationText, qEp.durationMs))
                                         Text(
                                             text = if (qEp.slug in state.manualQueueSlugs) "Queued • $baseSub" else baseSub,
                                             color = OshoColors.TextSecondary,
@@ -3951,9 +4473,9 @@ fun NowPlayingSheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Up Next • Recommended",
+                                            text = "Up Next",
                                             color = OshoColors.TextSecondary,
-                                            fontSize = 13.5.sp,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         if (state.queueRecommendationReason.isNotBlank()) {
@@ -3966,28 +4488,40 @@ fun NowPlayingSheet(
                                             )
                                         }
                                     }
-                                    Surface(
-                                        color = if (state.autoPlayRecommended) Color.White.copy(alpha = 0.14f) else OshoColors.SurfaceControlTint,
-                                        shape = CircleShape,
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            0.75.dp,
-                                            if (state.autoPlayRecommended) Color.White.copy(alpha = 0.45f) else OshoColors.DividerHairline
-                                        ),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .clickable { onToggleAutoPlayRecommended() }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            text = if (state.autoPlayRecommended) "Autoplay ON" else "Autoplay OFF",
+                                            text = "Autoplay",
                                             color = if (state.autoPlayRecommended) Color.White else OshoColors.TextSecondary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(34.dp)
+                                                .height(19.dp)
+                                                .clip(CircleShape)
+                                                .background(if (state.autoPlayRecommended) OshoColors.AccentGlow else Color.White.copy(alpha = 0.14f))
+                                                .padding(2.dp),
+                                            contentAlignment = if (state.autoPlayRecommended) Alignment.CenterEnd else Alignment.CenterStart
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(15.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (state.autoPlayRecommended) OshoColors.CanvasObsidian else OshoColors.TextSecondary)
+                                            )
+                                        }
                                     }
                                 }
 
-                                // Vibe Filter Chips
+                                // Vibe Filter Chips (clean lightweight pills)
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4001,18 +4535,22 @@ fun NowPlayingSheet(
                                     items(vibeOptions, key = { it.first }) { (key, label) ->
                                         val selected = state.queueVibeFilter == key
                                         Surface(
-                                            color = if (selected) Color.White else OshoColors.SurfaceControlTint,
-                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                            shape = CircleShape,
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                width = 0.75.dp,
+                                                color = if (selected) Color.White.copy(alpha = 0.65f) else OshoColors.DividerHairline
+                                            ),
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .clip(CircleShape)
                                                 .clickable { onRefreshRecommendedQueue(key) }
                                         ) {
                                             Text(
                                                 text = label,
-                                                color = if (selected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                                color = if (selected) Color.White else OshoColors.TextSecondary,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                             )
                                         }
                                     }
@@ -4072,12 +4610,13 @@ fun NowPlayingSheet(
                         } else {
                             itemsIndexed(
                                 items = displayedRecQueue,
-                                key = { idx, r -> "rec_${idx}_${r.slug}" }
+                                key = { _, r -> "rec_${r.slug}" }
                             ) { _, recEp ->
                                 var showRecMenu by remember(recEp.slug) { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .animateItem()
                                         .clickable {
                                             onPlayRecommendedQueueItem(recEp)
                                             showQueueDialog = false
@@ -4097,7 +4636,7 @@ fun NowPlayingSheet(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = cleanEditorialTitle(recEp.title),
+                                            text = DisplayMetaFormatter.sanitizeTitle(recEp.title),
                                             color = Color.White,
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -4105,7 +4644,7 @@ fun NowPlayingSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = formatNonRepeatingSubtitle(recEp.title, recEp.seriesTitle, "Talk", recEp.durationText),
+                                            text = formatNonRepeatingSubtitle(recEp.title, recEp.seriesTitle, "Talk", formatMediaDuration(recEp.durationText, recEp.durationMs)),
                                             color = OshoColors.TextSecondary,
                                             fontSize = 12.5.sp,
                                             maxLines = 1,
@@ -4115,7 +4654,10 @@ fun NowPlayingSheet(
                                     CadenceIconButton(
                                         icon = Icons.Default.Add,
                                         contentDescription = "Add ${cleanEditorialTitle(recEp.title)} to queue",
-                                        onClick = { onPromoteRecommendedToQueue(recEp) },
+                                        onClick = {
+                                            onPromoteRecommendedToQueue(recEp)
+                                            lastQueuedUndoTarget = recEp
+                                        },
                                         tint = Color.White,
                                         iconSize = 20.dp
                                     )
@@ -4165,48 +4707,137 @@ fun NowPlayingSheet(
                                     }
                                 }
                             }
+                            if (state.recommendedQueue.isNotEmpty()) {
+                                item(key = "load_more_recommended_footer") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Surface(
+                                            color = OshoColors.SurfaceCardL1,
+                                            shape = CircleShape,
+                                            border = androidx.compose.foundation.BorderStroke(0.7.dp, OshoColors.DividerHairline),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(enabled = !state.isLoadingRecommendedQueue) {
+                                                    onLoadMoreRecommendedQueue()
+                                                }
+                                        ) {
+                                            Text(
+                                                text = if (state.isLoadingRecommendedQueue) "Loading more talks..." else "Load more Up Next",
+                                                color = OshoColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // Bottom 3-Button Action Dock (Shuffle · Repeat · Timer)
+                    // Expandable Inline Sleep Timer Strip (never closes Queue sheet)
+                    HorizontalDivider(
+                        color = OshoColors.DividerHairline.copy(alpha = 0.65f),
+                        thickness = 0.6.dp
+                    )
+                    AnimatedVisibility(
+                        visible = showInlineSleepTray,
+                        enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                        exit = shrinkVertically(tween(160)) + fadeOut(tween(130))
+                    ) {
+                        val activeMin = sleepRemMs?.let { ((it + 30_000L) / 60_000L).toInt() }
+                        val timerOpts = listOf(
+                            0 to "Off",
+                            15 to "15m",
+                            30 to "30m",
+                            45 to "45m",
+                            60 to "1h",
+                            -1 to "End Ep"
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White.copy(alpha = 0.03f))
+                        ) {
+                            items(timerOpts, key = { it.first }) { (mins, label) ->
+                                val selected = when {
+                                    mins == 0 -> !hasSleepTimer
+                                    mins < 0 -> state.sleepAtEndOfEpisode || state.sleepAtEndOfChapter
+                                    else -> !state.sleepAtEndOfEpisode && !state.sleepAtEndOfChapter && activeMin != null && kotlin.math.abs(activeMin - mins) <= 4
+                                }
+                                Surface(
+                                    color = if (selected) OshoColors.AccentGlowSoft else Color.Transparent,
+                                    shape = CircleShape,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.75.dp,
+                                        if (selected) OshoColors.AccentPrimary.copy(alpha = 0.7f) else OshoColors.DividerHairline
+                                    ),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            when {
+                                                mins == 0 -> onSetSleepMinutes(null)
+                                                mins < 0 -> onSetSleepEndOfEpisode(true)
+                                                else -> onSetSleepMinutes(mins)
+                                            }
+                                            showInlineSleepTray = false
+                                        }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) OshoColors.AccentGlow else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Minimalist Unboxed Utility Strip (Shuffle · Repeat · Timer)
+                    val repeatIcon = if (state.repeatMode == QueueRepeatMode.ONE) {
+                        Icons.Default.RepeatOne
+                    } else {
+                        Icons.Default.Repeat
+                    }
+                    val repeatLabel = when (state.repeatMode) {
+                        QueueRepeatMode.OFF -> "Repeat"
+                        QueueRepeatMode.ALL -> "Repeat All"
+                        QueueRepeatMode.ONE -> "Repeat 1"
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        QueueBottomDockTile(
+                        QueueUtilityAction(
                             icon = Icons.Default.Shuffle,
                             label = "Shuffle",
                             active = state.isQueueShuffled,
                             onClick = onShuffleQueue,
                             modifier = Modifier.weight(1f)
                         )
-                        val repeatIcon = if (state.repeatMode == QueueRepeatMode.ONE) {
-                            Icons.Default.RepeatOne
-                        } else {
-                            Icons.Default.Repeat
-                        }
-                        val repeatLabel = when (state.repeatMode) {
-                            QueueRepeatMode.OFF -> "Repeat"
-                            QueueRepeatMode.ALL -> "Repeat All"
-                            QueueRepeatMode.ONE -> "Repeat 1"
-                        }
-                        QueueBottomDockTile(
+                        QueueUtilityAction(
                             icon = repeatIcon,
                             label = repeatLabel,
                             active = state.repeatMode != QueueRepeatMode.OFF,
                             onClick = onToggleRepeatMode,
                             modifier = Modifier.weight(1f)
                         )
-                        QueueBottomDockTile(
+                        QueueUtilityAction(
                             icon = Icons.Outlined.Timer,
                             label = timerDockLabel,
-                            active = hasSleepTimer,
-                            onClick = {
-                                showQueueDialog = false
-                                showSleepDialog = true
-                            },
+                            active = hasSleepTimer || showInlineSleepTray,
+                            onClick = { showInlineSleepTray = !showInlineSleepTray },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -4393,13 +5024,7 @@ fun NowPlayingSheet(
                         nextStart != Long.MAX_VALUE -> (nextStart - chap.startPositionMs).coerceAtLeast(0L)
                         else -> 0L
                     }
-                    val chapterLenLabel = when {
-                        chapterDurMs >= 3_600_000L -> "${chapterDurMs / 3_600_000L}h ${(chapterDurMs % 3_600_000L) / 60_000L}m"
-                        chapterDurMs >= 60_000L -> "${(chapterDurMs / 60_000L).coerceAtLeast(1)}min"
-                        chapterDurMs >= 1_000L -> "${chapterDurMs / 1_000L}sec"
-                        chap.durationText.isNotBlank() -> chap.durationText
-                        else -> ""
-                    }
+                    val chapterLenLabel = formatMediaDuration(chap.durationText, chapterDurMs)
                     val chapterMeta = buildString {
                         if (chapterLenLabel.isNotBlank()) append(chapterLenLabel)
                         val startLabel = formatDuration(chap.startPositionMs)
@@ -4575,6 +5200,10 @@ fun FocusModeOverlay(
     playbackTicks: StateFlow<PlaybackTickState> = remember { MutableStateFlow(PlaybackTickState()) }
 ) {
     val ep = state.currentEpisode ?: return
+    val appCtx = LocalContext.current
+    LaunchedEffect(ep.imageUrl) {
+        com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
+    }
     val reducedMotion = LocalReducedMotion.current
     val ticks by playbackTicks.collectAsStateWithLifecycle()
     val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
@@ -5002,7 +5631,7 @@ fun FocusModeOverlay(
                     ) {
                         Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, tint = GlacierSky, modifier = Modifier.size(20.dp))
                         Text(
-                            text = "Mark Moment • ${formatDuration(state.positionMs)}",
+                            text = "Mark Moment • ${formatDuration(livePos)}",
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
@@ -5212,40 +5841,316 @@ private fun MiniPlayerBarPreview() {
     }
 }
 
+private fun Modifier.cadenceSlowMarquee(enabled: Boolean): Modifier =
+    if (!enabled) this
+    else basicMarquee(
+        iterations = Int.MAX_VALUE,
+        initialDelayMillis = 1_600,
+        repeatDelayMillis = 2_400,
+        spacing = MarqueeSpacing(44.dp),
+        velocity = 22.dp
+    )
+
 @Composable
-private fun QueueBottomDockTile(
+private fun QueueUtilityAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = if (active) Color.White else Color(0xFF1D1D22),
-        shape = RoundedCornerShape(12.dp),
+    val tint = if (active) OshoColors.AccentGlow else OshoColors.TextSecondary
+    Row(
         modifier = modifier
-            .height(58.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 12.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PlayerStageModeSwitch(
+    items: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val reducedMotion = LocalReducedMotion.current
+    val selectedIdx = items.indexOfFirst { it.first == selectedKey }.coerceAtLeast(0)
+    val cellWidth = 68.dp
+    val thumbOffset by animateDpAsState(
+        targetValue = cellWidth * selectedIdx,
+        animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.90f, stiffness = 480f),
+        label = "stage_mode_thumb"
+    )
+    Surface(
+        color = Color.White.copy(alpha = 0.06f),
+        shape = CircleShape,
+        modifier = modifier.height(32.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(3.dp)
+                .width(cellWidth * items.size)
+                .fillMaxHeight()
         ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .width(cellWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (key, label) ->
+                    val isSelected = key == selectedKey
+                    Box(
+                        modifier = Modifier
+                            .width(cellWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelect(key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) Color.White else OshoColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlidingRailSelector(
+    labels: List<String>,
+    selectedIndex: Int,
+    reducedMotion: Boolean,
+    onSelect: (Int) -> Unit
+) {
+    if (labels.isEmpty()) return
+    val clampedIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val cellWidth = maxWidth / labels.size
+        val thumbOffset by animateDpAsState(
+            targetValue = cellWidth * clampedIndex,
+            animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.88f, stiffness = 460f),
+            label = "sliding_rail_thumb"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(cellWidth)
+                .height(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(CadenceTheme.colors.accent.copy(alpha = 0.16f))
+                .border(0.8.dp, CadenceTheme.colors.accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val isSelected = idx == clampedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) CadenceTheme.colors.accent else CadenceTheme.colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        style = OshoTypography.tabular,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnboxedPlayerUtilityItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    badgeText: String? = null,
+    enabled: Boolean = true
+) {
+    val tintColor = when {
+        !enabled -> OshoColors.TextSecondary.copy(alpha = 0.35f)
+        active -> CadenceTheme.colors.accent
+        else -> OshoColors.TextSecondary
+    }
+    Column(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) OshoColors.CanvasObsidian else Color.White,
-                modifier = Modifier.size(20.dp)
+                tint = tintColor,
+                modifier = Modifier.size(19.dp)
             )
-            Spacer(modifier = Modifier.height(3.dp))
+        } else if (badgeText != null) {
             Text(
-                text = label,
-                color = if (active) OshoColors.CanvasObsidian else Color.White,
-                fontSize = 11.5.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                text = badgeText,
+                color = tintColor,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = tintColor,
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(if (active && enabled) CadenceTheme.colors.accent else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun PortraitVideoStageWithCaptions(
+    state: PlayerUiState,
+    matchingTranscript: SyncedTranscript?,
+    fallbackPositionMs: Long,
+    videoSubtitlesEnabled: Boolean,
+    subtitleTextSizeSp: Float,
+    pipEnabled: Boolean,
+    playbackTicks: StateFlow<PlaybackTickState>,
+    onTogglePlay: () -> Unit,
+    onSkipBack: () -> Unit,
+    onSkipForward: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onEnterPip: () -> Unit,
+    onOpenQualitySheet: () -> Unit,
+    onToggleSubtitles: () -> Unit,
+    onOpenVideoSettings: () -> Unit,
+    onHoldSpeedActive: (Boolean) -> Unit
+) {
+    val captionLine = if (videoSubtitlesEnabled && matchingTranscript != null) {
+        val liveTicks by playbackTicks.collectAsStateWithLifecycle()
+        val pos = if (liveTicks.positionMs > 0L) liveTicks.positionMs else fallbackPositionMs
+        remember(pos, matchingTranscript) {
+            resolveSingleLineLiveCaption(matchingTranscript.lines, pos, maxChars = 34)
+        }
+    } else null
+    PortraitVideoCardOverlay(
+        state = state,
+        onTogglePlay = onTogglePlay,
+        onSkipBack = onSkipBack,
+        onSkipForward = onSkipForward,
+        onToggleFullscreen = onToggleFullscreen,
+        onEnterPip = onEnterPip,
+        onOpenQualitySheet = onOpenQualitySheet,
+        cornerRadius = 0.dp,
+        subtitlesEnabled = videoSubtitlesEnabled,
+        activeCaptionLine = captionLine,
+        subtitleTextSizeSp = subtitleTextSizeSp,
+        hasTranscript = matchingTranscript != null,
+        isPipEligible = pipEnabled,
+        playbackTicks = playbackTicks,
+        onToggleSubtitles = onToggleSubtitles,
+        onOpenVideoSettings = onOpenVideoSettings,
+        onHoldSpeedActive = onHoldSpeedActive
+    )
+}
+
+@Composable
+private fun AudioLiveCaptionPill(
+    transcript: SyncedTranscript,
+    fallbackPositionMs: Long,
+    playbackTicks: StateFlow<PlaybackTickState>,
+    subtitleTextSizeSp: Float,
+    onClick: () -> Unit
+) {
+    val liveTicks by playbackTicks.collectAsStateWithLifecycle()
+    val pos = if (liveTicks.positionMs > 0L) liveTicks.positionMs else fallbackPositionMs
+    val audioLiveCaption = remember(pos, transcript) {
+        resolveSingleLineLiveCaption(transcript.lines, pos, maxChars = 38)
+    }
+    AnimatedVisibility(
+        visible = !audioLiveCaption.isNullOrBlank(),
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120))
+    ) {
+        val liveCap = audioLiveCaption.orEmpty()
+        val allowMultiLine = LocalDensity.current.fontScale > 1.25f
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "\"$liveCap\"",
+                color = Color.White.copy(alpha = 0.88f),
+                style = TextStyle(
+                    fontSize = subtitleTextSizeSp.coerceIn(12f, 14.5f).sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = (subtitleTextSizeSp.coerceIn(12f, 14.5f) + 4f).sp
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = if (allowMultiLine) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.045f))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
     }

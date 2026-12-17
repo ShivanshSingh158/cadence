@@ -2,6 +2,7 @@ package com.oshostream.app.data.local
 
 import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
+import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.remote.YouTubeSpokenClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -213,5 +214,142 @@ class SpokenContentPurityGateTest {
             nowMs = now
         )
         assertTrue("noisy creator" in profile.cooledDownCreators)
+    }
+
+    @Test
+    fun rejectsFanCompilationNewsPlaylists_andScoresLongFormHighRetentionShowsHigher() {
+        val fanNews = DiscourseSeries(
+            slug = "ytp:PLfan1",
+            title = "Khabargaon Interesting News",
+            language = "hindi",
+            episodeCount = 117,
+            imageUrl = null,
+            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+            channelName = "Sajid Choudhary"
+        )
+        assertFalse(SpokenContentPurityGate.isStrictSpokenShowPlaylist(fanNews))
+
+        val fanCopy = DiscourseSeries(
+            slug = "ytp:PLfan2",
+            title = "Khabar gaon",
+            language = "hindi",
+            episodeCount = 10,
+            imageUrl = null,
+            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+            channelName = "Ashish Agnihotri"
+        )
+        assertFalse(SpokenContentPurityGate.isStrictSpokenShowPlaylist(fanCopy))
+
+        val alifLaila = DiscourseSeries(
+            slug = "ytp:PLofficial1",
+            title = "Alif Laila",
+            language = "hindi",
+            episodeCount = 42,
+            imageUrl = null,
+            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+            channelName = "Khabargaon"
+        )
+        assertTrue(SpokenContentPurityGate.isStrictSpokenShowPlaylist(alifLaila))
+
+        val kitabwala = SpokenContentPurityGate.scorePlaylistShowQuality(
+            title = "Kitabwala",
+            channelName = "The Lallantop",
+            episodeCount = 48,
+            medianDurationMs = 2_400_000L,
+            avgViewCount = 180_000L,
+            creatorConsistency = 1.0f,
+            isOfficialChannelTab = true
+        )
+        val shortClips = SpokenContentPurityGate.scorePlaylistShowQuality(
+            title = "Quick Clips",
+            channelName = "Some Channel",
+            episodeCount = 30,
+            medianDurationMs = 150_000L,
+            avgViewCount = 200_000L,
+            creatorConsistency = 1.0f,
+            isOfficialChannelTab = true
+        )
+        assertTrue("Expected Kitabwala >= 0.75, got $kitabwala", kitabwala >= 0.75f)
+        assertEquals(0f, shortClips, 0.001f)
+    }
+
+    @Test
+    fun featuredTodayPrefersFreshHighSurgeOverStale_andRotatesFatiguedHero() {
+        val freshTrending = DiscourseEpisode(
+            slug = "ytv:freshSurge1",
+            seriesSlug = "ytch:@DwarkeshPatel",
+            seriesTitle = "Dwarkesh Podcast",
+            title = "Deep Dialogue on Intelligence",
+            index = 1,
+            durationText = "1:12:00",
+            durationMs = 4_320_000L,
+            audioUrl = "ytv:freshSurge1",
+            imageUrl = "https://i.ytimg.com/vi/freshSurge1/mqdefault.jpg",
+            publishedDate = java.time.Instant.now().minusSeconds(36L * 3600L).toString(),
+            creatorHandle = "@DwarkeshPatel",
+            viewCount = 180_000L,
+            velocityScore = 0.88,
+            surgeRatio = 2.4f,
+            sourceType = ContentSource.YOUTUBE_CHANNEL
+        )
+        val staleOld = freshTrending.copy(
+            slug = "ytv:staleOld22",
+            seriesTitle = "Sean Carroll",
+            title = "Older Conversation from Three Weeks Ago",
+            publishedDate = java.time.Instant.now().minusSeconds(21L * 86_400L).toString(),
+            viewCount = 240_000L,
+            velocityScore = 0.22,
+            surgeRatio = 0.9f
+        )
+        val freshBackup = freshTrending.copy(
+            slug = "ytv:freshBack2",
+            title = "Fresh Backup Episode",
+            publishedDate = java.time.Instant.now().minusSeconds(72L * 3600L).toString(),
+            viewCount = 75_000L,
+            velocityScore = 0.62,
+            surgeRatio = 1.5f
+        )
+
+        val ctx = HeroRankingContext(
+            timeBucket = 1,
+            attentionMedianMs = 2_400_000L,
+            hindiRatio = 0.2f,
+            preferredThemes = listOf("philosophy", "intelligence")
+        )
+        val picked = HomeScoringRanker.pickFeaturedTodayEpisode(listOf(staleOld, freshTrending, freshBackup), ctx)
+        assertEquals("ytv:freshSurge1", picked?.slug)
+
+        // When top hero is fatigued across 2 ignored sessions, it rotates to freshBackup cleanly
+        val rotated = HomeScoringRanker.pickFeaturedTodayEpisode(
+            listOf(staleOld, freshTrending, freshBackup),
+            ctx.copy(fatiguedHeroSlugs = setOf("ytv:freshSurge1"))
+        )
+        assertEquals("ytv:freshBack2", rotated?.slug)
+    }
+
+    @Test
+    fun bookRankScoreFavorsMatchingLengthPaceAndOpenLibraryCover() {
+        val conciseClassicWithCover = DiscourseSeries(
+            slug = "yts:english:short1",
+            title = "Siddhartha",
+            language = "English • 3h 20m",
+            episodeCount = 6,
+            imageUrl = "https://covers.openlibrary.org/b/id/12345-M.jpg?default=false",
+            sourceType = ContentSource.YOUTUBE_VIDEO,
+            channelName = "Hermann Hesse"
+        )
+        val longBookNoCover = DiscourseSeries(
+            slug = "ytv:longbook2",
+            title = "Massive 15 Hour Volume",
+            language = "English • 15h",
+            episodeCount = 30,
+            imageUrl = "https://i.ytimg.com/vi/abc/mqdefault.jpg",
+            sourceType = ContentSource.YOUTUBE_VIDEO,
+            channelName = "Author Two"
+        )
+        val shortListenerCtx = HeroRankingContext(attentionMedianMs = 1_200_000L, hindiRatio = 0.2f)
+        val s1 = HomeScoringRanker.computeBookRankScore(conciseClassicWithCover, shortListenerCtx)
+        val s2 = HomeScoringRanker.computeBookRankScore(longBookNoCover, shortListenerCtx)
+        assertTrue("Expected matching short OpenLibrary book ($s1) > mismatched ($s2)", s1 > s2)
     }
 }

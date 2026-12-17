@@ -28,14 +28,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
-import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -76,74 +71,13 @@ class OshoWorldClient(
             maxRequestsPerHost = 16
         })
         .cache(okhttp3.Cache(File(context.cacheDir, "oshoworld_http_cache"), 20L * 1024L * 1024L))
-        .dns(ResilientDns())
+        .dns(ResilientDns)
         .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
         .retryOnConnectionFailure(true)
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
-
-    private class ResilientDns : Dns {
-        private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
-
-        override fun lookup(hostname: String): List<InetAddress> {
-            val now = System.currentTimeMillis()
-            cache[hostname]?.let { (addrs, ts) ->
-                if (now - ts < 3 * 60_000L && addrs.isNotEmpty()) return addrs
-            }
-            return try {
-                val resolved = Dns.SYSTEM.lookup(hostname)
-                if (resolved.isNotEmpty()) {
-                    cache[hostname] = resolved to now
-                }
-                resolved
-            } catch (sysErr: UnknownHostException) {
-                cache[hostname]?.let { (addrs, ts) ->
-                    if (now - ts < 10 * 60_000L && addrs.isNotEmpty()) return addrs
-                }
-                val dohAddrs = resolveViaDoh(hostname)
-                if (dohAddrs.isNotEmpty()) {
-                    cache[hostname] = dohAddrs to now
-                    dohAddrs
-                } else {
-                    throw sysErr
-                }
-            }
-        }
-
-        private fun resolveViaDoh(hostname: String): List<InetAddress> {
-            val endpoints = listOf(
-                "https://1.1.1.1/dns-query?name=$hostname&type=A",
-                "https://8.8.8.8/resolve?name=$hostname&type=A"
-            )
-            for (ep in endpoints) {
-                runCatching {
-                    val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 1800
-                        readTimeout = 1800
-                        setRequestProperty("Accept", "application/dns-json")
-                    }
-                    conn.inputStream.buffered().use { stream ->
-                        val rootObj = dohJson.parseToJsonElement(stream.bufferedReader().readText()).jsonObject
-                        val answers = rootObj.arr("Answer")
-                        if (answers != null) {
-                            val list = mutableListOf<InetAddress>()
-                            for (el in answers) {
-                                val item = el as? JsonObject ?: continue
-                                if (item.intVal("type") == 1) {
-                                    val ip = item.str("data")
-                                    if (!ip.isNullOrBlank()) list.add(InetAddress.getByName(ip))
-                                }
-                            }
-                            if (list.isNotEmpty()) return list
-                        }
-                    }
-                }
-            }
-            return emptyList()
-        }
-    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -659,7 +593,7 @@ class OshoWorldClient(
         fallbackIndex: Int = 1
     ): DiscourseEpisode = withContext(Dispatchers.IO) {
         val cached = dao?.getEpisodeCache(episodeSlug)
-        if (cached != null && cached.audioUrl.isNotBlank() && cached.description.isNotBlank()) {
+        if (cached != null && cached.audioUrl.isNotBlank()) {
             return@withContext DiscourseEpisode(
                 slug = cached.slug,
                 seriesSlug = cached.seriesSlug,

@@ -456,6 +456,27 @@ class DownloadHelper(
             val vidTemp = File(downloadsDir, "${safeName}_vid.tmp")
             val finalVideoMp4 = File(downloadsDir, "${safeName}_video.mp4")
 
+            // MediaMuxer MPEG_4 requires AAC (audio/mp4); if offline audio is HQ Opus (.webm), fetch AAC temp copy for muxing
+            val aacMuxTemp = if (audioFile.extension.equals("webm", ignoreCase = true)) {
+                val aacUrl = resolveGate.withPermit {
+                    val ytRef = episode.audioUrl.ifBlank { episode.slug }
+                    youtubeClient.resolveAudioTracks(ytRef, dataSaver = true)
+                        .firstOrNull { it.mimeType == "audio/mp4" }?.streamUrl
+                }
+                if (aacUrl.isNullOrBlank()) return false
+                File(downloadsDir, "${safeName}_aac.tmp").also { tmp ->
+                    downloadGate.withPermit {
+                        downloadDirectHttp(
+                            episodeSlug = episode.slug,
+                            downloadUrl = aacUrl,
+                            tempFile = tmp,
+                            existingBytes = 0L
+                        )
+                    }
+                }
+            } else null
+            val muxAudioInput = aacMuxTemp ?: audioFile
+
             downloadGate.withPermit {
                 downloadDirectHttp(
                     episodeSlug = episode.slug,
@@ -465,9 +486,10 @@ class DownloadHelper(
                 )
             }
             val muxed = postProcessGate.withPermit {
-                MediaProcessingUtils.muxAudioAndVideoToMp4(audioFile, vidTemp, finalVideoMp4)
+                MediaProcessingUtils.muxAudioAndVideoToMp4(muxAudioInput, vidTemp, finalVideoMp4)
             }
             vidTemp.delete()
+            aacMuxTemp?.delete()
             if (muxed && finalVideoMp4.exists()) {
                 dao.updateDownloadVideoPath(episode.slug, finalVideoMp4.absolutePath)
                 true
