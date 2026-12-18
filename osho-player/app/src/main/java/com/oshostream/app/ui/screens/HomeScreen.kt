@@ -11,11 +11,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -116,6 +118,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -131,12 +134,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1203,6 +1208,30 @@ fun HomeScreen(
     }
 
   val listState = rememberLazyListState()
+  var homeBrandCollapsed by rememberSaveable { mutableStateOf(false) }
+  val showHomeBackToTop by remember {
+    derivedStateOf { listState.firstVisibleItemIndex >= 3 }
+  }
+  val homeHeaderScrollConnection = remember(listState) {
+    object : NestedScrollConnection {
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        val dy = available.y
+        val atTop =
+          listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 24
+        if (atTop) {
+          if (homeBrandCollapsed) homeBrandCollapsed = false
+        } else if (
+          dy < -8f &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48)
+        ) {
+          if (!homeBrandCollapsed) homeBrandCollapsed = true
+        } else if (dy > 12f) {
+          if (homeBrandCollapsed) homeBrandCollapsed = false
+        }
+        return Offset.Zero
+      }
+    }
+  }
   var userHasScrolledHome by rememberSaveable {
     mutableStateOf(
       listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
@@ -1244,6 +1273,7 @@ fun HomeScreen(
   }
   LaunchedEffect(scrollToTopTick) {
     if (scrollToTopTick > 0) {
+      homeBrandCollapsed = false
       userHasScrolledHome = false
       runCatching { listState.animateScrollToItem(0) }
     }
@@ -1295,234 +1325,42 @@ fun HomeScreen(
   }
 
   val windowMetrics = rememberCadenceWindowMetrics()
+  val density = LocalDensity.current
+  var stableExpandedTopPx by remember { mutableIntStateOf(0) }
+  LaunchedEffect(offlineMode, formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) {
+    if (!homeBrandCollapsed) stableExpandedTopPx = 0
+  }
+  val stableExpandedTopDp =
+    if (stableExpandedTopPx > 0) with(density) { stableExpandedTopPx.toDp() }
+    else if (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) 148.dp
+    else 106.dp
+
+  val avatarLetter =
+    when {
+      authState.status == AuthStatus.SIGNED_IN && authState.displayName.isNotBlank() ->
+        authState.displayName.trim().first().uppercase()
+      authState.status == AuthStatus.SIGNED_IN && authState.email.isNotBlank() ->
+        authState.email.trim().first().uppercase()
+      else -> activeProfile.initials.take(1).uppercase().ifBlank { "P" }
+    }
+  val topicsLabel =
+    when {
+      selectedHomeGenre != "all" && langFilter != "all" ->
+        "${OshoGenreTaxonomy.shortLabelForGenreId(selectedHomeGenre)} · ${langFilter.replaceFirstChar { it.uppercase() }}"
+      selectedHomeGenre != "all" -> OshoGenreTaxonomy.shortLabelForGenreId(selectedHomeGenre)
+      langFilter == "hindi" -> "Hindi"
+      langFilter == "english" -> "English"
+      else -> "Topics"
+    }
+  val topicsActive = selectedHomeGenre != "all" || langFilter != "all"
+
   Box(
     modifier = Modifier.fillMaxSize().background(OshoColors.CanvasObsidian).statusBarsPadding(),
     contentAlignment = Alignment.TopCenter,
   ) {
-    Column(modifier = Modifier.cadenceBoundedWidth(windowMetrics.contentMaxWidth).fillMaxHeight()) {
-      if (offlineMode) {
-        OshoOfflineBanner(
-          subtitle = "Offline Mode ON • Showing cached & downloaded talks",
-          onRetry = { onToggleOfflineMode(false) },
-        )
-      }
-
-      // Compact journal header: identity and utilities stay fixed; content modes remain one row.
-      val avatarLetter =
-        when {
-          authState.status == AuthStatus.SIGNED_IN && authState.displayName.isNotBlank() ->
-            authState.displayName.trim().first().uppercase()
-          authState.status == AuthStatus.SIGNED_IN && authState.email.isNotBlank() ->
-            authState.email.trim().first().uppercase()
-          else -> activeProfile.initials.take(1).uppercase().ifBlank { "P" }
-        }
-      val topicsLabel =
-        when {
-          selectedHomeGenre != "all" && langFilter != "all" ->
-            "${OshoGenreTaxonomy.shortLabelForGenreId(selectedHomeGenre)} · ${langFilter.replaceFirstChar { it.uppercase() }}"
-          selectedHomeGenre != "all" -> OshoGenreTaxonomy.shortLabelForGenreId(selectedHomeGenre)
-          langFilter == "hindi" -> "Hindi"
-          langFilter == "english" -> "English"
-          else -> "Topics"
-        }
-      val topicsActive = selectedHomeGenre != "all" || langFilter != "all"
-
-      Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-          modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = screenMargin),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Cadence",
-            style = OshoTypography.pageTitle,
-            color = CadenceTheme.colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-          )
-          CadenceIconButton(
-            icon = Icons.Default.Tune,
-            contentDescription = "Customize Home sections",
-            onClick = { showCustomizeHomeSheet = true },
-          )
-          Box {
-            CadenceIconButton(
-              icon = Icons.Default.Notifications,
-              contentDescription = "What's New",
-              onClick = {
-                showWhatsNewSheet = true
-                onMarkWhatsNewSeen()
-              },
-            )
-            if (unseenFeedCount > 0) {
-              Box(
-                modifier =
-                  Modifier.align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 10.dp)
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(CadenceTheme.colors.accent)
-              )
-            }
-          }
-          Box(modifier = Modifier.padding(start = 2.dp)) {
-            HeaderInitialsButton(
-              initials = avatarLetter,
-              isSignedIn = authState.status == AuthStatus.SIGNED_IN,
-              contentDescription = "Account, Sync & Profile",
-              onClick = {
-                onOpenProfileSheet()
-                showProfileSheet = true
-              },
-            )
-            if (authState.status == AuthStatus.SIGNED_IN) {
-              Box(
-                modifier =
-                  Modifier.align(Alignment.BottomEnd)
-                    .size(11.dp)
-                    .clip(CircleShape)
-                    .background(OshoColors.CanvasObsidian)
-                    .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(
-                      when (authState.syncStatus) {
-                        SyncStatus.SYNCING -> CadenceTheme.colors.textPrimary
-                        SyncStatus.OFFLINE_QUEUED -> CadenceTheme.colors.warning
-                        SyncStatus.ERROR -> CadenceTheme.colors.error
-                        else -> CadenceTheme.colors.success
-                      }
-                    )
-              )
-            }
-          }
-        }
-
-        LazyRow(
-          modifier = Modifier.fillMaxWidth(),
-          contentPadding = PaddingValues(horizontal = screenMargin),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          item(key = "hdr_for_you") {
-            CadenceFilterChip(
-              label = "For you",
-              selected = formatFilter == "all",
-              onClick = {
-                val needLangReset = langFilter != "all"
-                langFilter = "all"
-                formatFilter = "all"
-                if (selectedPodcastCategory != null) onSelectPodcastCategory(null)
-                userHasScrolledHome = false
-                coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
-                onSelectHomeGenre("all")
-                if (needLangReset) onSelectLanguage("all")
-              },
-            )
-          }
-          items(
-            listOf("osho" to "Discourses", "channels" to "Podcasts", "books" to "Books"),
-            key = { "hdr_${it.first}" },
-          ) { (key, label) ->
-            CadenceFilterChip(
-              label = label,
-              selected = formatFilter == key,
-              onClick = {
-                val nextFormat = if (formatFilter == key) "all" else key
-                formatFilter = nextFormat
-                if (nextFormat != "channels" && selectedPodcastCategory != null) {
-                  onSelectPodcastCategory(null)
-                }
-                userHasScrolledHome = false
-                coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
-              },
-            )
-          }
-          item(key = "hdr_topics") {
-            CadenceFilterChip(
-              label = if (topicsActive) topicsLabel else "Topics",
-              selected = topicsActive,
-              onClick = { showTopicsSheet = true },
-            )
-          }
-        }
-      }
-      if (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) {
-        LazyRow(
-          contentPadding = PaddingValues(horizontal = screenMargin, vertical = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          item(key = "ytm_cat_all") {
-            val allSelected = selectedPodcastCategory == null
-            Surface(
-              color = if (allSelected) OshoColors.TextPrimary else OshoColors.SurfaceCardL1,
-              shape = CircleShape,
-              border =
-                androidx.compose.foundation.BorderStroke(
-                  0.6.dp,
-                  if (allSelected) OshoColors.TextPrimary else OshoColors.DividerHairline,
-                ),
-              modifier =
-                Modifier.clip(CircleShape).clickable {
-                  onSelectPodcastCategory(null)
-                  coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
-                },
-            ) {
-              Text(
-                text = "All",
-                color = if (allSelected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-              )
-            }
-          }
-          items(recommendations.podcastCategories.take(12), key = { "ytm_cat_${it.id}" }) { cat ->
-            val isSelected = selectedPodcastCategory?.id == cat.id
-            Surface(
-              color = if (isSelected) OshoColors.TextPrimary else OshoColors.SurfaceCardL1,
-              shape = CircleShape,
-              border =
-                androidx.compose.foundation.BorderStroke(
-                  0.6.dp,
-                  if (isSelected) OshoColors.TextPrimary else OshoColors.DividerHairline,
-                ),
-              modifier =
-                Modifier.clip(CircleShape).clickable {
-                  val target = if (isSelected) null else cat
-                  onSelectPodcastCategory(target)
-                  coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
-                },
-            ) {
-              Text(
-                text = cat.label,
-                color = if (isSelected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-              )
-            }
-          }
-        }
-        if (isLoadingPodcastCategory && selectedPodcastCategory != null) {
-          Text(
-            text = "Loading ${selectedPodcastCategory.label} podcasts...",
-            color = OshoColors.TextTertiary,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = screenMargin, vertical = 2.dp),
-          )
-        }
-      }
-      if (selectedHomeGenre != "all" && isLoadingGenreExplore) {
-        Text(
-          text = "Refreshing ${OshoGenreTaxonomy.titleForGenreId(selectedHomeGenre)} talks...",
-          color = OshoColors.TextTertiary,
-          fontSize = 11.sp,
-          modifier = Modifier.padding(horizontal = screenMargin, vertical = 2.dp),
-        )
-      }
-
+    Box(modifier = Modifier.cadenceBoundedWidth(windowMetrics.contentMaxWidth).fillMaxHeight()) {
       val dockPad = LocalBottomDockInset.current + CadenceTheme.spacing.bottomBreathingRoom
-      Box(modifier = Modifier.weight(1f)) {
+      Box(modifier = Modifier.fillMaxSize().nestedScroll(homeHeaderScrollConnection)) {
         val journalContinue =
           remember(
             continueListening,
@@ -2461,10 +2299,6 @@ fun HomeScreen(
               }
           }
 
-        val showHomeBackToTop by remember {
-          derivedStateOf { listState.firstVisibleItemIndex >= 6 }
-        }
-
         val pullState = rememberPullToRefreshState()
         val refreshOffsetPx by
           animateFloatAsState(
@@ -2480,7 +2314,7 @@ fun HomeScreen(
             PullToRefreshDefaults.Indicator(
               state = pullState,
               isRefreshing = isRefreshing,
-              modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+              modifier = Modifier.align(Alignment.TopCenter).padding(top = stableExpandedTopDp + 4.dp),
             )
           },
           modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -2490,7 +2324,10 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize().graphicsLayer { translationY = refreshOffsetPx },
             verticalArrangement = Arrangement.spacedBy(24.dp),
             contentPadding =
-              PaddingValues(top = 12.dp, bottom = LocalBottomDockInset.current + 8.dp),
+              PaddingValues(
+                top = stableExpandedTopDp + 4.dp,
+                bottom = LocalBottomDockInset.current + 8.dp,
+              ),
           ) {
             if (selectedHomeGenre != "all" || langFilter != "all") {
               val modeTitle =
@@ -3037,10 +2874,6 @@ fun HomeScreen(
                           onClick = {
                             if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
                           },
-                        )
-                        CadenceOverflowButton(
-                          itemTitle = episode.title,
-                          onClick = { quickActionEpisode = episode },
                         )
                         CadenceOverflowButton(
                           itemTitle = episode.title,
@@ -3925,50 +3758,280 @@ fun HomeScreen(
             }
           }
         }
-        OshoStickyTopScrim(modifier = Modifier.align(Alignment.TopCenter))
-        androidx.compose.animation.AnimatedVisibility(
-          visible = showHomeBackToTop && sectionSheetKind == null && !showWhatsNewSheet,
+      }
+
+      // Floating translucent header mirroring bottom nav fade: zero hard divider line, content fades smoothly behind pills.
+      Column(
+        modifier =
+          Modifier.align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .zIndex(2f)
+            .background(
+              Brush.verticalGradient(
+                0.0f to CadenceTheme.colors.canvas,
+                0.45f to CadenceTheme.colors.canvas.copy(alpha = 0.88f),
+                0.78f to CadenceTheme.colors.canvas.copy(alpha = 0.48f),
+                1.0f to Color.Transparent,
+              )
+            )
+            .onGloballyPositioned { coords ->
+              if (!homeBrandCollapsed && coords.size.height > 0 && coords.size.height != stableExpandedTopPx) {
+                stableExpandedTopPx = coords.size.height
+              }
+            }
+            .padding(bottom = 14.dp)
+      ) {
+        if (offlineMode) {
+          OshoOfflineBanner(
+            subtitle = "Offline Mode ON • Showing cached & downloaded talks",
+            onRetry = { onToggleOfflineMode(false) },
+          )
+        }
+
+        AnimatedVisibility(
+          visible = !homeBrandCollapsed,
           enter =
-            slideInVertically(animationSpec = tween(220)) { it } +
-              scaleIn(initialScale = 0.9f) +
-              fadeIn(tween(180)),
+            expandVertically(tween(220, easing = com.oshostream.app.ui.theme.OshoMotion.CrispEase)) +
+              fadeIn(tween(180, easing = com.oshostream.app.ui.theme.OshoMotion.CrispEase)),
           exit =
-            slideOutVertically(animationSpec = tween(180)) { it } +
-              scaleOut(targetScale = 0.9f) +
-              fadeOut(tween(150)),
-          modifier =
-            Modifier.align(Alignment.BottomCenter)
-              .padding(bottom = LocalBottomDockInset.current + 10.dp),
+            shrinkVertically(tween(200, easing = com.oshostream.app.ui.theme.OshoMotion.ExitEase)) +
+              fadeOut(tween(140, easing = com.oshostream.app.ui.theme.OshoMotion.ExitEase)),
         ) {
-          Surface(
-            color = Color(0xFF191B22).copy(alpha = 0.95f),
-            shape = CircleShape,
-            shadowElevation = 8.dp,
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
-            modifier =
-              Modifier.clip(CircleShape).clickable {
-                coroutineScope.launch { listState.animateScrollToItem(0) }
-              },
+          Row(
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = screenMargin),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Default.ArrowUpward,
-                contentDescription = "Back to top",
-                tint = Color.White,
-                modifier = Modifier.size(14.dp),
+            Text(
+              text = "Cadence",
+              style = OshoTypography.pageTitle,
+              color = CadenceTheme.colors.textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            CadenceIconButton(
+              icon = Icons.Default.Tune,
+              contentDescription = "Customize Home sections",
+              onClick = { showCustomizeHomeSheet = true },
+            )
+            Box {
+              CadenceIconButton(
+                icon = Icons.Default.Notifications,
+                contentDescription = "What's New",
+                onClick = {
+                  showWhatsNewSheet = true
+                  onMarkWhatsNewSeen()
+                },
               )
-              Text(
-                text = "Top",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
+              if (unseenFeedCount > 0) {
+                Box(
+                  modifier =
+                    Modifier.align(Alignment.TopEnd)
+                      .padding(top = 10.dp, end = 10.dp)
+                      .size(7.dp)
+                      .clip(CircleShape)
+                      .background(CadenceTheme.colors.accent)
+                )
+              }
+            }
+            Box(modifier = Modifier.padding(start = 2.dp)) {
+              HeaderInitialsButton(
+                initials = avatarLetter,
+                isSignedIn = authState.status == AuthStatus.SIGNED_IN,
+                contentDescription = "Account, Sync & Profile",
+                onClick = {
+                  onOpenProfileSheet()
+                  showProfileSheet = true
+                },
               )
+              if (authState.status == AuthStatus.SIGNED_IN) {
+                Box(
+                  modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                      .size(11.dp)
+                      .clip(CircleShape)
+                      .background(OshoColors.CanvasObsidian)
+                      .padding(2.dp)
+                      .clip(CircleShape)
+                      .background(
+                        when (authState.syncStatus) {
+                          SyncStatus.SYNCING -> CadenceTheme.colors.textPrimary
+                          SyncStatus.OFFLINE_QUEUED -> CadenceTheme.colors.warning
+                          SyncStatus.ERROR -> CadenceTheme.colors.error
+                          else -> CadenceTheme.colors.success
+                        }
+                      )
+                )
+              }
             }
           }
+        }
+
+        LazyRow(
+          modifier =
+            Modifier.fillMaxWidth().padding(top = if (homeBrandCollapsed) 6.dp else 0.dp, bottom = 2.dp),
+          contentPadding = PaddingValues(horizontal = screenMargin),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          item(key = "hdr_back_to_top") {
+            AnimatedVisibility(
+              visible = showHomeBackToTop,
+              enter = expandHorizontally(tween(180)) + fadeIn(tween(160)),
+              exit = shrinkHorizontally(tween(150)) + fadeOut(tween(120)),
+            ) {
+              Surface(
+                color = Color(0xFF172033),
+                shape = CircleShape,
+                border = BorderStroke(0.8.dp, CadenceTheme.colors.accent.copy(alpha = 0.48f)),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 36.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                      homeBrandCollapsed = false
+                      userHasScrolledHome = false
+                      coroutineScope.launch { listState.animateScrollToItem(0) }
+                    },
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.ArrowUpward,
+                    contentDescription = "Back to top",
+                    tint = CadenceTheme.colors.accent,
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text(
+                    text = "Top",
+                    color = CadenceTheme.colors.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
+          }
+          item(key = "hdr_for_you") {
+            CadenceFilterChip(
+              label = "For you",
+              selected = formatFilter == "all",
+              onClick = {
+                val needLangReset = langFilter != "all"
+                langFilter = "all"
+                formatFilter = "all"
+                if (selectedPodcastCategory != null) onSelectPodcastCategory(null)
+                homeBrandCollapsed = false
+                userHasScrolledHome = false
+                coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+                onSelectHomeGenre("all")
+                if (needLangReset) onSelectLanguage("all")
+              },
+            )
+          }
+          items(
+            listOf("osho" to "Discourses", "channels" to "Podcasts", "books" to "Books"),
+            key = { "hdr_${it.first}" },
+          ) { (key, label) ->
+            CadenceFilterChip(
+              label = label,
+              selected = formatFilter == key,
+              onClick = {
+                val nextFormat = if (formatFilter == key) "all" else key
+                formatFilter = nextFormat
+                if (nextFormat != "channels" && selectedPodcastCategory != null) {
+                  onSelectPodcastCategory(null)
+                }
+                homeBrandCollapsed = false
+                userHasScrolledHome = false
+                coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+              },
+            )
+          }
+          item(key = "hdr_topics") {
+            CadenceFilterChip(
+              label = if (topicsActive) topicsLabel else "Topics",
+              selected = topicsActive,
+              onClick = { showTopicsSheet = true },
+            )
+          }
+        }
+
+        if (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) {
+          LazyRow(
+            contentPadding = PaddingValues(horizontal = screenMargin, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            item(key = "ytm_cat_all") {
+              val allSelected = selectedPodcastCategory == null
+              Surface(
+                color = if (allSelected) OshoColors.TextPrimary else OshoColors.SurfaceCardL1,
+                shape = CircleShape,
+                border =
+                  androidx.compose.foundation.BorderStroke(
+                    0.6.dp,
+                    if (allSelected) OshoColors.TextPrimary else OshoColors.DividerHairline,
+                  ),
+                modifier =
+                  Modifier.clip(CircleShape).clickable {
+                    onSelectPodcastCategory(null)
+                    coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+                  },
+              ) {
+                Text(
+                  text = "All",
+                  color = if (allSelected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                )
+              }
+            }
+            items(recommendations.podcastCategories.take(12), key = { "ytm_cat_${it.id}" }) { cat ->
+              val isSelected = selectedPodcastCategory?.id == cat.id
+              Surface(
+                color = if (isSelected) OshoColors.TextPrimary else OshoColors.SurfaceCardL1,
+                shape = CircleShape,
+                border =
+                  androidx.compose.foundation.BorderStroke(
+                    0.6.dp,
+                    if (isSelected) OshoColors.TextPrimary else OshoColors.DividerHairline,
+                  ),
+                modifier =
+                  Modifier.clip(CircleShape).clickable {
+                    val target = if (isSelected) null else cat
+                    onSelectPodcastCategory(target)
+                    coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+                  },
+              ) {
+                Text(
+                  text = cat.label,
+                  color = if (isSelected) OshoColors.CanvasObsidian else OshoColors.TextSecondary,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.Medium,
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                )
+              }
+            }
+          }
+          if (isLoadingPodcastCategory && selectedPodcastCategory != null) {
+            Text(
+              text = "Loading ${selectedPodcastCategory.label} podcasts...",
+              color = OshoColors.TextTertiary,
+              fontSize = 11.sp,
+              modifier = Modifier.padding(horizontal = screenMargin, vertical = 2.dp),
+            )
+          }
+        }
+        if (selectedHomeGenre != "all" && isLoadingGenreExplore) {
+          Text(
+            text = "Refreshing ${OshoGenreTaxonomy.titleForGenreId(selectedHomeGenre)} talks...",
+            color = OshoColors.TextTertiary,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = screenMargin, vertical = 2.dp),
+          )
         }
       }
     }

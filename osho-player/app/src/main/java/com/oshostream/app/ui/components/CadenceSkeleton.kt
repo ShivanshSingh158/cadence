@@ -148,8 +148,9 @@ fun CadenceSkeletonText(
 fun CadenceSkeletonArtwork(
   modifier: Modifier = Modifier,
   shape: Shape = CadenceTheme.shapes.artwork,
+  tone: Color = CadenceTheme.colors.skeletonSurface,
 ) {
-  CadenceSkeletonBox(modifier = modifier, shape = shape, tone = CadenceTheme.colors.skeletonSurface)
+  CadenceSkeletonBox(modifier = modifier, shape = shape, tone = tone)
 }
 
 @Composable
@@ -377,12 +378,68 @@ fun CadenceSkeletonShelf(
 }
 
 @Composable
+fun CadenceSkeletonMiniResumeDock(modifier: Modifier = Modifier) {
+  val colors = CadenceTheme.colors
+  val dockShape = RoundedCornerShape(16.dp)
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
+        .clip(dockShape)
+        .background(Color.White.copy(alpha = 0.045f))
+        .border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.09f)), dockShape)
+        .clearAndSetSemantics {}
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      CadenceSkeletonBox(
+        modifier = Modifier.size(36.dp),
+        shape = CircleShape,
+        tone = Color.White.copy(alpha = 0.22f),
+      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CadenceSkeletonBox(
+            modifier = Modifier.size(width = 58.dp, height = 9.dp),
+            shape = RoundedCornerShape(4.dp),
+            tone = colors.accent.copy(alpha = 0.30f),
+          )
+          CadenceSkeletonBox(
+            modifier = Modifier.size(width = 36.dp, height = 9.dp),
+            shape = RoundedCornerShape(4.dp),
+            tone = colors.surface2,
+          )
+        }
+        CadenceSkeletonText(
+          height = 13.dp,
+          widthFraction = 0.82f,
+          tone = colors.skeletonTextPrimary,
+        )
+      }
+      CadenceSkeletonBox(
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        tone = Color.White.copy(alpha = 0.09f),
+      )
+    }
+  }
+}
+
+@Composable
 fun CadenceSkeletonChannelEpisodeCard(modifier: Modifier = Modifier, lineIndex: Int = 0) {
   val colors = CadenceTheme.colors
   val titleFrac = if (lineIndex % 2 == 0) 0.92f else 0.78f
-  val secondFrac = if (lineIndex % 2 == 0) 0.66f else 0.54f
-  val metaWidth = if (lineIndex % 2 == 0) 138.dp else 112.dp
-  val cardShape = RoundedCornerShape(12.dp)
+  val secondFrac = if (lineIndex % 2 == 0) 0.64f else 0.50f
+  val metaWidth = if (lineIndex % 2 == 0) 118.dp else 94.dp
+  val cardShape = RoundedCornerShape(14.dp)
 
   Column(
     modifier =
@@ -392,32 +449,34 @@ fun CadenceSkeletonChannelEpisodeCard(modifier: Modifier = Modifier, lineIndex: 
         .padding(horizontal = 16.dp, vertical = 4.dp)
         .clip(cardShape)
         .background(colors.surface1)
-        .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)
+        .border(BorderStroke(0.65.dp, colors.divider.copy(alpha = 0.65f)), cardShape)
+        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)
   ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       CadenceSkeletonArtwork(
-        modifier = Modifier.size(width = 108.dp, height = 68.dp),
+        modifier = Modifier.size(width = 112.dp, height = 64.dp),
         shape = RoundedCornerShape(10.dp),
+        tone = colors.surface2,
       )
       Spacer(modifier = Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         CadenceSkeletonText(
           height = 14.dp,
           widthFraction = titleFrac,
-          tone = colors.skeletonTextPrimary,
+          tone = colors.surface3,
         )
         CadenceSkeletonText(
-          height = 14.dp,
+          height = 13.dp,
           widthFraction = secondFrac,
-          tone = colors.skeletonTextPrimary.copy(alpha = 0.78f),
+          tone = colors.surface2,
         )
       }
     }
     Spacer(modifier = Modifier.height(10.dp))
     CadenceSkeletonBox(
-      modifier = Modifier.width(metaWidth).height(11.dp),
+      modifier = Modifier.width(metaWidth).height(10.dp),
       shape = RoundedCornerShape(4.dp),
-      tone = colors.skeletonTextSecondary,
+      tone = colors.surface2,
     )
     Spacer(modifier = Modifier.height(10.dp))
     Row(
@@ -427,20 +486,20 @@ fun CadenceSkeletonChannelEpisodeCard(modifier: Modifier = Modifier, lineIndex: 
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
       ) {
         repeat(4) {
           CadenceSkeletonBox(
-            modifier = Modifier.size(20.dp),
-            shape = RoundedCornerShape(6.dp),
-            tone = colors.skeletonTextSecondary.copy(alpha = 0.65f),
+            modifier = Modifier.size(18.dp),
+            shape = RoundedCornerShape(5.dp),
+            tone = colors.surface2,
           )
         }
       }
       CadenceSkeletonBox(
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
-        tone = colors.skeletonSurface,
+        tone = colors.surface2,
       )
     }
   }
@@ -451,30 +510,17 @@ fun CadenceSkeletonEditorialControlsAndList(
   isChannel: Boolean,
   modifier: Modifier = Modifier,
   includeCtaRow: Boolean = true,
+  useEpisodeCards: Boolean = isChannel,
   rowCount: Int = 5,
 ) {
   val colors = CadenceTheme.colors
   Column(modifier = modifier.fillMaxWidth().clearAndSetSemantics {}) {
     if (includeCtaRow) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        CadenceSkeletonBox(
-          modifier = Modifier.weight(1f).height(46.dp),
-          shape = CircleShape,
-          tone = colors.skeletonTextPrimary.copy(alpha = 0.85f),
-        )
-        CadenceSkeletonBox(
-          modifier = Modifier.size(46.dp),
-          shape = CircleShape,
-          tone = colors.skeletonSurface,
-        )
-      }
-      Spacer(modifier = Modifier.height(14.dp))
+      CadenceSkeletonMiniResumeDock()
+      Spacer(modifier = Modifier.height(12.dp))
     }
-    // 4-tab strip (Episodes | Shows | About | Similar) matching SeriesDetailScreen
+    // Exact tab strip: 4 tabs (Episodes | Shows | About | Similar) for channels; 2 tabs (Episodes | Similar) for playlists/series
+    val extraTabs = if (isChannel) listOf(44.dp, 40.dp, 46.dp) else listOf(48.dp)
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -484,7 +530,7 @@ fun CadenceSkeletonEditorialControlsAndList(
         CadenceSkeletonBox(
           modifier = Modifier.size(width = 62.dp, height = 14.dp),
           shape = RoundedCornerShape(4.dp),
-          tone = colors.skeletonTextPrimary,
+          tone = colors.surface3,
         )
         CadenceSkeletonBox(
           modifier = Modifier.size(width = 62.dp, height = 2.dp),
@@ -492,16 +538,16 @@ fun CadenceSkeletonEditorialControlsAndList(
           tone = colors.accent.copy(alpha = 0.65f),
         )
       }
-      listOf(44.dp, 40.dp, 46.dp).forEach { w ->
+      extraTabs.forEach { w ->
         CadenceSkeletonBox(
           modifier = Modifier.padding(bottom = 10.dp).size(width = w, height = 14.dp),
           shape = RoundedCornerShape(4.dp),
-          tone = colors.skeletonTextSecondary,
+          tone = colors.surface2,
         )
       }
     }
     HorizontalDivider(color = colors.divider.copy(alpha = 0.55f))
-    // Filter & sort bar (All | Unplayed ... Jump | Newest)
+    // Filter & sort bar (All | Unplayed ... Newest)
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -512,33 +558,23 @@ fun CadenceSkeletonEditorialControlsAndList(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         CadenceSkeletonBox(
-          modifier = Modifier.size(width = 44.dp, height = 28.dp),
+          modifier = Modifier.size(width = 40.dp, height = 28.dp),
           shape = CircleShape,
-          tone = colors.skeletonSurface,
+          tone = colors.surface2,
         )
         CadenceSkeletonBox(
           modifier = Modifier.size(width = 62.dp, height = 13.dp),
           shape = RoundedCornerShape(4.dp),
-          tone = colors.skeletonTextSecondary,
+          tone = colors.surface2,
         )
       }
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        CadenceSkeletonBox(
-          modifier = Modifier.size(width = 44.dp, height = 13.dp),
-          shape = RoundedCornerShape(4.dp),
-          tone = colors.skeletonTextSecondary,
-        )
-        CadenceSkeletonBox(
-          modifier = Modifier.size(width = 56.dp, height = 13.dp),
-          shape = RoundedCornerShape(4.dp),
-          tone = colors.skeletonTextSecondary,
-        )
-      }
+      CadenceSkeletonBox(
+        modifier = Modifier.size(width = 58.dp, height = 13.dp),
+        shape = RoundedCornerShape(4.dp),
+        tone = colors.surface2,
+      )
     }
-    if (isChannel) {
+    if (useEpisodeCards) {
       repeat(rowCount.coerceAtLeast(1)) { idx ->
         CadenceSkeletonChannelEpisodeCard(lineIndex = idx)
       }
@@ -554,52 +590,61 @@ fun CadenceSkeletonHero(
   modifier: Modifier = Modifier,
   includeRows: Boolean = true,
   rowCount: Int = 5,
+  useEpisodeCards: Boolean = (variant == SkeletonHeroVariant.CHANNEL),
 ) {
   val colors = CadenceTheme.colors
   val spacing = CadenceTheme.spacing
 
   if (variant == SkeletonHeroVariant.CHANNEL || variant == SkeletonHeroVariant.SERIES) {
     val isChannel = variant == SkeletonHeroVariant.CHANNEL
-    val artSize = if (isChannel) 76.dp else 84.dp
-    val artShape = if (isChannel) CircleShape else RoundedCornerShape(14.dp)
-    Column(
-      modifier =
-        modifier.fillMaxWidth().semantics(mergeDescendants = false) {
-          contentDescription = "Loading details"
-        }
-    ) {
-      Row(
+    val artModifier =
+      if (isChannel) Modifier.size(72.dp) else Modifier.size(width = 100.dp, height = 58.dp)
+    val artShape = if (isChannel) CircleShape else RoundedCornerShape(10.dp)
+    ProvideSkeletonShimmerClock {
+      Column(
         modifier =
-          Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          modifier.fillMaxWidth().semantics(mergeDescendants = false) {
+            contentDescription = "Loading details"
+          }
       ) {
-        CadenceSkeletonArtwork(modifier = Modifier.size(artSize), shape = artShape)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-          CadenceSkeletonText(
-            height = 20.dp,
-            widthFraction = 0.78f,
-            tone = colors.skeletonTextPrimary,
+        Row(
+          modifier =
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CadenceSkeletonArtwork(
+            modifier = artModifier,
+            shape = artShape,
+            tone = colors.surface2,
           )
-          CadenceSkeletonText(
-            height = 13.dp,
-            widthFraction = 0.60f,
-            tone = colors.skeletonTextSecondary,
+          Spacer(modifier = Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            CadenceSkeletonText(
+              height = 20.dp,
+              widthFraction = 0.78f,
+              tone = colors.surface3,
+            )
+            CadenceSkeletonText(
+              height = 13.dp,
+              widthFraction = 0.60f,
+              tone = colors.surface2,
+            )
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          CadenceSkeletonBox(
+            modifier = Modifier.size(width = 76.dp, height = 34.dp),
+            shape = CircleShape,
+            tone = colors.surface2,
           )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        CadenceSkeletonBox(
-          modifier = Modifier.size(width = 76.dp, height = 34.dp),
-          shape = CircleShape,
-          tone = colors.skeletonSurface,
-        )
-      }
-      if (includeRows) {
-        CadenceSkeletonEditorialControlsAndList(
-          isChannel = isChannel,
-          includeCtaRow = true,
-          rowCount = rowCount,
-        )
+        if (includeRows) {
+          CadenceSkeletonEditorialControlsAndList(
+            isChannel = isChannel,
+            useEpisodeCards = useEpisodeCards,
+            includeCtaRow = true,
+            rowCount = rowCount,
+          )
+        }
       }
     }
     return
@@ -746,11 +791,15 @@ fun CadenceSkeletonListeningJournal(modifier: Modifier = Modifier) {
         },
       verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
+      // Continue listening + compact Listen later bar matching above-the-fold Home layout
+      CadenceSkeletonMediaList(count = 2, variant = SkeletonMediaVariant.VIDEO, showProgress = true)
+
       // Edge-to-edge full-bleed Featured stage + creator footer row
       Column(modifier = Modifier.fillMaxWidth()) {
         CadenceSkeletonArtwork(
           modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
           shape = RoundedCornerShape(0.dp),
+          tone = colors.surface2,
         )
         Row(
           modifier =
@@ -758,7 +807,11 @@ fun CadenceSkeletonListeningJournal(modifier: Modifier = Modifier) {
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          CadenceSkeletonArtwork(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(6.dp))
+          CadenceSkeletonArtwork(
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            tone = colors.surface2,
+          )
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             CadenceSkeletonText(
               height = 16.dp,
@@ -772,10 +825,6 @@ fun CadenceSkeletonListeningJournal(modifier: Modifier = Modifier) {
             )
           }
         }
-        HorizontalDivider(
-          modifier = Modifier.padding(horizontal = spacing.space16),
-          color = colors.divider.copy(alpha = 0.45f),
-        )
       }
 
       // Watch & listen (16:9 cards)
@@ -959,77 +1008,32 @@ fun CadenceSkeletonSearchResults(modifier: Modifier = Modifier) {
         },
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Column(
+      // Search filter chips row (All | Videos | Channels | Playlists)
+      Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space16),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        CadenceSkeletonText(
-          height = 15.dp,
-          widthFraction = 0.28f,
-          tone = colors.skeletonTextPrimary,
-        )
-        Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .clip(CadenceTheme.shapes.card)
-              .background(colors.surface1)
-              .border(BorderStroke(0.65.dp, colors.divider), CadenceTheme.shapes.card)
-              .padding(14.dp)
-              .clearAndSetSemantics {},
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          CadenceSkeletonArtwork(modifier = Modifier.size(64.dp), shape = RoundedCornerShape(10.dp))
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CadenceSkeletonText(
-              height = 10.dp,
-              widthFraction = 0.34f,
-              tone = colors.skeletonTextSecondary,
-            )
-            CadenceSkeletonText(
-              height = 16.dp,
-              widthFraction = 0.82f,
-              tone = colors.skeletonTextPrimary,
-            )
-            CadenceSkeletonText(
-              height = 12.dp,
-              widthFraction = 0.52f,
-              tone = colors.skeletonTextSecondary,
-            )
-          }
+        listOf(44.dp, 68.dp, 82.dp, 76.dp).forEach { w ->
           CadenceSkeletonBox(
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(width = w, height = 32.dp),
             shape = CircleShape,
-            tone = colors.skeletonSurface,
+            tone = colors.surface2,
           )
         }
       }
       Column(modifier = Modifier.fillMaxWidth()) {
-        CadenceSkeletonText(
-          height = 15.dp,
-          widthFraction = 0.42f,
-          tone = colors.skeletonTextPrimary,
-          modifier = Modifier.padding(horizontal = spacing.space16, vertical = 4.dp),
-        )
         CadenceSkeletonMediaRow(
           variant = SkeletonMediaVariant.CHANNEL,
           lineIndex = 0,
-          showDivider = true,
+          showDivider = false,
         )
       }
-      Column(modifier = Modifier.fillMaxWidth()) {
-        CadenceSkeletonText(
-          height = 15.dp,
-          widthFraction = 0.48f,
-          tone = colors.skeletonTextPrimary,
-          modifier = Modifier.padding(horizontal = spacing.space16, vertical = 4.dp),
-        )
-        CadenceSkeletonMediaList(
-          count = 5,
-          variant = SkeletonMediaVariant.TALK,
-          showDividers = true,
-        )
-      }
+      // YouTube-style 16:9 video & playlist search rows
+      CadenceSkeletonMediaList(
+        count = 5,
+        variant = SkeletonMediaVariant.VIDEO,
+        showDividers = false,
+      )
     }
   }
 }

@@ -412,6 +412,12 @@ fun SeriesDetailScreen(
       if (isLoading) {
         if (seedSeries != null) {
           val seedIsChannel = seedSeries.sourceType == ContentSource.YOUTUBE_CHANNEL
+          val seedIsYouTubeCollection =
+            seedIsChannel ||
+              seedSeries.sourceType == ContentSource.YOUTUBE_PLAYLIST ||
+              seedSeries.sourceType == ContentSource.YOUTUBE_VIDEO ||
+              seedSeries.slug.startsWith("yt") ||
+              seedSeries.slug.startsWith("rss:")
           val seedIsBook =
             seedSeries.sourceType == ContentSource.YOUTUBE_VIDEO ||
               seedSeries.slug.startsWith("yts:")
@@ -432,8 +438,24 @@ fun SeriesDetailScreen(
                   .statusBarsPadding()
                   .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 14.dp)
             ) {
-              val artCorner = if (seedIsChannel) 999 else 14
-              val artShape = if (seedIsChannel) CircleShape else RoundedCornerShape(14.dp)
+              val artCorner =
+                when {
+                  seedIsChannel -> 999
+                  seedIsYouTubeCollection -> 10
+                  else -> 14
+                }
+              val artShape =
+                when {
+                  seedIsChannel -> CircleShape
+                  seedIsYouTubeCollection -> RoundedCornerShape(10.dp)
+                  else -> RoundedCornerShape(14.dp)
+                }
+              val artModifier =
+                if (seedIsYouTubeCollection && !seedIsChannel) {
+                  Modifier.size(width = 100.dp, height = 58.dp)
+                } else {
+                  Modifier.size(72.dp)
+                }
               val cleanSeedTitle = DisplayMetaFormatter.sanitizeTitle(seedSeries.title)
               val seedCreator =
                 seedSeries.channelName?.takeIf {
@@ -445,7 +467,7 @@ fun SeriesDetailScreen(
               ) {
                 Box(
                   modifier =
-                    Modifier.size(76.dp)
+                    artModifier
                       .clip(artShape)
                       .border(0.8.dp, OshoColors.DividerHairline, artShape)
                 ) {
@@ -462,9 +484,9 @@ fun SeriesDetailScreen(
                   Text(
                     text = cleanSeedTitle,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 25.sp,
+                    lineHeight = 24.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -483,22 +505,37 @@ fun SeriesDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
+                Spacer(modifier = Modifier.width(10.dp))
+                Surface(
+                  color = Color.White.copy(alpha = 0.08f),
+                  shape = CircleShape,
+                  border = androidx.compose.foundation.BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+                  modifier = Modifier.size(width = 76.dp, height = 34.dp),
+                ) {}
               }
             }
             if (rememberDelayedSkeletonVisible(pending = true)) {
-              CadenceSkeletonEditorialControlsAndList(
-                isChannel = seedIsChannel,
-                includeCtaRow = true,
-                rowCount = 5,
-              )
+              com.oshostream.app.ui.components.ProvideSkeletonShimmerClock {
+                CadenceSkeletonEditorialControlsAndList(
+                  isChannel = seedIsChannel,
+                  useEpisodeCards = seedIsYouTubeCollection,
+                  includeCtaRow = true,
+                  rowCount = 4,
+                )
+              }
             }
           }
         } else {
           val skeletonIsChannel = activeSeriesSlug.startsWith("ytch:")
+          val skeletonUsesEpisodeCards =
+            skeletonIsChannel ||
+              activeSeriesSlug.startsWith("yt") ||
+              activeSeriesSlug.startsWith("rss:")
           if (rememberDelayedSkeletonVisible(pending = true)) {
             CadenceSkeletonHero(
               variant =
                 if (skeletonIsChannel) SkeletonHeroVariant.CHANNEL else SkeletonHeroVariant.SERIES,
+              useEpisodeCards = skeletonUsesEpisodeCards,
               modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 54.dp),
             )
           }

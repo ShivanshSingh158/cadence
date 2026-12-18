@@ -1,0 +1,1600 @@
+{
+  "format": "opencalque",
+  "version": 5,
+  "id": "doc_rmdj3i2yuy",
+  "name": "Plot 1 — First Floor Only (+13'-6\")",
+  "unit": "mm",
+  "layers": {
+    "layer_1": {
+      "id": "layer_1",
+      "name": "Layer 1",
+      "order": "a0"
+    },
+    "lay_walls": {
+      "id": "lay_walls",
+      "name": "Walls & Columns",
+      "order": "a1",
+      "color": "#1f2937"
+    },
+    "lay_openings": {
+      "id": "lay_openings",
+      "name": "Doors & Windows",
+      "order": "a2",
+      "color": "#2563eb"
+    },
+    "lay_furn": {
+      "id": "lay_furn",
+      "name": "Furniture & Fixtures",
+      "order": "a3",
+      "color": "#6b7280"
+    },
+    "lay_dims": {
+      "id": "lay_dims",
+      "name": "Dimensions & Notes",
+      "order": "a4",
+      "color": "#0f766e"
+    },
+    "lay_site": {
+      "id": "lay_site",
+      "name": "Site, Louvers & Cutouts",
+      "order": "a5",
+      "color": "#16a34a"
+    }
+  },
+  "nodes": {
+    "page_1": {
+      "id": "page_1",
+      "name": "Page 1",
+      "parent": null,
+      "order": "a0",
+      "type": "page"
+    },
+    "ff_w_rear": {
+      "id": "ff_w_rear",
+      "parent": "page_1",
+      "order": "a0",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 57.15
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 57.15
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_left": {
+      "id": "ff_w_left",
+      "parent": "page_1",
+      "order": "a1",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 57.15
+      },
+      "b": {
+        "x": 57.15,
+        "y": 17272
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_right_bldg": {
+      "id": "ff_w_right_bldg",
+      "parent": "page_1",
+      "order": "a2",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 7518.4,
+        "y": 57.15
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 7937.5
+      },
+      "thickness": 203.2,
+      "material": "mat_aac",
+      "height": 3352.8
+    },
+    "ff_w_right_void": {
+      "id": "ff_w_right_void",
+      "parent": "page_1",
+      "order": "a3",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 7518.4,
+        "y": 7937.5
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 12531.65
+      },
+      "thickness": 203.2,
+      "material": "mat_terracotta",
+      "height": 3352.8
+    },
+    "ff_w_right_front": {
+      "id": "ff_w_right_front",
+      "parent": "page_1",
+      "order": "a4",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 7518.4,
+        "y": 12531.65
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 15900.4
+      },
+      "thickness": 203.2,
+      "material": "mat_aac",
+      "height": 3352.8
+    },
+    "ff_w_right_bal": {
+      "id": "ff_w_right_bal",
+      "parent": "page_1",
+      "order": "a5",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 7518.4,
+        "y": 15900.4
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 17272
+      },
+      "thickness": 203.2,
+      "material": "mat_aac",
+      "height": 1050
+    },
+    "ff_w_front_bal": {
+      "id": "ff_w_front_bal",
+      "parent": "page_1",
+      "order": "a6",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 17272
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 17272
+      },
+      "thickness": 203.2,
+      "material": "mat_aac",
+      "height": 1050
+    },
+    "ff_w_front_bldg": {
+      "id": "ff_w_front_bldg",
+      "parent": "page_1",
+      "order": "a7",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 15900.4
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 15900.4
+      },
+      "thickness": 203.2,
+      "material": "mat_aac",
+      "height": 3352.8
+    },
+    "n_bkuo7hr6l2": {
+      "id": "n_bkuo7hr6l2",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "a8",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 614.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_1raio812w3": {
+      "id": "n_1raio812w3",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "a9",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 1164.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_30wt3ex99v": {
+      "id": "n_30wt3ex99v",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aA",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 1714.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_z11zi94c4a": {
+      "id": "n_z11zi94c4a",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aB",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 2264.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_b97s9mwkwe": {
+      "id": "n_b97s9mwkwe",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aC",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 2814.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_ihta4m6bnr": {
+      "id": "n_ihta4m6bnr",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aD",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 3364.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_opwrsjvjle": {
+      "id": "n_opwrsjvjle",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aE",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 3914.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_ceifk285hd": {
+      "id": "n_ceifk285hd",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aF",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 4464.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_4uq5squ0pi": {
+      "id": "n_4uq5squ0pi",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aG",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 5014.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_juas5mbbom": {
+      "id": "n_juas5mbbom",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aH",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 5564.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_d32vxz6gbr": {
+      "id": "n_d32vxz6gbr",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aI",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 6114.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_cxx5u5hg6f": {
+      "id": "n_cxx5u5hg6f",
+      "name": "WPC-Louver",
+      "parent": "page_1",
+      "order": "aJ",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 50,
+        "depth": 120,
+        "height": 3352.8
+      },
+      "x": 6664.3,
+      "y": 17272,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "ff_w_bro_f": {
+      "id": "ff_w_bro_f",
+      "parent": "page_1",
+      "order": "aK",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 5657.85
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 5657.85
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_bro_suite": {
+      "id": "ff_w_bro_suite",
+      "parent": "page_1",
+      "order": "aL",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 4743.45,
+        "y": 57.15
+      },
+      "b": {
+        "x": 4743.45,
+        "y": 2609.85
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_wash_wic": {
+      "id": "ff_w_wash_wic",
+      "parent": "page_1",
+      "order": "aM",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 4743.45,
+        "y": 2609.85
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 2609.85
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_sis_r": {
+      "id": "ff_w_sis_r",
+      "parent": "page_1",
+      "order": "aN",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 3981.45,
+        "y": 13950
+      },
+      "b": {
+        "x": 3981.45,
+        "y": 15900.4
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_sis_back": {
+      "id": "ff_w_sis_back",
+      "parent": "page_1",
+      "order": "aO",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 57.15,
+        "y": 12531.65
+      },
+      "b": {
+        "x": 3981.45,
+        "y": 12531.65
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_sis_bath_t": {
+      "id": "ff_w_sis_bath_t",
+      "parent": "page_1",
+      "order": "aP",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 3981.45,
+        "y": 13950
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 13950
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_cutout_rail": {
+      "id": "ff_w_cutout_rail",
+      "parent": "page_1",
+      "order": "aQ",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 4438.65,
+        "y": 7937.5
+      },
+      "b": {
+        "x": 4438.65,
+        "y": 12531.65
+      },
+      "thickness": 60,
+      "material": "mat_glass",
+      "height": 1050
+    },
+    "n_562zbar6h2": {
+      "id": "n_562zbar6h2",
+      "name": "Rail-Post-V1",
+      "parent": "page_1",
+      "order": "aR",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 4438.65,
+      "y": 7997.5,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_0jqph0g1j8": {
+      "id": "n_0jqph0g1j8",
+      "name": "Rail-Post-V2",
+      "parent": "page_1",
+      "order": "aS",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 4438.65,
+      "y": 10234.58,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_wygn5i6fkc": {
+      "id": "n_wygn5i6fkc",
+      "name": "Rail-Post-V3",
+      "parent": "page_1",
+      "order": "aT",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 4438.65,
+      "y": 12471.65,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "ff_w_sis_bridge": {
+      "id": "ff_w_sis_bridge",
+      "parent": "page_1",
+      "order": "aU",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 3981.45,
+        "y": 12531.65
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 12531.65
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_guest_l": {
+      "id": "ff_w_guest_l",
+      "parent": "page_1",
+      "order": "aV",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 4438.65,
+        "y": 5657.85
+      },
+      "b": {
+        "x": 4438.65,
+        "y": 7937.5
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "ff_w_guest_b": {
+      "id": "ff_w_guest_b",
+      "parent": "page_1",
+      "order": "aW",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 4438.65,
+        "y": 7937.5
+      },
+      "b": {
+        "x": 7518.4,
+        "y": 7937.5
+      },
+      "thickness": 114.3,
+      "material": "mat_brick",
+      "height": 3352.8
+    },
+    "n_2say9scs7q": {
+      "id": "n_2say9scs7q",
+      "parent": "page_1",
+      "order": "aX",
+      "layer": "lay_site",
+      "type": "divider",
+      "a": {
+        "x": 3219.45,
+        "y": 5657.85
+      },
+      "b": {
+        "x": 3219.45,
+        "y": 12531.65
+      }
+    },
+    "ff_stair_rail_w": {
+      "id": "ff_stair_rail_w",
+      "parent": "page_1",
+      "order": "aY",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 1448,
+        "y": 8822
+      },
+      "b": {
+        "x": 1448,
+        "y": 10982
+      },
+      "thickness": 60,
+      "material": "mat_glass",
+      "height": 1050
+    },
+    "ff_stair_rail_n": {
+      "id": "ff_stair_rail_n",
+      "parent": "page_1",
+      "order": "aZ",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 1448,
+        "y": 8822
+      },
+      "b": {
+        "x": 3190,
+        "y": 8822
+      },
+      "thickness": 60,
+      "material": "mat_glass",
+      "height": 1050
+    },
+    "ff_stair_rail_e": {
+      "id": "ff_stair_rail_e",
+      "parent": "page_1",
+      "order": "aa",
+      "layer": "lay_walls",
+      "type": "wall",
+      "a": {
+        "x": 3190,
+        "y": 8822
+      },
+      "b": {
+        "x": 3190,
+        "y": 10982
+      },
+      "thickness": 60,
+      "material": "mat_glass",
+      "height": 1050
+    },
+    "n_84mdi7kukc": {
+      "id": "n_84mdi7kukc",
+      "name": "Rail-Post-S1",
+      "parent": "page_1",
+      "order": "ab",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 1448,
+      "y": 8822,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_sa2uv7sx7q": {
+      "id": "n_sa2uv7sx7q",
+      "name": "Rail-Post-S2",
+      "parent": "page_1",
+      "order": "ac",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 3190,
+      "y": 8822,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_y4k201ywjw": {
+      "id": "n_y4k201ywjw",
+      "name": "Rail-Post-S3",
+      "parent": "page_1",
+      "order": "ad",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 1448,
+      "y": 10982,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_nbnxpdtvc3": {
+      "id": "n_nbnxpdtvc3",
+      "name": "Rail-Post-S4",
+      "parent": "page_1",
+      "order": "ae",
+      "layer": "lay_walls",
+      "type": "parametric",
+      "kind": "arch.column",
+      "props": {
+        "width": 60,
+        "depth": 60,
+        "height": 1080
+      },
+      "x": 3190,
+      "y": 10982,
+      "rotation": 0,
+      "material": "mat_wpc"
+    },
+    "n_r9tpu371bw": {
+      "id": "n_r9tpu371bw",
+      "name": "Double-Height Cutout",
+      "parent": "page_1",
+      "order": "af",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.slabopening",
+      "props": {
+        "type": "Floor opening",
+        "width": 2778,
+        "length": 4394
+      },
+      "x": 5927.73,
+      "y": 10234.58,
+      "rotation": 0
+    },
+    "n_1z89sw8qqf": {
+      "id": "n_1z89sw8qqf",
+      "name": "Stairwell Cutout",
+      "parent": "page_1",
+      "order": "ag",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.slabopening",
+      "props": {
+        "type": "Floor opening",
+        "width": 1740,
+        "length": 2220
+      },
+      "x": 2318,
+      "y": 9902,
+      "rotation": 0
+    },
+    "n_r3c26tewmf": {
+      "id": "n_r3c26tewmf",
+      "name": "Front Louvered Balcony",
+      "parent": "page_1",
+      "order": "ah",
+      "type": "room",
+      "x": 3810,
+      "y": 16673.6,
+      "material": "mat_porch"
+    },
+    "n_o38ozxr3s7": {
+      "id": "n_o38ozxr3s7",
+      "name": "Bedroom 2",
+      "parent": "page_1",
+      "order": "ai",
+      "type": "room",
+      "x": 2019.3,
+      "y": 14193.8,
+      "material": "mat_tile"
+    },
+    "n_1l4kv50irz": {
+      "id": "n_1l4kv50irz",
+      "name": "Bathroom 2",
+      "parent": "page_1",
+      "order": "aj",
+      "type": "room",
+      "x": 5727.7,
+      "y": 14874.4,
+      "material": "mat_tile"
+    },
+    "n_kz1d26229z": {
+      "id": "n_kz1d26229z",
+      "name": "Double-Height Void",
+      "parent": "page_1",
+      "order": "ak",
+      "type": "room",
+      "x": 5927.73,
+      "y": 10234.58,
+      "material": "mat_tile"
+    },
+    "n_y9y92am0e7": {
+      "id": "n_y9y92am0e7",
+      "name": "Bedroom 4 / Office",
+      "parent": "page_1",
+      "order": "al",
+      "type": "room",
+      "x": 5927.73,
+      "y": 7226.25,
+      "material": "mat_tile"
+    },
+    "n_c0t9idvcd1": {
+      "id": "n_c0t9idvcd1",
+      "name": "Gallery Bridge",
+      "parent": "page_1",
+      "order": "am",
+      "type": "room",
+      "x": 3800.48,
+      "y": 9151.9,
+      "material": "mat_tile"
+    },
+    "n_p2wg12vtdm": {
+      "id": "n_p2wg12vtdm",
+      "name": "Family Lounge & Stairs",
+      "parent": "page_1",
+      "order": "an",
+      "type": "room",
+      "x": 1614.3,
+      "y": 7315,
+      "material": "mat_tile"
+    },
+    "n_nskvkng920": {
+      "id": "n_nskvkng920",
+      "name": "Bedroom 3 (Master)",
+      "parent": "page_1",
+      "order": "ao",
+      "type": "room",
+      "x": 2550.3,
+      "y": 3514.3,
+      "material": "mat_tile"
+    },
+    "n_04br2qgtxy": {
+      "id": "n_04br2qgtxy",
+      "name": "Bathroom 3",
+      "parent": "page_1",
+      "order": "ap",
+      "type": "room",
+      "x": 5958.7,
+      "y": 1464.3,
+      "material": "mat_tile"
+    },
+    "n_f8626hvv52": {
+      "id": "n_f8626hvv52",
+      "name": "FF-D-FrontBal",
+      "parent": "page_1",
+      "order": "aq",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 1800,
+        "height": 2250,
+        "type": "Sliding"
+      },
+      "x": 1114.3,
+      "y": 15900.4,
+      "rotation": 0
+    },
+    "n_xzayhdvnhd": {
+      "id": "n_xzayhdvnhd",
+      "name": "FF-D-Bed2",
+      "parent": "page_1",
+      "order": "ar",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 914,
+        "height": 2100,
+        "type": "Single",
+        "hinge": "Left",
+        "flip": true
+      },
+      "x": 2881.45,
+      "y": 12531.65,
+      "rotation": 0
+    },
+    "n_bcolhrwgg6": {
+      "id": "n_bcolhrwgg6",
+      "name": "FF-D-Bath2",
+      "parent": "page_1",
+      "order": "as",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 762,
+        "height": 2100,
+        "type": "Single",
+        "hinge": "Right",
+        "flip": false
+      },
+      "x": 4588.6,
+      "y": 13950,
+      "rotation": 0
+    },
+    "n_leofd033er": {
+      "id": "n_leofd033er",
+      "name": "FF-D-Bed3",
+      "parent": "page_1",
+      "order": "at",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 914,
+        "height": 2100,
+        "type": "Single",
+        "hinge": "Right",
+        "flip": true
+      },
+      "x": 2936.3,
+      "y": 5657.85,
+      "rotation": 0
+    },
+    "n_bl314ivc6p": {
+      "id": "n_bl314ivc6p",
+      "name": "FF-D-Wash",
+      "parent": "page_1",
+      "order": "au",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 762,
+        "height": 2100,
+        "type": "Single",
+        "hinge": "Left",
+        "flip": true
+      },
+      "x": 5250.6,
+      "y": 2609.85,
+      "rotation": 0
+    },
+    "n_t5q6arvihz": {
+      "id": "n_t5q6arvihz",
+      "name": "FF-D-Guest",
+      "parent": "page_1",
+      "order": "av",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.door",
+      "props": {
+        "width": 914,
+        "height": 2100,
+        "type": "Single",
+        "hinge": "Left"
+      },
+      "x": 4438.65,
+      "y": 6165,
+      "rotation": 90
+    },
+    "n_d2ze3wdnbo": {
+      "id": "n_d2ze3wdnbo",
+      "name": "FF-W-GuestVoid",
+      "parent": "page_1",
+      "order": "aw",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 1500,
+        "height": 1500,
+        "sillHeight": 750,
+        "panes": 2,
+        "type": "Fixed"
+      },
+      "x": 5177.73,
+      "y": 7937.5,
+      "rotation": 0
+    },
+    "n_gfegfk4qsx": {
+      "id": "n_gfegfk4qsx",
+      "name": "FF-W-DoubleHt",
+      "parent": "page_1",
+      "order": "ax",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 2400,
+        "height": 2100,
+        "sillHeight": 450,
+        "panes": 3,
+        "type": "Fixed"
+      },
+      "x": 7518.4,
+      "y": 8537.5,
+      "rotation": 90
+    },
+    "n_f32o969lga": {
+      "id": "n_f32o969lga",
+      "name": "FF-W-Gallery",
+      "parent": "page_1",
+      "order": "ay",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 1600,
+        "height": 1500,
+        "sillHeight": 750,
+        "panes": 2,
+        "type": "Casement"
+      },
+      "x": 7518.4,
+      "y": 6300.7,
+      "rotation": 90
+    },
+    "n_kbeelx4g4s": {
+      "id": "n_kbeelx4g4s",
+      "name": "FF-W-Nook",
+      "parent": "page_1",
+      "order": "az",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 1200,
+        "height": 1500,
+        "sillHeight": 750,
+        "panes": 2,
+        "type": "Casement"
+      },
+      "x": 7518.4,
+      "y": 4607.7,
+      "rotation": 90
+    },
+    "n_d274p0qe8z": {
+      "id": "n_d274p0qe8z",
+      "name": "FF-V-Wash",
+      "parent": "page_1",
+      "order": "b00",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 762,
+        "height": 600,
+        "sillHeight": 1650,
+        "panes": 1,
+        "type": "Tilt and turn"
+      },
+      "x": 7518.4,
+      "y": 714.3,
+      "rotation": 90
+    },
+    "n_0cqqcnzfpd": {
+      "id": "n_0cqqcnzfpd",
+      "name": "FF-V-Bath2",
+      "parent": "page_1",
+      "order": "b01",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 762,
+        "height": 600,
+        "sillHeight": 1650,
+        "panes": 1,
+        "type": "Tilt and turn"
+      },
+      "x": 7518.4,
+      "y": 14500,
+      "rotation": 90
+    },
+    "n_8boaynojts": {
+      "id": "n_8boaynojts",
+      "name": "FF-W-Dress2",
+      "parent": "page_1",
+      "order": "b02",
+      "layer": "lay_openings",
+      "type": "parametric",
+      "kind": "arch.window",
+      "props": {
+        "width": 1000,
+        "height": 1500,
+        "sillHeight": 750,
+        "panes": 2,
+        "type": "Casement"
+      },
+      "x": 7518.4,
+      "y": 12788.8,
+      "rotation": 90
+    },
+    "n_4hsa2vojwg": {
+      "id": "n_4hsa2vojwg",
+      "name": "FF-U-Stair",
+      "parent": "page_1",
+      "order": "b03",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.stair.u",
+      "props": {
+        "width": 800,
+        "steps": 18,
+        "tread": 170,
+        "gap": 60,
+        "turn": "Right",
+        "structure": "Stringers",
+        "height": 3352.8,
+        "numbered": true
+      },
+      "x": 1487.8,
+      "y": 10995.32,
+      "rotation": 0
+    },
+    "n_idyijxer21": {
+      "id": "n_idyijxer21",
+      "parent": "page_1",
+      "order": "b04",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "out.shrub",
+      "props": {
+        "diameter": 500
+      },
+      "x": 514.3,
+      "y": 16822,
+      "rotation": 0
+    },
+    "n_zammg6sts3": {
+      "id": "n_zammg6sts3",
+      "name": "Bed 2",
+      "parent": "page_1",
+      "order": "b05",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "furn.bed",
+      "props": {
+        "width": 1600,
+        "length": 2000
+      },
+      "x": 464.3,
+      "y": 12588.8,
+      "rotation": 0
+    },
+    "n_32f4e17unf": {
+      "id": "n_32f4e17unf",
+      "parent": "page_1",
+      "order": "b06",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.bedside",
+      "props": {
+        "width": 450,
+        "depth": 400
+      },
+      "x": 2164.3,
+      "y": 12588.8,
+      "rotation": 0
+    },
+    "n_alne8dw0of": {
+      "id": "n_alne8dw0of",
+      "parent": "page_1",
+      "order": "b07",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.wardrobe",
+      "props": {
+        "width": 2850,
+        "depth": 580,
+        "doors": 4,
+        "opening": "Sliding"
+      },
+      "x": 4238.6,
+      "y": 12588.8,
+      "rotation": 0
+    },
+    "n_tco8fxibio": {
+      "id": "n_tco8fxibio",
+      "parent": "page_1",
+      "order": "b08",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.toilet",
+      "props": {
+        "width": 380,
+        "depth": 680
+      },
+      "x": 6966.8,
+      "y": 14050,
+      "rotation": 0
+    },
+    "n_wt0i7l4syj": {
+      "id": "n_wt0i7l4syj",
+      "parent": "page_1",
+      "order": "b09",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.washbasin",
+      "props": {
+        "width": 800,
+        "depth": 460,
+        "below": "Drawers"
+      },
+      "x": 4038.6,
+      "y": 15548.8,
+      "rotation": -90
+    },
+    "n_s3a8tu6s4j": {
+      "id": "n_s3a8tu6s4j",
+      "parent": "page_1",
+      "order": "b0A",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.showertray",
+      "props": {
+        "width": 950,
+        "depth": 900
+      },
+      "x": 6466.8,
+      "y": 14898.8,
+      "rotation": 0
+    },
+    "n_wfvjrldrnw": {
+      "id": "n_wfvjrldrnw",
+      "name": "Reading Chair",
+      "parent": "page_1",
+      "order": "b0B",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.armchair",
+      "props": {
+        "width": 750,
+        "depth": 750
+      },
+      "x": 314.3,
+      "y": 5865,
+      "rotation": 0
+    },
+    "n_tfys3dm1zw": {
+      "id": "n_tfys3dm1zw",
+      "name": "Lounge Sofa",
+      "parent": "page_1",
+      "order": "b0C",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.sofa",
+      "props": {
+        "width": 1650,
+        "depth": 800,
+        "seats": 2
+      },
+      "x": 114.3,
+      "y": 8365,
+      "rotation": -90
+    },
+    "n_zmrvw4mvi5": {
+      "id": "n_zmrvw4mvi5",
+      "name": "Lounge Coffee Table",
+      "parent": "page_1",
+      "order": "b0D",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.sideboard",
+      "props": {
+        "width": 500,
+        "depth": 850,
+        "doors": 2
+      },
+      "x": 1314.3,
+      "y": 7165,
+      "rotation": 0
+    },
+    "n_5pfvsukmuz": {
+      "id": "n_5pfvsukmuz",
+      "name": "Office Sofa",
+      "parent": "page_1",
+      "order": "b0E",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.sofa",
+      "props": {
+        "width": 1550,
+        "depth": 780,
+        "seats": 2
+      },
+      "x": 5666.8,
+      "y": 5715,
+      "rotation": 0
+    },
+    "n_bzjuu4bxpo": {
+      "id": "n_bzjuu4bxpo",
+      "parent": "page_1",
+      "order": "b0F",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.desk",
+      "props": {
+        "width": 1150,
+        "depth": 550
+      },
+      "x": 7416.8,
+      "y": 6665,
+      "rotation": 90
+    },
+    "n_9joduz2n43": {
+      "id": "n_9joduz2n43",
+      "parent": "page_1",
+      "order": "b0G",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.officechair",
+      "props": {},
+      "x": 6516.8,
+      "y": 7215,
+      "rotation": 90
+    },
+    "n_up8emad1cd": {
+      "id": "n_up8emad1cd",
+      "name": "King Bed",
+      "parent": "page_1",
+      "order": "b0H",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "furn.bed",
+      "props": {
+        "width": 1830,
+        "length": 2030
+      },
+      "x": 1514.3,
+      "y": 114.3,
+      "rotation": 0
+    },
+    "n_i5sggukt06": {
+      "id": "n_i5sggukt06",
+      "parent": "page_1",
+      "order": "b0I",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.bedside",
+      "props": {
+        "width": 450,
+        "depth": 400
+      },
+      "x": 964.3,
+      "y": 114.3,
+      "rotation": 0
+    },
+    "n_0mxhnyje6p": {
+      "id": "n_0mxhnyje6p",
+      "parent": "page_1",
+      "order": "b0J",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.bedside",
+      "props": {
+        "width": 450,
+        "depth": 400
+      },
+      "x": 3444.3,
+      "y": 114.3,
+      "rotation": 0
+    },
+    "n_7jhmxovn7d": {
+      "id": "n_7jhmxovn7d",
+      "parent": "page_1",
+      "order": "b0K",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.wardrobe",
+      "props": {
+        "width": 2134,
+        "depth": 600,
+        "doors": 3,
+        "opening": "Sliding"
+      },
+      "x": 114.3,
+      "y": 4514.3,
+      "rotation": -90
+    },
+    "n_i35yvoef3c": {
+      "id": "n_i35yvoef3c",
+      "parent": "page_1",
+      "order": "b0L",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.desk",
+      "props": {
+        "width": 1200,
+        "depth": 550
+      },
+      "x": 7416.8,
+      "y": 4257.7,
+      "rotation": 90
+    },
+    "n_t5uz2zs14z": {
+      "id": "n_t5uz2zs14z",
+      "parent": "page_1",
+      "order": "b0M",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.officechair",
+      "props": {},
+      "x": 6536.8,
+      "y": 4857.7,
+      "rotation": 90
+    },
+    "n_nmhxwdkp27": {
+      "id": "n_nmhxwdkp27",
+      "name": "Dressing Console",
+      "parent": "page_1",
+      "order": "b0N",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.sideboard",
+      "props": {
+        "width": 1100,
+        "depth": 420,
+        "doors": 2
+      },
+      "x": 6150.6,
+      "y": 2667,
+      "rotation": 0
+    },
+    "n_87v8w6lxvi": {
+      "id": "n_87v8w6lxvi",
+      "parent": "page_1",
+      "order": "b0O",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.toilet",
+      "props": {
+        "width": 380,
+        "depth": 680
+      },
+      "x": 6966.8,
+      "y": 114.3,
+      "rotation": 0
+    },
+    "n_luuaenlguh": {
+      "id": "n_luuaenlguh",
+      "parent": "page_1",
+      "order": "b0P",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.washbasin",
+      "props": {
+        "width": 900,
+        "depth": 480,
+        "below": "Drawers"
+      },
+      "x": 5000.6,
+      "y": 114.3,
+      "rotation": 0
+    },
+    "n_xv8n87elvb": {
+      "id": "n_xv8n87elvb",
+      "parent": "page_1",
+      "order": "b0Q",
+      "layer": "lay_furn",
+      "type": "parametric",
+      "kind": "arch.showertray",
+      "props": {
+        "width": 950,
+        "depth": 900
+      },
+      "x": 6466.8,
+      "y": 1652.7,
+      "rotation": 0
+    }
+  },
+  "info": {
+    "project": "Primary Family Residence (25'-0\" x 57'-0\")",
+    "address": "Chaubepur, Kanpur",
+    "author": "Antigravity + OpenCalque"
+  },
+  "settings": {
+    "system": "imperial"
+  },
+  "materials": {
+    "mat_aac": {
+      "id": "mat_aac",
+      "name": "8\" AAC Block (Thermal)",
+      "fill": "#e8edf2",
+      "pattern": {
+        "kind": "Cross",
+        "spacing": 180,
+        "angle": 45,
+        "opacity": 0.35
+      }
+    },
+    "mat_brick": {
+      "id": "mat_brick",
+      "name": "4.5\" Red Brick",
+      "fill": "#f3e5df",
+      "pattern": {
+        "kind": "Lines",
+        "spacing": 120,
+        "angle": 45,
+        "opacity": 0.35
+      }
+    },
+    "mat_tile": {
+      "id": "mat_tile",
+      "name": "Matte Off-White Vitrified Tile",
+      "fill": "#faf9f5"
+    },
+    "mat_porch": {
+      "id": "mat_porch",
+      "name": "Exterior Stone/Paver",
+      "fill": "#eef2ec"
+    },
+    "mat_rcc": {
+      "id": "mat_rcc",
+      "name": "RCC Structural Column",
+      "fill": "#cbd5e1"
+    },
+    "mat_wpc": {
+      "id": "mat_wpc",
+      "name": "WPC Wood Louver",
+      "fill": "#b45309"
+    },
+    "mat_terracotta": {
+      "id": "mat_terracotta",
+      "name": "Terracotta Accent Wall",
+      "fill": "#c2593f"
+    },
+    "mat_glass": {
+      "id": "mat_glass",
+      "name": "Toughened Glass Railing",
+      "fill": "#bae6fd"
+    },
+    "mat_wood_flute": {
+      "id": "mat_wood_flute",
+      "name": "Fluted Teak Wood",
+      "fill": "#9a5b2c"
+    }
+  }
+}

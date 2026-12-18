@@ -4324,7 +4324,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           episode = ep.copy(startPositionMs = hit.timestampMs),
           forceStartPosition = true,
         )
-        loadTranscriptForEpisode(ep, ep.durationMs, forceRefresh = true)
+        loadTranscriptForEpisode(
+          ep,
+          ep.durationMs,
+          forceRefresh = false,
+          userInitiated = false,
+        )
         _openTranscriptStageEvents.tryEmit(ep.slug)
         playerController.triggerAutoOpenPlayer(isVideo = false)
       } catch (_: Exception) {
@@ -5871,7 +5876,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun observeBookmarksForEpisode(slug: String) = dao.observeBookmarksForEpisode(slug)
 
-  fun loadAboutForEpisode(episode: DiscourseEpisode) {
+  fun loadAboutForEpisode(episode: DiscourseEpisode, userInitiated: Boolean = true) {
+    if (userInitiated) {
+      playerController.bypassAboutPriorityGate(episode.slug)
+    }
+    if (
+      !userInitiated &&
+        aboutJob?.isActive == true &&
+        _episodeAbout.value?.episodeSlug == episode.slug
+    ) {
+      return
+    }
     if (_episodeAbout.value?.episodeSlug == episode.slug && !_episodeAbout.value!!.isLoading) return
     val isYt =
       YouTubeSpokenClient.isYouTubeSlug(episode.slug) ||
@@ -5901,6 +5916,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     aboutJob =
       viewModelScope.launch {
         try {
+          if (!userInitiated) {
+            val proceed =
+              playerController.awaitWaveAOrBypass(
+                episode.slug,
+                com.oshostream.app.player.PlaybackPriorityGate.FEATURE_ABOUT,
+              )
+            if (!proceed) return@launch
+          }
           if (isYt) {
             val ytId =
               when {
@@ -6065,13 +6088,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     episode: DiscourseEpisode,
     durationMs: Long,
     forceRefresh: Boolean = false,
+    userInitiated: Boolean = true,
   ) {
+    if (userInitiated) {
+      playerController.bypassTranscriptPriorityGate(episode.slug)
+    }
     if (
       !forceRefresh &&
         _currentTranscript.value?.episodeSlug == episode.slug &&
         !_isLoadingTranscript.value
     )
       return
+    if (
+      !userInitiated &&
+        !forceRefresh &&
+        transcriptJob?.isActive == true &&
+        _currentTranscript.value?.episodeSlug != episode.slug
+    ) {
+      return
+    }
     transcriptJob?.cancel()
     lateinit var currentJob: Job
     currentJob =
@@ -6080,6 +6115,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _transcriptError.value = null
         if (!forceRefresh) _currentTranscript.value = null
         try {
+          if (!userInitiated) {
+            val hasLocalCache =
+              withContext(Dispatchers.IO) { dao.getTranscriptCache(episode.slug) != null }
+            if (!hasLocalCache) {
+              val proceed =
+                playerController.awaitWaveBOrBypass(
+                  episode.slug,
+                  com.oshostream.app.player.PlaybackPriorityGate.FEATURE_TRANSCRIPT,
+                )
+              if (!proceed) return@launch
+            }
+          }
           _currentTranscript.value = transcriptRepo.getTranscript(episode, durationMs)
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -578,9 +579,35 @@ fun OshoAppSettingsSheet(
       uri?.let(onRestoreBackupOrOpmlUri)
     }
 
-  val sq = settingsQuery.trim()
+  val sq = remember(settingsQuery) { settingsQuery.trim() }
   fun matches(vararg terms: String): Boolean =
     sq.isBlank() || terms.any { it.contains(sq, ignoreCase = true) }
+
+  val listState = rememberLazyListState()
+  val appContext = LocalContext.current
+  val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+  var canOverlay by remember { mutableStateOf(true) }
+  LaunchedEffect(appContext) {
+    canOverlay =
+      withContext(Dispatchers.Default) {
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+          android.provider.Settings.canDrawOverlays(appContext)
+      }
+  }
+  DisposableEffect(lifecycleOwner, appContext) {
+    val obs =
+      androidx.lifecycle.LifecycleEventObserver { _, ev ->
+        if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+          val nextOverlay =
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+              android.provider.Settings.canDrawOverlays(appContext)
+          if (nextOverlay != canOverlay) canOverlay = nextOverlay
+          com.oshostream.app.player.LiveCapsuleBridge.notifyPermissionChanged()
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(obs)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+  }
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -643,7 +670,11 @@ fun OshoAppSettingsSheet(
       }
       HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
 
-      AnimatedVisibility(visible = searchOpen) {
+      AnimatedVisibility(
+        visible = searchOpen,
+        enter = expandVertically(tween(160)) + fadeIn(tween(140)),
+        exit = shrinkVertically(tween(140)) + fadeOut(tween(120)),
+      ) {
         Column(modifier = Modifier.fillMaxWidth().background(colors.canvas)) {
           OshoInlineSearchField(
             value = settingsQuery,
@@ -655,148 +686,153 @@ fun OshoAppSettingsSheet(
         }
       }
 
-      Column(
-        modifier =
-          Modifier.weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
         // 1. ACCOUNT
         val showAccount =
           matches("youtube", "account", "sign in", "subscriptions", "history", "sync", "likes")
         if (showAccount) {
-          Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SettingsSectionLabel("ACCOUNT")
-            SettingsGroupSurface {
-              if (!settings.youtubeAccountLinked) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Column(
-                    modifier = Modifier.weight(1f).padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+          item(key = "sec_account", contentType = "settings_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+              SettingsSectionLabel("ACCOUNT")
+              SettingsGroupSurface {
+                if (!settings.youtubeAccountLinked) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    Text(
-                      text = "YouTube Account",
-                      color = colors.textPrimary,
-                      fontSize = 14.sp,
-                      fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                      text = "Optional • Sync subscriptions & history ad-free",
-                      color = colors.textSecondary,
-                      fontSize = 11.5.sp,
-                      lineHeight = 15.sp,
-                    )
-                  }
-                  Surface(
-                    color = colors.accentMuted,
-                    shape = CircleShape,
-                    border =
-                      androidx.compose.foundation.BorderStroke(
-                        0.8.dp,
-                        colors.accent.copy(alpha = 0.35f),
-                      ),
-                    modifier = Modifier.clip(CircleShape).clickable { showYouTubeAuthSheet = true },
-                  ) {
-                    Text(
-                      text = "Sign in",
-                      color = colors.accent,
-                      fontSize = 12.5.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
-                  }
-                }
-              } else {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Column(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                  ) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                      modifier = Modifier.weight(1f).padding(end = 12.dp),
+                      verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                       Text(
-                        text = settings.youtubeAccountLabel.ifBlank { "YouTube Account" },
+                        text = "YouTube Account",
                         color = colors.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                       )
-                      Surface(color = colors.success.copy(alpha = 0.14f), shape = CircleShape) {
-                        Text(
-                          text = "Connected",
-                          color = colors.success,
-                          fontSize = 10.5.sp,
-                          fontWeight = FontWeight.SemiBold,
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                      }
+                      Text(
+                        text = "Optional • Sync subscriptions & history ad-free",
+                        color = colors.textSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                      )
                     }
-                    Text(
-                      text = "Ad-free direct streams • Encrypted on device",
-                      color = colors.textSecondary,
-                      fontSize = 11.5.sp,
-                    )
+                    Box(
+                      modifier =
+                        Modifier.clip(CircleShape)
+                          .background(colors.accentMuted)
+                          .border(
+                            0.8.dp,
+                            colors.accent.copy(alpha = 0.35f),
+                            CircleShape,
+                          )
+                          .clickable { showYouTubeAuthSheet = true }
+                    ) {
+                      Text(
+                        text = "Sign in",
+                        color = colors.accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                      )
+                    }
                   }
-                  Text(
-                    text = "Sync",
-                    color = colors.accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                      Modifier.clip(CircleShape)
-                        .clickable(onClick = onSyncYouTubeLibrary)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                  )
-                }
-                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                SettingsCleanSwitchRow(
-                  title = "Import Subscriptions & History",
-                  subtitle = "Hide talks already watched on YouTube",
-                  checked = settings.youtubeSyncReadEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(youtubeSyncReadEnabled = v) }
-                }
-                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                SettingsCleanSwitchRow(
-                  title = "Sync Likes & Progress Back",
-                  checked = settings.youtubeSyncWriteEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(youtubeSyncWriteEnabled = v) }
-                }
-                HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clickable {
-                        if (!confirmYouTubeDisconnect) {
-                          confirmYouTubeDisconnect = true
-                        } else {
-                          confirmYouTubeDisconnect = false
-                          onDisconnectYouTubeAccount()
+                } else {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(
+                      modifier = Modifier.weight(1f).padding(end = 10.dp),
+                      verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Text(
+                          text = settings.youtubeAccountLabel.ifBlank { "YouTube Account" },
+                          color = colors.textPrimary,
+                          fontSize = 14.sp,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                        Box(
+                          modifier =
+                            Modifier.clip(CircleShape)
+                              .background(colors.success.copy(alpha = 0.14f))
+                        ) {
+                          Text(
+                            text = "Connected",
+                            color = colors.success,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
                         }
                       }
-                      .padding(horizontal = 14.dp, vertical = 12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                    text =
-                      if (confirmYouTubeDisconnect) "Tap again to confirm Disconnect"
-                      else "Disconnect YouTube Account",
-                    color = colors.error,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                  )
+                      Text(
+                        text = "Ad-free direct streams • Encrypted on device",
+                        color = colors.textSecondary,
+                        fontSize = 11.5.sp,
+                      )
+                    }
+                    Text(
+                      text = "Sync",
+                      color = colors.accent,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier =
+                        Modifier.clip(CircleShape)
+                          .clickable(onClick = onSyncYouTubeLibrary)
+                          .padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                  }
+                  HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  SettingsCleanSwitchRow(
+                    title = "Import Subscriptions & History",
+                    subtitle = "Hide talks already watched on YouTube",
+                    checked = settings.youtubeSyncReadEnabled,
+                  ) { v ->
+                    onUpdateSettings { it.copy(youtubeSyncReadEnabled = v) }
+                  }
+                  HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  SettingsCleanSwitchRow(
+                    title = "Sync Likes & Progress Back",
+                    checked = settings.youtubeSyncWriteEnabled,
+                  ) { v ->
+                    onUpdateSettings { it.copy(youtubeSyncWriteEnabled = v) }
+                  }
+                  HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .clickable {
+                          if (!confirmYouTubeDisconnect) {
+                            confirmYouTubeDisconnect = true
+                          } else {
+                            confirmYouTubeDisconnect = false
+                            onDisconnectYouTubeAccount()
+                          }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text =
+                        if (confirmYouTubeDisconnect) "Tap again to confirm Disconnect"
+                        else "Disconnect YouTube Account",
+                      color = colors.error,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.Medium,
+                    )
+                  }
                 }
               }
             }
@@ -822,219 +858,163 @@ fun OshoAppSettingsSheet(
             "cutout",
           )
         val showCaptions = matches("captions", "subtitles", "video")
-        val playbackRows =
-          listOf(
-            showAutoPlay,
-            showSponsor,
-            showSmartRewind,
-            showSpeed,
-            showSkipIntervals,
-            showPip,
-            showLiveCapsule,
-            showCaptions,
-          )
-        if (playbackRows.any { it }) {
-          Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SettingsSectionLabel("PLAYBACK & VIDEO")
-            SettingsGroupSurface {
-              var needsDivider = false
-              if (showAutoPlay) {
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Auto-play next talk",
-                  subtitle = "Continue with related talks after queue ends",
-                  checked = settings.continuousPlay,
-                ) { v ->
-                  onUpdateSettings { it.copy(continuousPlay = v) }
-                }
-              }
-              if (showSponsor) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Skip intros & sponsors",
-                  subtitle = "Auto-jump baked-in reads with Undo",
-                  checked = settings.sponsorBlockEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(sponsorBlockEnabled = v) }
-                }
-              }
-              if (showSmartRewind) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Smart Rewind",
-                  subtitle = "Step back 7s when resuming after a pause",
-                  checked = settings.smartRewind,
-                ) { v ->
-                  onUpdateSettings { it.copy(smartRewind = v) }
-                }
-              }
-              if (showSpeed) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                val speedLabel =
-                  if (settings.defaultSpeed % 1f == 0f) "${settings.defaultSpeed.toInt()}.0x"
-                  else "${settings.defaultSpeed}x"
-                SettingsExpandablePickerRow(
-                  title = "Default Speed",
-                  valueLabel = speedLabel,
-                  expanded = expandedPicker == "speed",
-                  onToggleExpand = {
-                    expandedPicker = if (expandedPicker == "speed") null else "speed"
-                  },
-                ) {
-                  listOf(0.85f, 1.0f, 1.15f, 1.25f, 1.5f).forEach { spd ->
-                    val lbl = if (spd == 1.0f) "1.0x" else "${spd}x"
-                    SettingsQuietChip(
-                      label = lbl,
-                      selected = kotlin.math.abs(settings.defaultSpeed - spd) < 0.01f,
-                      onClick = {
-                        onUpdateSettings { it.copy(defaultSpeed = spd) }
-                        expandedPicker = null
-                      },
-                    )
+        val hasAnyPlaybackRow =
+          showAutoPlay ||
+            showSponsor ||
+            showSmartRewind ||
+            showSpeed ||
+            showSkipIntervals ||
+            showPip ||
+            showLiveCapsule ||
+            showCaptions
+        if (hasAnyPlaybackRow) {
+          item(key = "sec_playback", contentType = "settings_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+              SettingsSectionLabel("PLAYBACK & VIDEO")
+              SettingsGroupSurface {
+                var needsDivider = false
+                if (showAutoPlay) {
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Auto-play next talk",
+                    subtitle = "Continue with related talks after queue ends",
+                    checked = settings.continuousPlay,
+                  ) { v ->
+                    onUpdateSettings { it.copy(continuousPlay = v) }
                   }
                 }
-              }
-              if (showSkipIntervals) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsExpandablePickerRow(
-                  title = "Skip Intervals",
-                  valueLabel = "-${settings.skipBackSec}s / +${settings.skipForwardSec}s",
-                  expanded = expandedPicker == "skip",
-                  onToggleExpand = {
-                    expandedPicker = if (expandedPicker == "skip") null else "skip"
-                  },
-                ) {
-                  listOf(10 to 30, 15 to 30, 10 to 15, 15 to 15).forEach { (b, f) ->
-                    SettingsQuietChip(
-                      label = "-${b}s / +${f}s",
-                      selected = settings.skipBackSec == b && settings.skipForwardSec == f,
-                      onClick = {
-                        onUpdateSettings { it.copy(skipBackSec = b, skipForwardSec = f) }
-                        expandedPicker = null
-                      },
-                    )
+                if (showSponsor) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Skip intros & sponsors",
+                    subtitle = "Auto-jump baked-in reads with Undo",
+                    checked = settings.sponsorBlockEnabled,
+                  ) { v ->
+                    onUpdateSettings { it.copy(sponsorBlockEnabled = v) }
                   }
                 }
-              }
-              if (showPip) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Picture-in-Picture",
-                  subtitle = "Keep video floating when switching apps",
-                  checked = settings.pipEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(pipEnabled = v) }
+                if (showSmartRewind) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Smart Rewind",
+                    subtitle = "Step back 7s when resuming after a pause",
+                    checked = settings.smartRewind,
+                  ) { v ->
+                    onUpdateSettings { it.copy(smartRewind = v) }
+                  }
                 }
-              }
-              if (showLiveCapsule) {
-                val settingsContext = androidx.compose.ui.platform.LocalContext.current
-                val settingsLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                var canOverlay by remember {
-                  mutableStateOf(
-                    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
-                      android.provider.Settings.canDrawOverlays(settingsContext)
+                if (showSpeed) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  val speedLabel =
+                    if (settings.defaultSpeed % 1f == 0f) "${settings.defaultSpeed.toInt()}.0x"
+                    else "${settings.defaultSpeed}x"
+                  val speedChoices = remember { listOf(0.85f, 1.0f, 1.15f, 1.25f, 1.5f) }
+                  SettingsExpandablePickerRow(
+                    title = "Default Speed",
+                    valueLabel = speedLabel,
+                    expanded = expandedPicker == "speed",
+                    onToggleExpand = {
+                      expandedPicker = if (expandedPicker == "speed") null else "speed"
+                    },
+                  ) {
+                    speedChoices.forEach { spd ->
+                      val lbl = if (spd == 1.0f) "1.0x" else "${spd}x"
+                      SettingsQuietChip(
+                        label = lbl,
+                        selected = kotlin.math.abs(settings.defaultSpeed - spd) < 0.01f,
+                        onClick = {
+                          onUpdateSettings { it.copy(defaultSpeed = spd) }
+                          expandedPicker = null
+                        },
+                      )
+                    }
+                  }
+                }
+                if (showSkipIntervals) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  val skipChoices = remember { listOf(10 to 30, 15 to 30, 10 to 15, 15 to 15) }
+                  SettingsExpandablePickerRow(
+                    title = "Skip Intervals",
+                    valueLabel = "-${settings.skipBackSec}s / +${settings.skipForwardSec}s",
+                    expanded = expandedPicker == "skip",
+                    onToggleExpand = {
+                      expandedPicker = if (expandedPicker == "skip") null else "skip"
+                    },
+                  ) {
+                    skipChoices.forEach { (b, f) ->
+                      SettingsQuietChip(
+                        label = "-${b}s / +${f}s",
+                        selected = settings.skipBackSec == b && settings.skipForwardSec == f,
+                        onClick = {
+                          onUpdateSettings { it.copy(skipBackSec = b, skipForwardSec = f) }
+                          expandedPicker = null
+                        },
+                      )
+                    }
+                  }
+                }
+                if (showPip) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Picture-in-Picture",
+                    subtitle = "Keep video floating when switching apps",
+                    checked = settings.pipEnabled,
+                  ) { v ->
+                    onUpdateSettings { it.copy(pipEnabled = v) }
+                  }
+                }
+                if (showLiveCapsule) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsLiveCapsuleRow(
+                    enabled = settings.liveCapsuleEnabled,
+                    canOverlay = canOverlay,
+                    onToggle = { v ->
+                      onUpdateSettings { it.copy(liveCapsuleEnabled = v) }
+                      if (
+                        v &&
+                          !canOverlay &&
+                          android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M
+                      ) {
+                        runCatching {
+                          appContext.startActivity(
+                            android.content
+                              .Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${appContext.packageName}"),
+                              )
+                              .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                          )
+                        }
+                      }
+                    },
+                    onRequestOverlay = {
+                      runCatching {
+                        appContext.startActivity(
+                          android.content
+                            .Intent(
+                              android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              android.net.Uri.parse("package:${appContext.packageName}"),
+                            )
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                      }
+                    },
                   )
                 }
-                DisposableEffect(settingsLifecycle) {
-                  val obs =
-                    androidx.lifecycle.LifecycleEventObserver { _, ev ->
-                      if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                        canOverlay =
-                          android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
-                            android.provider.Settings.canDrawOverlays(settingsContext)
-                        com.oshostream.app.player.LiveCapsuleBridge.notifyPermissionChanged()
-                      }
-                    }
-                  settingsLifecycle.lifecycle.addObserver(obs)
-                  onDispose { settingsLifecycle.lifecycle.removeObserver(obs) }
-                }
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Live Capsule (Dynamic Island)",
-                  subtitle =
-                    when {
-                      !settings.liveCapsuleEnabled ->
-                        "Floating cutout pill & quick-switch card outside Cadence"
-                      !canOverlay ->
-                        "Permission required: tap 'Allow Display over other apps' below"
-                      else -> "Active outside Cadence • Swipe pill left/right to hide"
-                    },
-                  checked = settings.liveCapsuleEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(liveCapsuleEnabled = v) }
-                  if (
-                    v &&
-                      !canOverlay &&
-                      android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M
-                  ) {
-                    runCatching {
-                      settingsContext.startActivity(
-                        android.content
-                          .Intent(
-                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            android.net.Uri.parse("package:${settingsContext.packageName}"),
-                          )
-                          .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                      )
-                    }
+                if (showCaptions) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  SettingsCleanSwitchRow(
+                    title = "Show captions by default",
+                    checked = settings.videoSubtitlesEnabled,
+                  ) { v ->
+                    onUpdateSettings { it.copy(videoSubtitlesEnabled = v) }
                   }
-                }
-                if (settings.liveCapsuleEnabled) {
-                  val hasActive =
-                    com.oshostream.app.player.LiveCapsuleBridge.snapshot
-                      .collectAsStateWithLifecycle()
-                      .value
-                      .episode != null
-                  Row(
-                    modifier =
-                      Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
-                    if (
-                      !canOverlay &&
-                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M
-                    ) {
-                      SettingsQuietChip(
-                        label = "Allow Display over other apps",
-                        selected = true,
-                        onClick = {
-                          runCatching {
-                            settingsContext.startActivity(
-                              android.content
-                                .Intent(
-                                  android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                  android.net.Uri.parse("package:${settingsContext.packageName}"),
-                                )
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                          }
-                        },
-                      )
-                    } else if (hasActive) {
-                      SettingsQuietChip(
-                        label = "Preview Live Capsule",
-                        selected = false,
-                        onClick = {
-                          com.oshostream.app.player.LiveCapsuleBridge.triggerPreviewWindow(15_000L)
-                        },
-                      )
-                    }
-                  }
-                }
-              }
-              if (showCaptions) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                SettingsCleanSwitchRow(
-                  title = "Show captions by default",
-                  checked = settings.videoSubtitlesEnabled,
-                ) { v ->
-                  onUpdateSettings { it.copy(videoSubtitlesEnabled = v) }
                 }
               }
             }
@@ -1048,107 +1028,111 @@ fun OshoAppSettingsSheet(
         val showAutoDl = matches("auto-download", "download next", "wifi", "wi-fi")
         val showCleanup = matches("remove", "finished", "downloads", "cleanup")
         val showCache = matches("cache", "temporary", "storage", "clear")
-        if (listOf(showOffline, showQuality, showAutoDl, showCleanup, showCache).any { it }) {
-          Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SettingsSectionLabel("OFFLINE & STORAGE")
-            SettingsGroupSurface {
-              var needsDivider = false
-              if (showOffline) {
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Offline Mode",
-                  subtitle = "Play downloaded talks only",
-                  checked = settings.offlineMode,
-                ) { v ->
-                  onUpdateSettings { it.copy(offlineMode = v) }
-                }
-              }
-              if (showQuality) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                val qualityLabel =
-                  when (settings.streamQualityMode) {
-                    "saver" -> "Data Saver"
-                    "high" -> "High"
-                    else -> "Auto"
-                  }
-                SettingsExpandablePickerRow(
-                  title = "Audio Quality",
-                  valueLabel = qualityLabel,
-                  expanded = expandedPicker == "quality",
-                  onToggleExpand = {
-                    expandedPicker = if (expandedPicker == "quality") null else "quality"
-                  },
-                ) {
-                  listOf("auto" to "Auto", "saver" to "Data Saver", "high" to "High").forEach {
-                    (k, lbl) ->
-                    SettingsQuietChip(
-                      label = lbl,
-                      selected = settings.streamQualityMode == k,
-                      onClick = {
-                        onUpdateSettings { it.copy(streamQualityMode = k) }
-                        expandedPicker = null
-                      },
-                    )
+        if (showOffline || showQuality || showAutoDl || showCleanup || showCache) {
+          item(key = "sec_storage", contentType = "settings_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+              SettingsSectionLabel("OFFLINE & STORAGE")
+              SettingsGroupSurface {
+                var needsDivider = false
+                if (showOffline) {
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Offline Mode",
+                    subtitle = "Play downloaded talks only",
+                    checked = settings.offlineMode,
+                  ) { v ->
+                    onUpdateSettings { it.copy(offlineMode = v) }
                   }
                 }
-              }
-              if (showAutoDl) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Auto-download next 2 on Wi-Fi",
-                  checked = settings.wifiAutoDlNext2,
-                ) { v ->
-                  onUpdateSettings { it.copy(wifiAutoDlNext2 = v) }
-                }
-              }
-              if (showCleanup) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsCleanSwitchRow(
-                  title = "Remove finished downloads",
-                  checked = settings.autoCleanupCompleted,
-                ) { v ->
-                  onUpdateSettings { it.copy(autoCleanupCompleted = v) }
-                }
-              }
-              if (showCache) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Column(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                if (showQuality) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  val qualityLabel =
+                    when (settings.streamQualityMode) {
+                      "saver" -> "Data Saver"
+                      "high" -> "High"
+                      else -> "Auto"
+                    }
+                  val qualityChoices = remember {
+                    listOf("auto" to "Auto", "saver" to "Data Saver", "high" to "High")
+                  }
+                  SettingsExpandablePickerRow(
+                    title = "Audio Quality",
+                    valueLabel = qualityLabel,
+                    expanded = expandedPicker == "quality",
+                    onToggleExpand = {
+                      expandedPicker = if (expandedPicker == "quality") null else "quality"
+                    },
                   ) {
+                    qualityChoices.forEach { (k, lbl) ->
+                      SettingsQuietChip(
+                        label = lbl,
+                        selected = settings.streamQualityMode == k,
+                        onClick = {
+                          onUpdateSettings { it.copy(streamQualityMode = k) }
+                          expandedPicker = null
+                        },
+                      )
+                    }
+                  }
+                }
+                if (showAutoDl) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Auto-download next 2 on Wi-Fi",
+                    checked = settings.wifiAutoDlNext2,
+                  ) { v ->
+                    onUpdateSettings { it.copy(wifiAutoDlNext2 = v) }
+                  }
+                }
+                if (showCleanup) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsCleanSwitchRow(
+                    title = "Remove finished downloads",
+                    checked = settings.autoCleanupCompleted,
+                  ) { v ->
+                    onUpdateSettings { it.copy(autoCleanupCompleted = v) }
+                  }
+                }
+                if (showCache) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(
+                      modifier = Modifier.weight(1f).padding(end = 10.dp),
+                      verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                      Text(
+                        text = "Audio Cache",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                      )
+                      Text(
+                        text =
+                          "%.1f MB cached • %.1f MB downloaded"
+                            .format(streamCacheMb, downloadsTotalMb),
+                        color = colors.textSecondary,
+                        fontSize = 11.5.sp,
+                        style = OshoTypography.tabular,
+                      )
+                    }
                     Text(
-                      text = "Audio Cache",
-                      color = colors.textPrimary,
-                      fontSize = 14.sp,
-                      fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                      text =
-                        "%.1f MB cached • %.1f MB downloaded"
-                          .format(streamCacheMb, downloadsTotalMb),
-                      color = colors.textSecondary,
-                      fontSize = 11.5.sp,
-                      style = OshoTypography.tabular,
+                      text = "Clear",
+                      color = colors.accent,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier =
+                        Modifier.clip(CircleShape)
+                          .clickable(onClick = onClearStreamCache)
+                          .padding(horizontal = 8.dp, vertical = 5.dp),
                     )
                   }
-                  Text(
-                    text = "Clear",
-                    color = colors.accent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier =
-                      Modifier.clip(CircleShape)
-                        .clickable(onClick = onClearStreamCache)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                  )
                 }
               }
             }
@@ -1162,35 +1146,37 @@ fun OshoAppSettingsSheet(
         val showRestore = matches("restore", "import", "opml")
         val showExportNotes = matches("export", "notes", "bookmarks", "highlights", "progress")
         if (
-          listOf(showDiscoveryBalance, showInterests, showSaveBackup, showRestore, showExportNotes)
-            .any { it }
+          showDiscoveryBalance || showInterests || showSaveBackup || showRestore || showExportNotes
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SettingsSectionLabel("DISCOVERY & DATA")
-            SettingsGroupSurface {
-              var needsDivider = false
-              if (showDiscoveryBalance) {
-                needsDivider = true
-                val balanceLabel =
-                  when (explorationMode) {
-                    "familiar" -> "Familiar"
-                    "adventurous" -> "Discover New"
-                    else -> "Balanced"
-                  }
-                SettingsExpandablePickerRow(
-                  title = "Discovery Balance",
-                  valueLabel = balanceLabel,
-                  expanded = expandedPicker == "discovery",
-                  onToggleExpand = {
-                    expandedPicker = if (expandedPicker == "discovery") null else "discovery"
-                  },
-                ) {
-                  listOf(
+          item(key = "sec_data", contentType = "settings_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+              SettingsSectionLabel("DISCOVERY & DATA")
+              SettingsGroupSurface {
+                var needsDivider = false
+                if (showDiscoveryBalance) {
+                  needsDivider = true
+                  val balanceLabel =
+                    when (explorationMode) {
+                      "familiar" -> "Familiar"
+                      "adventurous" -> "Discover New"
+                      else -> "Balanced"
+                    }
+                  val balanceChoices = remember {
+                    listOf(
                       "familiar" to "Familiar",
                       "balanced" to "Balanced",
                       "adventurous" to "Discover New",
                     )
-                    .forEach { (k, lbl) ->
+                  }
+                  SettingsExpandablePickerRow(
+                    title = "Discovery Balance",
+                    valueLabel = balanceLabel,
+                    expanded = expandedPicker == "discovery",
+                    onToggleExpand = {
+                      expandedPicker = if (expandedPicker == "discovery") null else "discovery"
+                    },
+                  ) {
+                    balanceChoices.forEach { (k, lbl) ->
                       SettingsQuietChip(
                         label = lbl,
                         selected = explorationMode == k,
@@ -1200,33 +1186,34 @@ fun OshoAppSettingsSheet(
                         },
                       )
                     }
+                  }
                 }
-              }
-              if (showInterests) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsChevronRow(
-                  title = "Update Interests & Languages",
-                  onClick = onRetakeOnboarding,
-                )
-              }
-              if (showSaveBackup) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsChevronRow(title = "Save Backup") {
-                  backupExportLauncher.launch("cadence_backup.json")
+                if (showInterests) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsChevronRow(
+                    title = "Update Interests & Languages",
+                    onClick = onRetakeOnboarding,
+                  )
                 }
-              }
-              if (showRestore) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                needsDivider = true
-                SettingsChevronRow(title = "Restore or Import OPML") {
-                  backupOrOpmlImportLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                if (showSaveBackup) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsChevronRow(title = "Save Backup") {
+                    backupExportLauncher.launch("cadence_backup.json")
+                  }
                 }
-              }
-              if (showExportNotes) {
-                if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
-                SettingsChevronRow(title = "Export Notes & Highlights", onClick = onExportNotes)
+                if (showRestore) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  needsDivider = true
+                  SettingsChevronRow(title = "Restore or Import OPML") {
+                    backupOrOpmlImportLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                  }
+                }
+                if (showExportNotes) {
+                  if (needsDivider) HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                  SettingsChevronRow(title = "Export Notes & Highlights", onClick = onExportNotes)
+                }
               }
             }
           }
@@ -1234,32 +1221,32 @@ fun OshoAppSettingsSheet(
 
         // 5. QUIET RESET FOOTER
         if (sq.isBlank() || matches("reset", "defaults")) {
-          if (!confirmResetDefaults) {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(
-                text = "Reset Playback & Audio Defaults",
-                color = colors.error.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                modifier =
-                  Modifier.clip(CircleShape)
-                    .clickable { confirmResetDefaults = true }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-              )
-            }
-          } else {
-            Surface(
-              color = colors.surface1,
-              shape = RoundedCornerShape(14.dp),
-              border =
-                androidx.compose.foundation.BorderStroke(0.7.dp, colors.error.copy(alpha = 0.35f)),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
+          item(key = "sec_reset", contentType = "settings_reset") {
+            if (!confirmResetDefaults) {
+              Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = "Reset Playback & Audio Defaults",
+                  color = colors.error.copy(alpha = 0.85f),
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                  modifier =
+                    Modifier.clip(CircleShape)
+                      .clickable { confirmResetDefaults = true }
+                      .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+              }
+            } else {
+              val resetShape = RoundedCornerShape(14.dp)
               Column(
-                modifier = Modifier.padding(14.dp),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(resetShape)
+                    .background(colors.surface1)
+                    .border(0.7.dp, colors.error.copy(alpha = 0.35f), resetShape)
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 Text(
@@ -1324,15 +1311,62 @@ private fun SettingsSectionLabel(title: String) {
 }
 
 @Composable
-private fun SettingsGroupSurface(content: @Composable ColumnScope.() -> Unit) {
-  Surface(
-    color = CadenceTheme.colors.surface1,
-    shape = RoundedCornerShape(15.dp),
-    border = androidx.compose.foundation.BorderStroke(0.6.dp, CadenceTheme.colors.divider),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Column(modifier = Modifier.fillMaxWidth(), content = content)
+private fun SettingsLiveCapsuleRow(
+  enabled: Boolean,
+  canOverlay: Boolean,
+  onToggle: (Boolean) -> Unit,
+  onRequestOverlay: () -> Unit,
+) {
+  SettingsCleanSwitchRow(
+    title = "Live Capsule (Dynamic Island)",
+    subtitle =
+      when {
+        !enabled -> "Floating cutout pill & quick-switch card outside Cadence"
+        !canOverlay -> "Permission required: tap 'Allow Display over other apps' below"
+        else -> "Active outside Cadence • Swipe pill left/right to hide"
+      },
+    checked = enabled,
+    onToggle = onToggle,
+  )
+  if (enabled) {
+    val snap by com.oshostream.app.player.LiveCapsuleBridge.snapshot.collectAsStateWithLifecycle()
+    val hasActive = snap.episode != null
+    if ((!canOverlay && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) ||
+      hasActive
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (!canOverlay && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+          SettingsQuietChip(
+            label = "Allow Display over other apps",
+            selected = true,
+            onClick = onRequestOverlay,
+          )
+        } else if (hasActive) {
+          SettingsQuietChip(
+            label = "Preview Live Capsule",
+            selected = false,
+            onClick = { com.oshostream.app.player.LiveCapsuleBridge.triggerPreviewWindow(15_000L) },
+          )
+        }
+      }
+    }
   }
+}
+
+@Composable
+private fun SettingsGroupSurface(content: @Composable ColumnScope.() -> Unit) {
+  val groupShape = RoundedCornerShape(15.dp)
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(groupShape)
+        .background(CadenceTheme.colors.surface1)
+        .border(0.6.dp, CadenceTheme.colors.divider, groupShape),
+    content = content,
+  )
 }
 
 @Composable
@@ -1415,7 +1449,11 @@ private fun SettingsExpandablePickerRow(
         )
       }
     }
-    AnimatedVisibility(visible = expanded) {
+    AnimatedVisibility(
+      visible = expanded,
+      enter = expandVertically(tween(160)) + fadeIn(tween(140)),
+      exit = shrinkVertically(tween(140)) + fadeOut(tween(120)),
+    ) {
       FlowRow(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1429,15 +1467,17 @@ private fun SettingsExpandablePickerRow(
 @Composable
 private fun SettingsQuietChip(label: String, selected: Boolean, onClick: () -> Unit) {
   val colors = CadenceTheme.colors
-  Surface(
-    color = if (selected) colors.accentMuted else colors.surface2,
-    shape = RoundedCornerShape(9.dp),
-    border =
-      androidx.compose.foundation.BorderStroke(
-        0.7.dp,
-        if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider,
-      ),
-    modifier = Modifier.clip(RoundedCornerShape(9.dp)).clickable(onClick = onClick),
+  val chipShape = RoundedCornerShape(9.dp)
+  Box(
+    modifier =
+      Modifier.clip(chipShape)
+        .background(if (selected) colors.accentMuted else colors.surface2)
+        .border(
+          0.7.dp,
+          if (selected) colors.accent.copy(alpha = 0.45f) else colors.divider,
+          chipShape,
+        )
+        .clickable(onClick = onClick)
   ) {
     Text(
       text = label,

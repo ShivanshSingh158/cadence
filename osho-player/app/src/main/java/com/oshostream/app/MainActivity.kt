@@ -2265,8 +2265,10 @@ private fun NowPlayingSheetRoute(
       vm.dismissRecommendation(target.slug, target.title, "episode")
     },
     onEnterFocusMode = onEnterFocusMode,
-    onRequestTranscript = { vm.loadTranscriptForEpisode(ep, playerState.durationMs) },
-    onRequestAbout = { vm.loadAboutForEpisode(ep) },
+    onRequestTranscript = { userInitiated ->
+      vm.loadTranscriptForEpisode(ep, playerState.durationMs, userInitiated = userInitiated)
+    },
+    onRequestAbout = { userInitiated -> vm.loadAboutForEpisode(ep, userInitiated = userInitiated) },
     onToggleFollowOrSaveCreator = {
       val ab = episodeAbout?.takeIf { it.episodeSlug == ep.slug }
       val creatorId = ab?.creatorId

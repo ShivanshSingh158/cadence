@@ -1246,8 +1246,8 @@ fun NowPlayingSheet(
   onSeedRadioFromEpisode: (DiscourseEpisode) -> Unit = {},
   onNotInterestedEpisode: (DiscourseEpisode) -> Unit = {},
   onEnterFocusMode: () -> Unit,
-  onRequestTranscript: () -> Unit,
-  onRequestAbout: () -> Unit = {},
+  onRequestTranscript: (userInitiated: Boolean) -> Unit,
+  onRequestAbout: (userInitiated: Boolean) -> Unit = {},
   onToggleFollowOrSaveCreator: () -> Unit = {},
   onOpenCreatorSeries: (String) -> Unit = {},
   onCalibrateTranscriptLine: (Int) -> Unit,
@@ -1285,7 +1285,7 @@ fun NowPlayingSheet(
     if (openTranscriptRequestTick > 0 && openTranscriptTargetSlug == ep.slug) {
       playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
       showQueueDialog = true
-      onRequestTranscript()
+      onRequestTranscript(false)
     }
   }
   var showChaptersDialog by remember { mutableStateOf(false) }
@@ -1299,8 +1299,8 @@ fun NowPlayingSheet(
 
   LaunchedEffect(ep.slug, isSheetSettled) {
     if (!isSheetSettled) return@LaunchedEffect
-    onRequestTranscript()
-    onRequestAbout()
+    onRequestTranscript(false)
+    onRequestAbout(false)
   }
 
   val isEpOsho =
@@ -1449,7 +1449,7 @@ fun NowPlayingSheet(
       isPipEligible = pipEnabled,
       onToggleSubtitles = {
         onToggleVideoSubtitles()
-        if (!videoSubtitlesEnabled) onRequestTranscript()
+        if (!videoSubtitlesEnabled) onRequestTranscript(true)
       },
     )
 
@@ -1461,7 +1461,7 @@ fun NowPlayingSheet(
         selectedCapHeight = state.selectedVideoMaxHeight,
         onToggleSubtitles = {
           onToggleVideoSubtitles()
-          if (!videoSubtitlesEnabled) onRequestTranscript()
+          if (!videoSubtitlesEnabled) onRequestTranscript(true)
         },
         onOpenQuality = {
           showVideoSettingsSheet = false
@@ -1661,7 +1661,7 @@ fun NowPlayingSheet(
                   onOpenQualitySheet = { showVideoQualitySheet = true },
                   onToggleSubtitles = {
                     onToggleVideoSubtitles()
-                    if (!videoSubtitlesEnabled) onRequestTranscript()
+                    if (!videoSubtitlesEnabled) onRequestTranscript(true)
                   },
                   onOpenVideoSettings = { showVideoSettingsSheet = true },
                   onHoldSpeedActive = onHoldSpeedActive,
@@ -1900,7 +1900,7 @@ fun NowPlayingSheet(
                       playbackTicks = playbackTicks,
                       subtitleTextSizeSp = subtitleTextSizeSp,
                       onClick = {
-                        onRequestTranscript()
+                        onRequestTranscript(true)
                         playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
                         showQueueDialog = true
                       },
@@ -3246,7 +3246,7 @@ fun NowPlayingSheet(
                             .clickable {
                               playerDetailsTab = PlayerDetailsTab.TRANSCRIPT
                               showQueueDialog = true
-                              onRequestTranscript()
+                              onRequestTranscript(true)
                             }
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -3848,7 +3848,7 @@ fun NowPlayingSheet(
       selectedCapHeight = state.selectedVideoMaxHeight,
       onToggleSubtitles = {
         onToggleVideoSubtitles()
-        if (!videoSubtitlesEnabled) onRequestTranscript()
+        if (!videoSubtitlesEnabled) onRequestTranscript(true)
       },
       onOpenQuality = {
         showVideoSettingsSheet = false
@@ -5057,7 +5057,7 @@ fun NowPlayingSheet(
               transcript = matchingTranscript,
               isLoading = isLoadingTranscript,
               errorMessage = transcriptError,
-              onRetry = onRequestTranscript,
+              onRetry = { onRequestTranscript(true) },
               positionMs = state.positionMs,
               playbackTicks = playbackTicks,
               onSeekToLine = onSeek,

@@ -6489,6 +6489,17 @@ class YouTubeSpokenClient(
       .trim()
   }
 
+  suspend fun prefetchChaptersAndAboutIfNeeded(videoIdOrSlug: String): List<DiscourseEpisode> =
+    withContext(Dispatchers.IO) {
+      val videoId = resolveCleanVideoId(videoIdOrSlug)
+      val existingChapters = getCachedChapters(videoIdOrSlug)
+      if (existingChapters.size >= 2 && videoAboutCache.containsKey(videoId)) {
+        return@withContext existingChapters
+      }
+      runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = true) }
+      getCachedChapters(videoIdOrSlug)
+    }
+
   suspend fun resolveAudioTracks(
     videoIdOrSlug: String,
     dataSaver: Boolean = false,
@@ -6560,10 +6571,6 @@ class YouTubeSpokenClient(
         if (audioTracksCache[cacheKey]?.first.isNullOrEmpty()) {
           runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
             .onFailure { legacyErr = it }
-        } else if (!videoChaptersCache.containsKey(videoId)) {
-          graphIoScope.launch {
-            runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = true) }
-          }
         }
       }
       val tracks =
@@ -6806,9 +6813,31 @@ class YouTubeSpokenClient(
         extractVideoId(videoIdOrSlug)
           ?: videoIdOrSlug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
       var tracks = videoSubtitlesCache[videoId]
+      val directCaptionUrl = videoCaptionUrlCache[videoId]
+      // Fast path: if InnerTube stream resolution already captured a caption URL, use it first
+      // without triggering a heavy NewPipe HTML/JS watch-page extraction.
+      if (tracks.isNullOrEmpty() && !directCaptionUrl.isNullOrBlank()) {
+        val fastUrl =
+          if (directCaptionUrl.contains("fmt=")) directCaptionUrl.replace(Regex("fmt=[^&]+"), "fmt=vtt")
+          else if (directCaptionUrl.contains("?")) "$directCaptionUrl&fmt=vtt"
+          else "$directCaptionUrl?fmt=vtt"
+        val fastVtt =
+          runCatching {
+              val req =
+                okhttp3.Request.Builder()
+                  .url(fastUrl)
+                  .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                  .build()
+              httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string()?.takeIf { it.isNotBlank() } else null
+              }
+            }
+            .getOrNull()
+        if (fastVtt != null) return@withContext fastVtt
+      }
       if (tracks == null) {
         runCatching {
-          fetchStreamInfoSingleFlight(videoId)
+          fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = true)
           tracks = videoSubtitlesCache[videoId]
         }
       }

@@ -260,8 +260,10 @@ class PlayerController(
   private var lookaheadPacketJob: Job? = null
   private var chapterWarmJob: Job? = null
   private var playJob: Job? = null
+  private var postPlayEnrichmentJob: Job? = null
   private var bufferingDelayJob: Job? = null
   private var playGeneration: Long = 0L
+  private val startupGate = PlaybackPriorityGate()
   private var restoreJob: Job? = null
 
   private fun scheduleDelayedBuffering(delayMs: Long = 250L) {
@@ -506,6 +508,66 @@ class PlayerController(
     scope.launch {
       castBridge.castDeviceName.collect { dev -> _uiState.update { it.copy(castDeviceName = dev) } }
     }
+    scope.launch {
+      OshoPlaybackService.firstVideoFrameMediaIdFlow.collect { mediaId ->
+        if (!mediaId.isNullOrBlank()) {
+          startupGate.onVideoFirstFrameRendered(mediaId)
+        }
+      }
+    }
+  }
+
+  /** Called by UI or service when a video frame renders for [episodeSlug]. */
+  fun notifyVideoFirstFrameRendered(episodeSlug: String) {
+    if (episodeSlug.isNotBlank()) {
+      startupGate.onVideoFirstFrameRendered(episodeSlug)
+    }
+  }
+
+  /** Immediate gate bypass when the user explicitly opens Transcript / CC / Retry. */
+  fun bypassTranscriptPriorityGate(episodeSlug: String) {
+    if (_uiState.value.currentEpisode?.slug == episodeSlug) {
+      startupGate.bypassFeature(PlaybackPriorityGate.FEATURE_TRANSCRIPT)
+    }
+  }
+
+  /** Immediate gate bypass when the user explicitly expands About / Chapters / Creator details. */
+  fun bypassAboutPriorityGate(episodeSlug: String) {
+    if (_uiState.value.currentEpisode?.slug == episodeSlug) {
+      startupGate.bypassFeature(PlaybackPriorityGate.FEATURE_ABOUT)
+    }
+  }
+
+  /** Suspends passive Wave A metadata (About) until audio/video starts or user bypasses. */
+  suspend fun awaitWaveAOrBypass(episodeSlug: String, feature: String): Boolean {
+    if (episodeSlug.isBlank()) return true
+    while (true) {
+      val curSlug = _uiState.value.currentEpisode?.slug
+      if (curSlug != null && curSlug != episodeSlug) return false
+      val snap = startupGate.state
+      if (snap.episodeSlug != episodeSlug) {
+        if (curSlug == null) return true
+        return false
+      }
+      if (snap.isFeatureBypassed(feature) || startupGate.canRunWaveA(snap.generation)) return true
+      delay(40L)
+    }
+  }
+
+  /** Suspends passive Wave B metadata (Transcript) until playback is buffered >=3s or user bypasses. */
+  suspend fun awaitWaveBOrBypass(episodeSlug: String, feature: String): Boolean {
+    if (episodeSlug.isBlank()) return true
+    while (true) {
+      val curSlug = _uiState.value.currentEpisode?.slug
+      if (curSlug != null && curSlug != episodeSlug) return false
+      val snap = startupGate.state
+      if (snap.episodeSlug != episodeSlug) {
+        if (curSlug == null) return true
+        return false
+      }
+      if (snap.isFeatureBypassed(feature) || startupGate.canRunWaveB(snap.generation)) return true
+      delay(50L)
+    }
   }
 
   private fun preconnectStreamHosts() {
@@ -585,7 +647,11 @@ class PlayerController(
     onLoadRecommendedQueueTrigger = onLoadRecommendedQueue
     onLoadRecommendedFastSeedTrigger = onLoadRecommendedFastSeed
     onDismissRecommendedTrigger = onDismissRecommended
-    if (_uiState.value.currentEpisode != null && _uiState.value.recommendedQueue.isEmpty()) {
+    if (
+      _uiState.value.currentEpisode != null &&
+        _uiState.value.recommendedQueue.isEmpty() &&
+        startupGate.canRunWaveB(playGeneration)
+    ) {
       refreshRecommendedQueue()
     }
   }
@@ -602,7 +668,7 @@ class PlayerController(
       }
     }
     if (matchedCurrent) {
-      refreshAndMaybeAutoWarmChapters()
+      refreshAndMaybeAutoWarmChapters(allowNetworkWarm = startupGate.canRunWaveC(playGeneration))
     }
   }
 
@@ -840,6 +906,7 @@ class PlayerController(
     mc.addListener(
       object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+          startupGate.onIsPlayingChanged(playGeneration, isPlaying, mc.playWhenReady)
           if (isPlaying) {
             errorNoticeJob?.cancel()
             val activeMediaId = mc.currentMediaItem?.mediaId
@@ -882,11 +949,19 @@ class PlayerController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
           if (playbackState == Player.STATE_READY) {
+            val bufAhead = (mc.bufferedPosition - mc.currentPosition).coerceAtLeast(0L)
+            startupGate.onPlaybackStateReady(
+              generation = playGeneration,
+              isPlaying = mc.isPlaying,
+              playWhenReady = mc.playWhenReady,
+              bufferedAheadMs = bufAhead,
+            )
             serviceRecoveringStream = false
             errorNoticeJob?.cancel()
             clearBufferingImmediately()
             _uiState.update { it.copy(isPlaying = mc.playWhenReady, errorMessage = null) }
           } else if (playbackState == Player.STATE_BUFFERING) {
+            startupGate.onBufferingChanged(playGeneration, true)
             if (mc.playWhenReady) {
               _uiState.update { it.copy(isPlaying = true) }
               scheduleDelayedBuffering(450L)
@@ -1079,10 +1154,38 @@ class PlayerController(
             }
             _playbackTicks.update { it.copy(positionMs = startPos, durationMs = nextEp.durationMs) }
             OshoWidgetProvider.requestUpdate(context)
+            val gaplessGen = ++playGeneration
+            postPlayEnrichmentJob?.cancel()
+            val wantGaplessVideo = prefs.preferVideoMode && canNextHaveVideo
+            startupGate.beginGeneration(
+              generation = gaplessGen,
+              episodeSlug = nextEp.slug,
+              isLocalOrHeadCached = true,
+              requireVideoFrame = wantGaplessVideo,
+              startPositionMs = startPos,
+            )
+            startupGate.onPlaybackStateReady(
+              generation = gaplessGen,
+              isPlaying = mc.isPlaying,
+              playWhenReady = mc.playWhenReady,
+              bufferedAheadMs = (mc.bufferedPosition - startPos).coerceAtLeast(0L),
+            )
+            if (OshoPlaybackService.firstVideoFrameMediaIdFlow.value == nextEp.slug) {
+              startupGate.onVideoFirstFrameRendered(nextEp.slug)
+            }
             val latestQueue = _uiState.value.queue
-            prefetchNextInQueue(nextEp, latestQueue)
-            maybeExtendPaginatedQueue(nextEp, latestQueue)
-            maybeTriggerWifiAutoDownload(nextEp, latestQueue)
+            postPlayEnrichmentJob =
+              scope.launch {
+                while (
+                  isActive && gaplessGen == playGeneration && !startupGate.canRunWaveC(gaplessGen)
+                ) {
+                  delay(50L)
+                }
+                if (!isActive || gaplessGen != playGeneration) return@launch
+                prefetchNextInQueue(nextEp, latestQueue)
+                maybeExtendPaginatedQueue(nextEp, latestQueue)
+                maybeTriggerWifiAutoDownload(nextEp, latestQueue)
+              }
           }
         }
       }
@@ -1230,6 +1333,8 @@ class PlayerController(
           val curEp = state.currentEpisode
           if (mc != null && curEp != null && mc.currentMediaItem?.mediaId == curEp.slug) {
             val pos = mc.currentPosition.coerceAtLeast(0L)
+            val bufAhead = (mc.bufferedPosition - pos).coerceAtLeast(0L)
+            startupGate.onProgressSample(playGeneration, pos, bufAhead, mc.isPlaying)
             val mcDur = mc.duration.takeIf { it > 0L } ?: 0L
             val dur =
               when {
@@ -1727,10 +1832,24 @@ class PlayerController(
     restoreJob?.cancel()
     volumeRampJob?.cancel()
     chapterWarmJob?.cancel()
+    recommendedQueueJob?.cancel()
+    prefetchJob?.cancel()
+    batchPrewarmJob?.cancel()
+    lookaheadPacketJob?.cancel()
+    scrubPrewarmJob?.cancel()
+    postPlayEnrichmentJob?.cancel()
     isFadingToPause = false
     playJob?.cancel()
     bufferingDelayJob?.cancel()
     val myGen = ++playGeneration
+    val tapElapsedMs = android.os.SystemClock.elapsedRealtime()
+    startupGate.beginGeneration(
+      generation = myGen,
+      episodeSlug = episode.slug,
+      isLocalOrHeadCached = false,
+      requireVideoFrame = prefs.preferVideoMode && isYouTubeEpisode(episode) && !prefs.offlineModeEnabled,
+      startPositionMs = episode.startPositionMs,
+    )
     videoSwitchJob?.cancel()
     lastExplicitPlaySlug = episode.slug
     lastExplicitPlayAtMs = System.currentTimeMillis()
@@ -1887,9 +2006,6 @@ class PlayerController(
       )
     }
     scheduleDelayedBuffering(250L)
-    if (trackChanged) {
-      refreshRecommendedQueue(vibeFilter = _uiState.value.queueVibeFilter, force = false)
-    }
     if (isExplicitPlay) {
       val wantVideoOnStart = prefs.preferVideoMode && isYouTubeEpisode(episode)
       when (prefs.autoOpenPlayerBehavior) {
@@ -1919,6 +2035,7 @@ class PlayerController(
               fetchProgress = true,
               forceRefreshStreams = forceRefreshStreams,
             )
+          val urlReadyElapsedMs = android.os.SystemClock.elapsedRealtime()
           if (mediaResult == null) {
             controller?.volume = 1.0f
             _uiState.update {
@@ -2123,6 +2240,19 @@ class PlayerController(
               )
               .await()
           }
+          val isLocalOrHeadCachedNow =
+            mediaResult.sourceLabel != "STREAMING" ||
+              ExoCacheProvider.hasHeadPacketCached(context, mediaResult.cacheKey)
+          val requireVideoFrameNow = wantVideo || directVideoPrepared
+          startupGate.updateEpisodeMode(
+            generation = myGen,
+            isLocalOrHeadCached = isLocalOrHeadCachedNow,
+            requireVideoFrame = requireVideoFrameNow,
+            startPositionMs = resumePos,
+          )
+          if (OshoPlaybackService.firstVideoFrameMediaIdFlow.value == resolved.slug) {
+            startupGate.onVideoFirstFrameRendered(resolved.slug)
+          }
           if (prefs.crossfadeSeconds > 0) {
             mc.volume = 0.15f
           } else {
@@ -2132,8 +2262,13 @@ class PlayerController(
           mc.setPlaybackSpeed(speed)
           mc.prepare()
           mc.play()
-          // Run queue persistence, recommendation enrichment, waveform decode and prefetch AFTER
-          // play()
+          val exoPlayElapsedMs = android.os.SystemClock.elapsedRealtime()
+          android.util.Log.i(
+            "CadencePlayPerf",
+            "gen=$myGen slug=${resolved.slug} src=${mediaResult.sourceLabel} cached=$isLocalOrHeadCachedNow video=$requireVideoFrameNow tap->url=${urlReadyElapsedMs - tapElapsedMs}ms tap->play=${exoPlayElapsedMs - tapElapsedMs}ms",
+          )
+          // Local SQLite / disk updates only during startup; all network enrichment is gated
+          // behind real playback confirmation inside schedulePostPlayEnrichment().
           scope.launch(Dispatchers.IO) {
             if (myGen != playGeneration) return@launch
             val dlWaveform = dao.getDownload(resolved.slug)?.waveformPeaksCsv
@@ -2144,14 +2279,6 @@ class PlayerController(
                 else st
               }
             }
-          }
-          if (
-            lastRecommendedSeedSlug != resolved.slug ||
-              (_uiState.value.recommendedQueue.isEmpty() && recommendedQueueJob?.isActive != true)
-          ) {
-            refreshRecommendedQueue(
-              force = previousEp != null || _uiState.value.recommendedQueue.size < 10
-            )
           }
           persistQueueSnapshot()
           if (prefs.crossfadeSeconds > 0) {
@@ -2213,6 +2340,8 @@ class PlayerController(
               activeVideoResolutionHeight = 0,
               waveformPeaks = mediaResult.waveformPeaks,
               hasOfflineVideo = mediaResult.offlineVideoPath != null,
+              heatMarkers = if (trackChanged || !isYouTube) emptyList() else it.heatMarkers,
+              storyboardSpec = if (trackChanged || !isYouTube) "" else it.storyboardSpec,
             )
           }
           if (wantVideo && !directVideoPrepared) {
@@ -2231,100 +2360,19 @@ class PlayerController(
           }
           OshoWidgetProvider.requestUpdate(context)
 
-          if (mediaResult.sourceLabel == "STREAMING") {
-            scope.launch(Dispatchers.IO) {
-              ExoCacheProvider.prewarmCdnHost(client.httpClient, mediaResult.rawStreamUrl)
-            }
-            refreshAndMaybeAutoWarmChapters()
-            mediaResult.videoTracks.firstOrNull()?.let { firstVid ->
-              scope.launch(Dispatchers.IO) {
-                ExoCacheProvider.prewarmVideoHead(
-                  client.httpClient,
-                  firstVid.streamUrl,
-                  firstVid.indexEnd,
-                )
-              }
-            }
-            if (
-              !isYouTube &&
-                prefs.autoNormalizeSources &&
-                prefs.loudnessMode == "off" &&
-                _uiState.value.loudnessMode == LoudnessMode.OFF
-            ) {
-              setLoudnessMode(LoudnessMode.NORMAL)
-            }
-          }
-
-          if (isYouTube && prefs.sponsorBlockEnabled) {
-            val ytId =
-              resolved.slug
-                .removePrefix("ytv_t:")
-                .removePrefix("ytv_orig:")
-                .removePrefix("ytv:")
-                .removePrefix("ytc_ep:")
-                .substringBefore(":")
-            scope.launch(Dispatchers.IO) {
-              val persistedIgnored = prefs.getIgnoredSponsorUuids(resolved.slug)
-              if (persistedIgnored.isNotEmpty()) {
-                ignoredSponsorUuidsByEpisode
-                  .getOrPut(resolved.slug) { ConcurrentHashMap.newKeySet() }
-                  .addAll(persistedIgnored)
-              }
-              val segs =
-                SponsorBlockClient.fetchSegments(
-                  httpClient = client.httpClient,
-                  videoId = ytId,
-                  categories = prefs.sponsorBlockCategories,
-                )
-              if (segs.isNotEmpty()) {
-                _uiState.update { st ->
-                  if (st.currentEpisode?.slug == resolved.slug) st.copy(sponsorSegments = segs)
-                  else st
-                }
-              }
-            }
-          }
-          if (isYouTube) {
-            val ytId =
-              resolved.slug
-                .removePrefix("ytv_t:")
-                .removePrefix("ytv_orig:")
-                .removePrefix("ytv:")
-                .removePrefix("ytc_ep:")
-                .substringBefore(":")
-            _uiState.update { st ->
-              if (st.currentEpisode?.slug == resolved.slug)
-                st.copy(heatMarkers = emptyList(), storyboardSpec = "")
-              else st
-            }
-            scope.launch(Dispatchers.IO) {
-              val (markers, spec) = youtubeClient.fetchVideoHeatmapAndStoryboard(resolved.slug)
-              if (markers.isNotEmpty() || spec.isNotBlank()) {
-                _uiState.update { st ->
-                  if (st.currentEpisode?.slug == resolved.slug) {
-                    st.copy(heatMarkers = markers, storyboardSpec = spec)
-                  } else st
-                }
-              }
-              if (prefs.youtubeSyncWriteEnabled && youtubeClient.sessionManager.isAccountLinked()) {
-                lastWatchtimePingAtMs = System.currentTimeMillis()
-                youtubeClient.innerTube.pingWatchTimeStats(
-                  videoId = ytId,
-                  positionSec = resumePos / 1000L,
-                  durationSec = (authorDurMs / 1000L).coerceAtLeast(1L),
-                  isInitialPlayback = true,
-                  isPlaying = true,
-                )
-              }
-            }
-          } else {
-            _uiState.update { it.copy(heatMarkers = emptyList(), storyboardSpec = "") }
-          }
-
           if (myGen != playGeneration) return@launch
-          prefetchNextInQueue(resolved, activeQueue)
-          maybeExtendPaginatedQueue(resolved, activeQueue)
-          maybeTriggerWifiAutoDownload(resolved, activeQueue)
+          schedulePostPlayEnrichment(
+            myGen = myGen,
+            resolved = resolvedWithDur,
+            mediaResult = mediaResult,
+            activeQueue = activeQueue,
+            previousEp = previousEp,
+            resumePos = resumePos,
+            authorDurMs = authorDurMs,
+            directVideoPrepared = directVideoPrepared,
+            wantVideo = wantVideo,
+            tapElapsedMs = tapElapsedMs,
+          )
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e
         } catch (e: Exception) {
@@ -2482,16 +2530,203 @@ class PlayerController(
   }
 
   /**
-   * Checks disk-cached 256 KB chapter start packets immediately, and on 25+ min (1–3 hr) chaptered
-   * talks automatically warms chapter entry packets over Wi-Fi.
+   * Executes non-playback metadata, recommendations, and speculative prewarmers strictly in
+   * prioritized waves after [startupGate] confirms that real audio/video playback has begun.
    */
-  private fun refreshAndMaybeAutoWarmChapters() {
+  @OptIn(UnstableApi::class)
+  private fun schedulePostPlayEnrichment(
+    myGen: Long,
+    resolved: DiscourseEpisode,
+    mediaResult: ResolvedEpisodeMedia,
+    activeQueue: List<DiscourseEpisode>,
+    previousEp: DiscourseEpisode?,
+    resumePos: Long,
+    authorDurMs: Long,
+    directVideoPrepared: Boolean,
+    wantVideo: Boolean,
+    tapElapsedMs: Long,
+  ) {
+    postPlayEnrichmentJob?.cancel()
+    val isYouTube = isYouTubeEpisode(resolved)
+    val ytId =
+      if (isYouTube) {
+        resolved.slug
+          .removePrefix("ytv_t:")
+          .removePrefix("ytv_orig:")
+          .removePrefix("ytv:")
+          .removePrefix("ytc_ep:")
+          .substringBefore(":")
+      } else ""
+
+    postPlayEnrichmentJob =
+      scope.launch {
+        try {
+          // 1. Wait for actual playback confirmation (or paused-ready settle for lightweight UI)
+          while (isActive && myGen == playGeneration && !startupGate.canRunWaveA(myGen)) {
+            delay(40L)
+          }
+          if (!isActive || myGen != playGeneration) return@launch
+
+          val waveAMs = android.os.SystemClock.elapsedRealtime() - tapElapsedMs
+          android.util.Log.i(
+            "CadencePlayPerf",
+            "gen=$myGen slug=${resolved.slug} waveA_start (+${waveAMs}ms, reason=${startupGate.state.confirmReason ?: "paused_settle"})",
+          )
+
+          // Wave A: Lightweight UX metadata (loudness check, chapters/about, SponsorBlock, heatmap)
+          if (
+            mediaResult.sourceLabel == "STREAMING" &&
+              !isYouTube &&
+              prefs.autoNormalizeSources &&
+              prefs.loudnessMode == "off" &&
+              _uiState.value.loudnessMode == LoudnessMode.OFF
+          ) {
+            setLoudnessMode(LoudnessMode.NORMAL)
+          }
+          refreshAndMaybeAutoWarmChapters(allowNetworkWarm = false)
+
+          if (isYouTube) {
+            if (prefs.sponsorBlockEnabled) {
+              scope.launch(Dispatchers.IO) {
+                if (myGen != playGeneration) return@launch
+                val persistedIgnored = prefs.getIgnoredSponsorUuids(resolved.slug)
+                if (persistedIgnored.isNotEmpty()) {
+                  ignoredSponsorUuidsByEpisode
+                    .getOrPut(resolved.slug) { ConcurrentHashMap.newKeySet() }
+                    .addAll(persistedIgnored)
+                }
+                val segs =
+                  SponsorBlockClient.fetchSegments(
+                    httpClient = client.httpClient,
+                    videoId = ytId,
+                    categories = prefs.sponsorBlockCategories,
+                  )
+                if (segs.isNotEmpty() && myGen == playGeneration) {
+                  _uiState.update { st ->
+                    if (st.currentEpisode?.slug == resolved.slug) st.copy(sponsorSegments = segs)
+                    else st
+                  }
+                }
+              }
+            }
+            if (mediaResult.sourceLabel == "STREAMING") {
+              scope.launch(Dispatchers.IO) {
+                if (myGen != playGeneration) return@launch
+                val extractedChapters = youtubeClient.prefetchChaptersAndAboutIfNeeded(resolved.slug)
+                if (extractedChapters.size >= 2 && myGen == playGeneration) {
+                  _uiState.update { st ->
+                    if (st.currentEpisode?.slug == resolved.slug && st.chapters.size < 2) {
+                      st.copy(
+                        chapters = extractedChapters,
+                        warmedChapterIndices = emptySet(),
+                        isChapterWarming = false,
+                      )
+                    } else st
+                  }
+                }
+                val (markers, spec) = youtubeClient.fetchVideoHeatmapAndStoryboard(resolved.slug)
+                if ((markers.isNotEmpty() || spec.isNotBlank()) && myGen == playGeneration) {
+                  _uiState.update { st ->
+                    if (st.currentEpisode?.slug == resolved.slug) {
+                      st.copy(heatMarkers = markers, storyboardSpec = spec)
+                    } else st
+                  }
+                }
+                if (prefs.youtubeSyncWriteEnabled && youtubeClient.sessionManager.isAccountLinked()) {
+                  lastWatchtimePingAtMs = System.currentTimeMillis()
+                  youtubeClient.innerTube.pingWatchTimeStats(
+                    videoId = ytId,
+                    positionSec = resumePos / 1000L,
+                    durationSec = (authorDurMs / 1000L).coerceAtLeast(1L),
+                    isInitialPlayback = true,
+                    isPlaying = true,
+                  )
+                }
+              }
+            }
+          }
+
+          // 2. Wait for healthy active playback (>=3s buffer ahead, not rebuffering) for Wave B
+          while (isActive && myGen == playGeneration && !startupGate.canRunWaveB(myGen)) {
+            delay(60L)
+          }
+          if (!isActive || myGen != playGeneration) return@launch
+
+          val waveBMs = android.os.SystemClock.elapsedRealtime() - tapElapsedMs
+          android.util.Log.i(
+            "CadencePlayPerf",
+            "gen=$myGen slug=${resolved.slug} waveB_start (+${waveBMs}ms, buf=${startupGate.state.bufferedAheadMs}ms)",
+          )
+
+          if (
+            lastRecommendedSeedSlug != resolved.slug ||
+              (_uiState.value.recommendedQueue.isEmpty() && recommendedQueueJob?.isActive != true)
+          ) {
+            refreshRecommendedQueue(
+              force = previousEp != null || _uiState.value.recommendedQueue.size < 10,
+              triggerBatchPrewarm = false,
+            )
+          }
+          maybeExtendPaginatedQueue(resolved, activeQueue)
+
+          // 3. Wait for generous buffer headroom (>=8s buffered ahead) before heavy prewarm / DL
+          while (isActive && myGen == playGeneration && !startupGate.canRunWaveC(myGen)) {
+            delay(100L)
+          }
+          if (!isActive || myGen != playGeneration) return@launch
+
+          val waveCMs = android.os.SystemClock.elapsedRealtime() - tapElapsedMs
+          android.util.Log.i(
+            "CadencePlayPerf",
+            "gen=$myGen slug=${resolved.slug} waveC_start (+${waveCMs}ms, buf=${startupGate.state.bufferedAheadMs}ms)",
+          )
+
+          if (mediaResult.sourceLabel == "STREAMING") {
+            scope.launch(Dispatchers.IO) {
+              if (myGen == playGeneration) {
+                ExoCacheProvider.prewarmCdnHost(client.httpClient, mediaResult.rawStreamUrl)
+              }
+            }
+            refreshAndMaybeAutoWarmChapters(allowNetworkWarm = true)
+            if (!wantVideo && !directVideoPrepared && !shouldUseDataSaver()) {
+              mediaResult.videoTracks.firstOrNull()?.let { firstVid ->
+                scope.launch(Dispatchers.IO) {
+                  if (myGen == playGeneration) {
+                    ExoCacheProvider.prewarmVideoHead(
+                      client.httpClient,
+                      firstVid.streamUrl,
+                      firstVid.indexEnd,
+                    )
+                  }
+                }
+              }
+            }
+          }
+          prefetchNextInQueue(resolved, activeQueue)
+          val toWarm = _uiState.value.recommendedQueue.take(2)
+          if (toWarm.isNotEmpty()) {
+            prewarmEpisodesBatch(toWarm, maxCount = 2)
+          }
+          maybeTriggerWifiAutoDownload(resolved, activeQueue)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          android.util.Log.w("PlayerController", "postPlayEnrichment error: ${e.message}")
+        }
+      }
+  }
+
+  /**
+   * Checks disk-cached 256 KB chapter start packets immediately, and on 25+ min (1–3 hr) chaptered
+   * talks automatically warms chapter entry packets over Wi-Fi when [allowNetworkWarm] is permitted.
+   */
+  private fun refreshAndMaybeAutoWarmChapters(allowNetworkWarm: Boolean = true) {
     val state = _uiState.value
     val ep = state.currentEpisode ?: return
     if (state.chapters.size < 2 || state.playbackSourceLabel != "STREAMING") return
     val durMs =
       state.durationMs.takeIf { it > 0L } ?: (activeTrackByEpisode[ep.slug]?.durationMs ?: 0L)
-    val shouldAutoWarm = durMs >= 25L * 60_000L && isWifiConnected()
+    val shouldAutoWarm = allowNetworkWarm && durMs >= 25L * 60_000L && isWifiConnected()
     launchChapterWarm(
       episode = ep,
       chapters = state.chapters,
@@ -3536,6 +3771,7 @@ class PlayerController(
   fun refreshRecommendedQueue(
     vibeFilter: String = _uiState.value.queueVibeFilter,
     force: Boolean = false,
+    triggerBatchPrewarm: Boolean = true,
   ) {
     val state = _uiState.value
     val cur = state.currentEpisode ?: return
@@ -3653,9 +3889,11 @@ class PlayerController(
           if (gaplessNeedsRecSync) {
             syncGaplessNextTrack()
           }
-          val toWarm = _uiState.value.recommendedQueue.take(2)
-          if (toWarm.isNotEmpty()) {
-            prewarmEpisodesBatch(toWarm, maxCount = 2)
+          if (triggerBatchPrewarm && startupGate.canRunWaveC(playGeneration)) {
+            val toWarm = _uiState.value.recommendedQueue.take(2)
+            if (toWarm.isNotEmpty()) {
+              prewarmEpisodesBatch(toWarm, maxCount = 2)
+            }
           }
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e

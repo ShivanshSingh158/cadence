@@ -53,7 +53,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       )
     }
     val oshoClient: OshoWorldClient by lazy {
-      OshoWorldClient(this@OshoStreamApp, database.oshoDao(), imageHttpClient)
+      OshoWorldClient(this@OshoStreamApp, database.oshoDao(), apiHttpClient)
     }
     val youtubeClient: YouTubeSpokenClient by lazy {
       YouTubeSpokenClient(
@@ -209,6 +209,25 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
     get() = networkStatus.value == NetworkStatus.UNMETERED
 
   private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+  // Dedicated OkHttp lane for YouTube/OshoWorld API + stream resolution so scrolling Coil
+  // thumbnails or speculative warmers cannot starve tap-to-play requests.
+  private val apiHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .dns(com.oshostream.app.data.remote.ResilientDns)
+      .dispatcher(
+        Dispatcher().apply {
+          maxRequests = 32
+          maxRequestsPerHost = 10
+        }
+      )
+      .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+      .retryOnConnectionFailure(true)
+      .connectTimeout(6, TimeUnit.SECONDS)
+      .readTimeout(15, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .build()
+  }
 
   private val imageHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()

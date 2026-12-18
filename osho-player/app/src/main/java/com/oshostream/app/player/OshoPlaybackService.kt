@@ -131,6 +131,9 @@ class OshoPlaybackService : MediaLibraryService() {
     private val _activePlayerFlow = MutableStateFlow<ExoPlayer?>(null)
     val activePlayerFlow: StateFlow<ExoPlayer?> = _activePlayerFlow.asStateFlow()
 
+    private val _firstVideoFrameMediaIdFlow = MutableStateFlow<String?>(null)
+    val firstVideoFrameMediaIdFlow: StateFlow<String?> = _firstVideoFrameMediaIdFlow.asStateFlow()
+
     @Volatile var activePlayerViewRef: WeakReference<androidx.media3.ui.PlayerView>? = null
 
     const val EXTRA_SEPARATE_VIDEO_MPD_URI = "cadence_separate_video_mpd_uri"
@@ -318,12 +321,24 @@ class OshoPlaybackService : MediaLibraryService() {
         }
       }
 
+    // Dedicated isolated OkHttp Dispatcher + ConnectionPool exclusively for ExoPlayer active
+    // media range requests so background metadata, transcripts, SponsorBlock, or prewarm traffic
+    // can never contend with audio/video startup bytes.
     val playbackHttpClient =
-      app.oshoClient.httpClient
-        .newBuilder()
+      okhttp3.OkHttpClient.Builder()
+        .dns(com.oshostream.app.data.remote.ResilientDns)
+        .dispatcher(
+          okhttp3.Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 12
+          }
+        )
+        .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(true)
         .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
         .build()
 
@@ -627,6 +642,12 @@ class OshoPlaybackService : MediaLibraryService() {
           }
         }
 
+        override fun onRenderedFirstFrame() {
+          player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let { id ->
+            _firstVideoFrameMediaIdFlow.value = id
+          }
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
           val activeHeight =
             tracks.groups
@@ -698,6 +719,9 @@ class OshoPlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
           val newId = mediaItem?.mediaId ?: ""
+          if (_firstVideoFrameMediaIdFlow.value != newId) {
+            _firstVideoFrameMediaIdFlow.value = null
+          }
           val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
           val cKey =
             mediaItem?.localConfiguration?.customCacheKey
