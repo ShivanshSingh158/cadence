@@ -962,6 +962,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private var lastRecordedHomeImpressionKey: String = ""
   private var homeJob: Job? = null
   private var seriesJob: Job? = null
+  private var autoPaginateDetailJob: Job? = null
   private var channelDeltaJob: Job? = null
   private var channelSearchJob: Job? = null
   private var aboutJob: Job? = null
@@ -3570,6 +3571,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun openSeries(seriesSlug: String, seedSeries: DiscourseSeries? = null) {
     seriesJob?.cancel()
+    autoPaginateDetailJob?.cancel()
     channelDeltaJob?.cancel()
     channelSearchJob?.cancel()
     _channelSearchResults.value = emptyList()
@@ -3603,6 +3605,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       }
       if (YouTubeSpokenClient.isYouTubeSlug(seriesSlug) && !prefs.offlineModeEnabled) {
         launchChannelDeltaSync(seriesSlug)
+        launchAutoPaginateDetailIfNeeded(seriesSlug, cached)
       } else if (
         !YouTubeSpokenClient.isYouTubeSlug(seriesSlug) &&
           cached.episodes.any { it.audioUrl.isBlank() }
@@ -3688,6 +3691,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             seriesDetailCache[seriesSlug] = detail
           }
           _seriesDetail.value = detail
+          if (YouTubeSpokenClient.isYouTubeSlug(seriesSlug) && !prefs.offlineModeEnabled) {
+            launchAutoPaginateDetailIfNeeded(seriesSlug, detail)
+          }
           val resumeEp =
             selectLatestResumeTarget(
               seriesSlug = seriesSlug,
@@ -3807,6 +3813,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_seriesDetail.value?.series?.slug == seriesSlug) {
               _seriesDetail.value = mergedSynced
             }
+            launchAutoPaginateDetailIfNeeded(seriesSlug, mergedSynced)
           }
         } finally {
           _isSyncingSeriesDelta.value = false
@@ -5732,6 +5739,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isLoadingMoreEpisodes.value = false
       }
     }
+  }
+
+  private fun launchAutoPaginateDetailIfNeeded(seriesSlug: String, initialDetail: SeriesDetailResult) {
+    val maxTotal =
+      when {
+        seriesSlug.startsWith("ytp:") -> 1000
+        seriesSlug.startsWith("ytch:") -> 180
+        else -> return
+      }
+    if (!initialDetail.hasMoreEpisodes || initialDetail.episodes.size >= maxTotal) return
+    if (autoPaginateDetailJob?.isActive == true) return
+    autoPaginateDetailJob =
+      viewModelScope.launch {
+        try {
+          var detail = initialDetail
+          while (
+            detail.hasMoreEpisodes &&
+              detail.episodes.size < maxTotal &&
+              _seriesDetail.value?.series?.slug == seriesSlug
+          ) {
+            if (_isLoadingMoreEpisodes.value) {
+              kotlinx.coroutines.delay(250L)
+              detail = _seriesDetail.value ?: break
+              continue
+            }
+            val (newEpisodes, hasMore) = youtubeClient.loadMoreDetailEpisodes(seriesSlug)
+            val cur = _seriesDetail.value?.takeIf { it.series.slug == seriesSlug } ?: break
+            val existingSlugs = cur.episodes.map { it.slug }.toHashSet()
+            val appended = newEpisodes.filter { existingSlugs.add(it.slug) }
+            if (appended.isEmpty()) {
+              detail = cur.copy(hasMoreEpisodes = false)
+              seriesDetailCache[seriesSlug] = detail
+              if (_seriesDetail.value?.series?.slug == seriesSlug) {
+                _seriesDetail.value = detail
+              }
+              break
+            }
+            val merged = cur.episodes + appended
+            val keptTotal =
+              maxOf(cur.series.totalCatalogCount, cur.series.episodeCount, merged.size)
+            detail =
+              cur.copy(
+                series = cur.series.copy(episodeCount = keptTotal, totalCatalogCount = keptTotal),
+                episodes = merged,
+                hasMoreEpisodes = hasMore,
+              )
+            seriesDetailCache[seriesSlug] = detail
+            if (_seriesDetail.value?.series?.slug == seriesSlug) {
+              _seriesDetail.value = detail
+            }
+            if (!hasMore) break
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (_: Exception) {}
+      }
   }
 
   fun loadAllSeriesEpisodes(maxTotal: Int = 1000) {

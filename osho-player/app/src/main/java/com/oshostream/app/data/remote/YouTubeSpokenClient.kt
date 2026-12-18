@@ -4966,9 +4966,14 @@ class YouTubeSpokenClient(
         seriesSlug.startsWith("ytp:") &&
           !cachedDetail.hasMoreEpisodes &&
           maxOf(cachedSeries.totalCatalogCount, cachedSeries.episodeCount) > cachedDetail.episodes.size
+      val staleChannelSnapshot =
+        seriesSlug.startsWith("ytch:") &&
+          cachedSeries.totalCatalogCount <= 30 &&
+          cachedDetail.episodes.size <= 30
       if (
         !missingVisibleMeta &&
           !missingPlaylistContinuation &&
+          !staleChannelSnapshot &&
           now - cachedSeries.lastSyncedAt < CHANNEL_DELTA_STALE_MS &&
           cachedDetail.episodes.isNotEmpty()
       ) {
@@ -5824,9 +5829,9 @@ class YouTubeSpokenClient(
               .getOrNull()
           if (chRoot != null && chRoot.title.isNotBlank()) {
             val videosTabPair =
-              chRoot.tabParamsByLabel["podcasts"]
-                ?: chRoot.tabParamsByLabel["videos"]
+              chRoot.tabParamsByLabel["videos"]
                 ?: chRoot.tabParamsByLabel["live"]
+                ?: chRoot.tabParamsByLabel["podcasts"]
             val rssDatesDeferred =
               graphIoScope.async {
                 runCatching {
@@ -5850,39 +5855,6 @@ class YouTubeSpokenClient(
                   .getOrNull()
               } else null
             var rawEps = (tabFeed?.episodes.orEmpty().ifEmpty { chRoot.feed.episodes })
-            // If chosen tab (e.g., Podcasts tab) omitted durations/dates on >35% of rows,
-            // supplement from Videos tab
-            val vidTabAlt = chRoot.tabParamsByLabel["videos"]
-            if (
-              rawEps.isNotEmpty() &&
-                vidTabAlt != null &&
-                vidTabAlt != videosTabPair &&
-                rawEps.count { it.durationMs <= 0L || it.publishedDate.isBlank() } > rawEps.size / 3
-            ) {
-              val altFeed =
-                runCatching {
-                    innerTube
-                      .fetchChannelBrowse(
-                        vidTabAlt.first,
-                        vidTabAlt.second,
-                        useAuthCookies = useAuth,
-                      )
-                      .feed
-                  }
-                  .getOrNull()
-              val altBySlug = altFeed?.episodes.orEmpty().associateBy { it.slug }
-              if (altBySlug.isNotEmpty()) {
-                rawEps =
-                  rawEps.map { ep ->
-                    val alt = altBySlug[ep.slug] ?: return@map ep
-                    ep.copy(
-                      durationMs = if (ep.durationMs > 0L) ep.durationMs else alt.durationMs,
-                      durationText = ep.durationText.ifBlank { alt.durationText },
-                      publishedDate = ep.publishedDate.ifBlank { alt.publishedDate },
-                    )
-                  }
-              }
-            }
             val rssDates =
               if (rawEps.any { it.publishedDate.isBlank() }) rssDatesDeferred.await()
               else emptyMap()
@@ -5901,25 +5873,41 @@ class YouTubeSpokenClient(
                   )
                 }
             if (primaryEps.isNotEmpty()) {
-              val plTabPair =
-                chRoot.tabParamsByLabel["podcasts"]?.takeIf {
-                  chRoot.tabParamsByLabel.containsKey("videos")
-                } ?: chRoot.tabParamsByLabel["playlists"]
+              val showTabPairs =
+                listOfNotNull(
+                    chRoot.tabParamsByLabel["podcasts"],
+                    chRoot.tabParamsByLabel["playlists"],
+                  )
+                  .filter { it != videosTabPair }
+                  .distinct()
               val chPlaylists =
-                if (plTabPair != null) {
-                  runCatching {
-                      innerTube
-                        .fetchChannelBrowse(
-                          plTabPair.first,
-                          plTabPair.second,
-                          useAuthCookies = useAuth,
-                        )
-                        .feed
-                        .playlists
-                        .map { pl -> pl.copy(channelId = handle, channelName = chRoot.title) }
-                    }
-                    .getOrDefault(emptyList())
-                } else emptyList()
+                showTabPairs
+                  .flatMap { tabPair ->
+                    runCatching {
+                        val feedRes =
+                          innerTube.fetchChannelBrowse(
+                            tabPair.first,
+                            tabPair.second,
+                            useAuthCookies = useAuth,
+                          ).feed
+                        (feedRes.playlists +
+                          feedRes.episodes.map { ep ->
+                            DiscourseSeries(
+                              slug = ep.slug,
+                              title = ep.title,
+                              language = "podcast",
+                              episodeCount = 1,
+                              imageUrl = ep.imageUrl,
+                              sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                              channelId = handle,
+                              channelName = chRoot.title,
+                            )
+                          })
+                          .map { pl -> pl.copy(channelId = handle, channelName = chRoot.title) }
+                      }
+                      .getOrDefault(emptyList())
+                  }
+                  .distinctBy { it.slug }
               val commAndFeat =
                 runCatching { fetchChannelCommunityAndFeatured(resolvedUcId, handle, chRoot.title) }
                   .getOrNull()
@@ -5941,21 +5929,24 @@ class YouTubeSpokenClient(
                 channelAvatarCache[handle] = chRoot.avatarUrl to System.currentTimeMillis()
                 prefs?.setCachedChannelAvatar(handle, chRoot.avatarUrl)
               }
+              val trueChannelTotal = chRoot.totalVideoCount.coerceAtLeast(primaryEps.size)
               return SeriesDetailResult(
                   series =
                     DiscourseSeries(
                       slug = seriesSlug,
                       title = chRoot.title,
                       language = detectSpokenLanguageHint(chRoot.title),
-                      episodeCount = primaryEps.size,
+                      episodeCount = trueChannelTotal,
                       imageUrl = chRoot.avatarUrl,
                       sourceType = ContentSource.YOUTUBE_CHANNEL,
                       channelId = handle,
                       channelName = chRoot.title,
+                      totalCatalogCount = trueChannelTotal,
                     ),
                   episodes = primaryEps,
                   hasMoreEpisodes = hasMoreIt,
                   description = chRoot.description,
+                  subscriberCount = chRoot.subscriberCount,
                   channelHandle = handle,
                   relatedPlaylists = chPlaylists,
                   communityPosts = commAndFeat?.first.orEmpty(),

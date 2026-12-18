@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,11 +133,21 @@ fun CadenceDetailTopBar(
           .padding(horizontal = (gutter - 8.dp).coerceAtLeast(8.dp), vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      CadenceIconButton(
-        icon = CadenceIcons.Back,
-        contentDescription = "Navigate back",
-        onClick = onBack,
-      )
+      val iconSurfaceMod =
+        if (!showCollapsedTitle) {
+          Modifier.size(36.dp)
+            .clip(CircleShape)
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
+        } else {
+          Modifier
+        }
+      Box(modifier = iconSurfaceMod, contentAlignment = Alignment.Center) {
+        CadenceIconButton(
+          icon = CadenceIcons.Back,
+          contentDescription = "Navigate back",
+          onClick = onBack,
+        )
+      }
       Text(
         text = title,
         style = CadenceTheme.typography.sectionTitle,
@@ -144,17 +157,24 @@ fun CadenceDetailTopBar(
         modifier = Modifier.weight(1f).padding(horizontal = 8.dp).alpha(titleAlpha),
       )
       if (onSearchClick != null) {
-        CadenceIconButton(
-          icon = if (searchExpanded) CadenceIcons.Close else Icons.Default.Search,
-          contentDescription = if (searchExpanded) "Close search" else "Search this collection",
-          active = searchExpanded,
-          onClick = onSearchClick,
-        )
+        Box(modifier = iconSurfaceMod, contentAlignment = Alignment.Center) {
+          CadenceIconButton(
+            icon = if (searchExpanded) CadenceIcons.Close else Icons.Default.Search,
+            contentDescription = if (searchExpanded) "Close search" else "Search this collection",
+            active = searchExpanded,
+            onClick = onSearchClick,
+          )
+        }
+        if (!showCollapsedTitle && onMoreClick != null) {
+          Spacer(modifier = Modifier.width(6.dp))
+        }
       }
       if (onMoreClick != null) {
-        CadenceOverflowButton(itemTitle = title, expanded = moreExpanded, onClick = onMoreClick)
+        Box(modifier = iconSurfaceMod, contentAlignment = Alignment.Center) {
+          CadenceOverflowButton(itemTitle = title, expanded = moreExpanded, onClick = onMoreClick)
+        }
       } else {
-        Spacer(modifier = Modifier.size(48.dp))
+        Spacer(modifier = Modifier.size(36.dp))
       }
     }
     if (showCollapsedTitle) {

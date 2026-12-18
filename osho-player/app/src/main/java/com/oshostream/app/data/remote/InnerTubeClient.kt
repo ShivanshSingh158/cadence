@@ -256,6 +256,8 @@ data class InnerTubeChannelBrowseResult(
   val title: String = "",
   val description: String = "",
   val avatarUrl: String? = null,
+  val subscriberCount: Long = -1L,
+  val totalVideoCount: Int = 0,
   val tabParamsByLabel: Map<String, Pair<String, String?>> = emptyMap(),
   val feed: InnerTubeBrowseFeedResult = InnerTubeBrowseFeedResult(),
 )
@@ -1935,6 +1937,47 @@ class InnerTubeClient(
           ?.get("image")
       ) ?: extractBestThumbUrl(c4?.get("avatar"))
 
+    var subscriberCount = -1L
+    var totalVideoCount = 0
+    val chMetaParts = mutableListOf<String>()
+    pageVm
+      ?.get("metadata")
+      ?.jsonObject
+      ?.get("contentMetadataViewModel")
+      ?.jsonObject
+      ?.get("metadataRows")
+      ?.jsonArray
+      ?.forEach { rowEl ->
+        (rowEl as? JsonObject)?.get("metadataParts")?.jsonArray?.forEach { partEl ->
+          val txt =
+            (partEl as? JsonObject)
+              ?.get("text")
+              ?.jsonObject
+              ?.get("content")
+              ?.jsonPrimitive
+              ?.contentOrNull
+              ?.trim()
+          if (!txt.isNullOrBlank()) chMetaParts.add(txt)
+        }
+      }
+    extractRunsText(c4?.get("subscriberCountText")).takeIf { it.isNotBlank() }?.let {
+      chMetaParts.add(it)
+    }
+    extractRunsText(c4?.get("videosCountText")).takeIf { it.isNotBlank() }?.let {
+      chMetaParts.add(it)
+    }
+    for (part in chMetaParts) {
+      val low = part.lowercase()
+      if (subscriberCount < 0L && low.contains("subscriber")) {
+        val parsed = parseCompactViewCount(part)
+        if (parsed > 0L) subscriberCount = parsed
+      }
+      if (totalVideoCount <= 0 && low.contains("video")) {
+        val parsed = parseCompactViewCount(part).toInt()
+        if (parsed > 0) totalVideoCount = parsed
+      }
+    }
+
     val tabsMap = LinkedHashMap<String, Pair<String, String?>>()
     root["contents"]
       ?.jsonObject
@@ -1963,6 +2006,8 @@ class InnerTubeClient(
       title = title,
       description = description,
       avatarUrl = avatarUrl,
+      subscriberCount = subscriberCount,
+      totalVideoCount = totalVideoCount,
       tabParamsByLabel = tabsMap,
       feed = feed,
     )

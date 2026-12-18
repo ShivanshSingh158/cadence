@@ -802,17 +802,17 @@ fun SeriesDetailScreen(
                 .onGloballyPositioned { heroHeightPx = it.size.height }
                 .background(
                   Brush.verticalGradient(
-                    0.0f to lerp(OshoColors.SurfaceCardL1, headerTop, 0.32f),
-                    0.58f to OshoColors.SurfaceCardL1.copy(alpha = 0.55f),
+                    0.0f to lerp(OshoColors.SurfaceCardL1, headerTop, 0.30f),
+                    0.62f to OshoColors.SurfaceCardL1.copy(alpha = 0.48f),
                     1.0f to BgBlack,
                   )
                 )
                 .then(
                   if (includeStatusPad) {
                     Modifier.statusBarsPadding()
-                      .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 14.dp)
+                      .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
                   } else {
-                    Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 14.dp)
+                    Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
                   }
                 ),
             horizontalAlignment = Alignment.Start,
@@ -830,9 +830,9 @@ fun SeriesDetailScreen(
             val artCorner = if (isChannel) 999 else 12
             val heroArtMod =
               when {
-                isWideYt -> Modifier.size(width = 132.dp, height = 74.dp)
-                isChannel -> Modifier.size(if (windowMetrics.isTablet) 88.dp else 76.dp)
-                else -> Modifier.size(if (windowMetrics.isTablet) 96.dp else 84.dp)
+                isWideYt -> Modifier.size(width = 112.dp, height = 63.dp)
+                isChannel -> Modifier.size(if (windowMetrics.isTablet) 76.dp else 64.dp)
+                else -> Modifier.size(if (windowMetrics.isTablet) 84.dp else 72.dp)
               }
             val heroHeaderFollowed = if (isChannel) isChannelFollowed else isSeriesSaved
             val onHeroFollowClick: () -> Unit = {
@@ -849,29 +849,89 @@ fun SeriesDetailScreen(
                 detail.series.episodeCount,
                 detail.episodes.size,
               )
+
+            @Composable
+            fun HeroInlineFollowPill(followed: Boolean, onClick: () -> Unit) {
+              Surface(
+                color =
+                  if (followed) OshoColors.AccentGlowSoft
+                  else Color.White,
+                shape = CircleShape,
+                border =
+                  if (followed) {
+                    androidx.compose.foundation.BorderStroke(
+                      0.8.dp,
+                      OshoColors.AccentPrimary.copy(alpha = 0.45f),
+                    )
+                  } else null,
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 34.dp)
+                    .clip(CircleShape)
+                    .oshoPressClickable(pressedScale = 0.94f, hapticOnTap = true, onClick = onClick),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  if (followed) {
+                    Icon(
+                      imageVector = Icons.Default.Check,
+                      contentDescription = null,
+                      tint = OshoColors.AccentGlow,
+                      modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                      text = "Following",
+                      color = OshoColors.AccentGlow,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      maxLines = 1,
+                    )
+                    Box(
+                      modifier =
+                        Modifier.size(6.dp)
+                          .clip(CircleShape)
+                          .background(OshoColors.AccentPrimary)
+                    )
+                  } else {
+                    Text(
+                      text = "Follow",
+                      color = BgBlack,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                    )
+                  }
+                }
+              }
+            }
+
+            // Row 1: Identity Lockup with Inline Follow Pill
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               if (isPlaylist) {
                 Column(
-                  modifier = Modifier.width(132.dp),
+                  modifier = Modifier.width(114.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                   Box(
                     modifier =
                       Modifier.fillMaxWidth(0.76f)
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = 0.14f))
                   )
                   Spacer(modifier = Modifier.height(1.5.dp))
                   Box(
                     modifier =
                       Modifier.fillMaxWidth(0.88f)
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                        .background(Color.White.copy(alpha = 0.28f))
+                        .background(Color.White.copy(alpha = 0.24f))
                   )
                   Spacer(modifier = Modifier.height(1.5.dp))
                   Box(
@@ -879,7 +939,7 @@ fun SeriesDetailScreen(
                       Modifier.fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .clip(artShape)
-                        .border(0.8.dp, OshoColors.DividerHairline, artShape)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.15f), artShape)
                         .background(OshoColors.SurfaceCardL1)
                   ) {
                     AsyncImage(
@@ -891,23 +951,17 @@ fun SeriesDetailScreen(
                     Row(
                       modifier =
                         Modifier.align(Alignment.BottomEnd)
-                          .padding(5.dp)
+                          .padding(4.dp)
                           .clip(RoundedCornerShape(5.dp))
-                          .background(Color.Black.copy(alpha = 0.84f))
-                          .padding(horizontal = 6.dp, vertical = 2.dp),
+                          .background(Color.Black.copy(alpha = 0.85f))
+                          .padding(horizontal = 5.dp, vertical = 2.dp),
                       verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(3.dp),
+                      horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                      Icon(
-                        imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(13.dp),
-                      )
                       Text(
                         text = trueCatalogCount.toString(),
                         color = Color.White,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         style = OshoTypography.tabular,
                       )
@@ -919,7 +973,7 @@ fun SeriesDetailScreen(
                   modifier =
                     heroArtMod
                       .clip(artShape)
-                      .border(1.dp, OshoColors.DividerHairline, artShape)
+                      .border(1.dp, Color.White.copy(alpha = 0.18f), artShape)
                       .background(OshoColors.SurfaceCardL1)
                 ) {
                   DiscourseArtwork(
@@ -931,33 +985,12 @@ fun SeriesDetailScreen(
                   )
                 }
               }
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text =
-                    when {
-                      isChannel -> "CHANNEL"
-                      isPlaylist -> "PLAYLIST SERIES  •  $trueCatalogCount VIDEOS"
-                      detail.series.slug.startsWith("yts:") -> "AUDIOBOOK EDITIONS"
-                      isBook -> "AUDIOBOOK"
-                      else -> "DISCOURSE SERIES"
-                    },
-                  style = OshoTypography.microBadge,
-                  color = OshoColors.AccentGlow,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
+
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
                 val cleanTitle = DisplayMetaFormatter.sanitizeTitle(detail.series.title)
-                Text(
-                  text = cleanTitle,
-                  color = Color.White,
-                  fontSize = 19.sp,
-                  fontWeight = FontWeight.Bold,
-                  lineHeight = 23.sp,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                )
                 val creatorLabel =
                   if (isYt) {
                     detail.series.channelName?.trim().orEmpty()
@@ -969,122 +1002,102 @@ fun SeriesDetailScreen(
                     !creatorLabel.equals("Podcast & Spoken Audio", ignoreCase = true) &&
                     !creatorLabel.equals(detail.series.title, ignoreCase = true) &&
                     !creatorLabel.equals(cleanTitle, ignoreCase = true)
-                if (hasRealCreator) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier =
-                      Modifier.defaultMinSize(minHeight = 26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onCreatorClick(creatorLabel) }
-                        .padding(vertical = 2.dp),
-                  ) {
-                    Text(
-                      text = creatorLabel,
-                      color = OshoColors.IceCyanTint,
-                      fontSize = 12.5.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                      contentDescription = null,
-                      tint = OshoColors.IceCyanTint,
-                      modifier = Modifier.size(15.dp),
-                    )
-                  }
-                } else {
-                  Spacer(modifier = Modifier.height(3.dp))
-                }
-                val subText = formatSubscriberCountText(detail.subscriberCount)
-                val typeLabel =
-                  when {
-                    isChannel && subText.isNotBlank() -> "$subText  ·  $trueCatalogCount episodes"
-                    isChannel -> "Podcast Channel  ·  $trueCatalogCount episodes"
-                    isPlaylist && detail.episodes.size < trueCatalogCount ->
-                      "Loaded ${detail.episodes.size} of $trueCatalogCount videos"
-                    isPlaylist -> "$trueCatalogCount videos"
-                    detail.series.slug.startsWith("yts:") -> "Audiobook Editions"
-                    isBook -> "Audiobook"
-                    else ->
-                      "${detail.series.language.lowercase().replaceFirstChar { it.uppercase() }}  ·  $trueCatalogCount talks"
-                  }
-                Text(
-                  text = typeLabel,
-                  color = OshoColors.TextSecondary,
-                  fontSize = 12.sp,
-                  style = OshoTypography.tabular,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              CadenceFollowButton(
-                channelName = detail.series.title,
-                isFollowed = heroHeaderFollowed,
-                onClick = onHeroFollowClick,
-                fillWidth = false,
-              )
-              if (heroHeaderFollowed) {
-                Surface(
-                  color = OshoColors.AccentGlowSoft,
-                  shape = CircleShape,
-                  border =
-                    androidx.compose.foundation.BorderStroke(
-                      0.65.dp,
-                      OshoColors.AccentPrimary.copy(alpha = 0.45f),
-                    ),
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Notifications,
-                      contentDescription = null,
-                      tint = OshoColors.AccentGlow,
-                      modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                      text = "On Home Feed",
-                      color = OshoColors.AccentGlow,
-                      fontSize = 11.5.sp,
-                      fontWeight = FontWeight.SemiBold,
-                    )
-                  }
-                }
-              }
-              if (detail.hasMoreEpisodes && detail.episodes.size < trueCatalogCount) {
-                Spacer(modifier = Modifier.weight(1f))
-                Surface(
-                  color = OshoColors.SurfaceElevatedL2,
-                  shape = CircleShape,
-                  border =
-                    androidx.compose.foundation.BorderStroke(0.65.dp, OshoColors.DividerHairline),
-                  modifier =
-                    Modifier.clip(CircleShape).clickable(enabled = !isLoadingMore) {
-                      onLoadAllEpisodes()
-                    },
-                ) {
+
+                if (isChannel) {
                   Text(
-                    text = if (isLoadingMore) "Loading..." else "Load all ($trueCatalogCount)",
-                    color = OshoColors.AccentGlow,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 23.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  val handleClean = detail.channelHandle?.takeIf { it.startsWith("@") }
+                  val subShort =
+                    formatSubscriberCountText(detail.subscriberCount)
+                      .removeSuffix(" subscribers")
+                      .takeIf { it.isNotBlank() }
+                  val countLabel = "$trueCatalogCount videos"
+                  val metaLine =
+                    listOfNotNull(handleClean, subShort, countLabel).joinToString("  ·  ")
+                  Text(
+                    text = metaLine,
+                    color = OshoColors.TextSecondary,
+                    fontSize = 12.sp,
+                    style = OshoTypography.tabular,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                } else {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = cleanTitle,
+                      color = Color.White,
+                      fontSize = 18.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      lineHeight = 22.sp,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    HeroInlineFollowPill(followed = heroHeaderFollowed, onClick = onHeroFollowClick)
+                  }
+                  if (hasRealCreator) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(2.dp),
+                      modifier =
+                        Modifier.clip(RoundedCornerShape(6.dp))
+                          .clickable { onCreatorClick(creatorLabel) }
+                          .padding(vertical = 1.dp),
+                    ) {
+                      Text(
+                        text = creatorLabel,
+                        color = OshoColors.IceCyanTint,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = OshoColors.IceCyanTint,
+                        modifier = Modifier.size(15.dp),
+                      )
+                    }
+                  }
+                  val typeLabel =
+                    when {
+                      isPlaylist -> "$trueCatalogCount videos  ·  Playlist series"
+                      detail.series.slug.startsWith("yts:") -> "Audiobook Editions"
+                      isBook -> "Audiobook"
+                      else ->
+                        "${detail.series.language.lowercase().replaceFirstChar { it.uppercase() }}  ·  $trueCatalogCount talks"
+                    }
+                  Text(
+                    text = typeLabel,
+                    color = OshoColors.TextSecondary,
+                    fontSize = 12.sp,
+                    style = OshoTypography.tabular,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
+
+              if (isChannel) {
+                HeroInlineFollowPill(followed = heroHeaderFollowed, onClick = onHeroFollowClick)
+              }
             }
+
+            // Optional Genre / Format Chips for Book / Discourse Series
             val heroGenres =
               remember(
                 detail.series.slug,
@@ -1112,7 +1125,9 @@ fun SeriesDetailScreen(
                   .take(3)
               }
             if (
-              !isChannel && (heroGenres.isNotEmpty() || detail.series.spokenFormat.isNotBlank())
+              !isChannel &&
+                !isPlaylist &&
+                (heroGenres.isNotEmpty() || detail.series.spokenFormat.isNotBlank())
             ) {
               Spacer(modifier = Modifier.height(8.dp))
               Row(
@@ -1156,54 +1171,10 @@ fun SeriesDetailScreen(
                 }
               }
             }
-            if (!isChannel && detail.episodes.size > 1 && completedInSeries > 0) {
-              Spacer(modifier = Modifier.height(8.dp))
-              val doneFrac = (completedInSeries.toFloat() / detail.episodes.size).coerceIn(0f, 1f)
-              Text(
-                text = "$completedInSeries of ${detail.episodes.size} played",
-                color = OshoColors.IceCyanTint,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = OshoTypography.tabular,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Box(
-                modifier =
-                  Modifier.width(160.dp)
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(OshoColors.DividerHairline)
-              ) {
-                Box(
-                  modifier = Modifier.fillMaxWidth(doneFrac).fillMaxHeight().background(Color.White)
-                )
-              }
-            }
-
-            val isBrandNewVisit =
-              !isPlayingInThisSeries && !isResumeActive && completedInSeries == 0
-            val heroBlurb =
-              remember(detail.description) {
-                cleanEpisodeNotes(detail.description)
-                  .replace('\n', ' ')
-                  .replace(COLLAPSE_WS_REGEX, " ")
-                  .trim()
-              }
-            if (isBrandNewVisit && heroBlurb.isNotBlank()) {
-              Spacer(modifier = Modifier.height(10.dp))
-              Text(
-                text = heroBlurb,
-                color = OshoColors.TextSecondary,
-                fontSize = 12.5.sp,
-                lineHeight = 17.5.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Balanced Primary CTA + Shuffle Circle
+            // Row 2: Mini Resume / Up-Next Dock Card (Compact Play circle + Episode Title + Progress + Quiet Shuffle)
             val heroTargetEp =
               remember(
                 detail.episodes,
@@ -1217,79 +1188,160 @@ fun SeriesDetailScreen(
                   effectiveResume
                 }
               }
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              if (heroTargetEp != null) {
-                val heroIsPlayingThis = isPlayingInThisSeries && isPlayingCurrent
-                val heroProg = progressMap[heroTargetEp.slug]
-                val remTag =
-                  if (
-                    heroProg != null &&
-                      !heroProg.isCompleted &&
-                      heroProg.durationMs > heroProg.positionMs
-                  ) {
-                    " · ${formatRemaining(heroProg.positionMs, heroProg.durationMs)}"
-                  } else {
-                    ""
-                  }
-                val resumeLabel =
-                  when {
-                    heroIsPlayingThis -> {
-                      val idxTag =
-                        heroTargetEp.index.takeIf { it > 0 }?.let { " Pt. %02d".format(it) } ?: ""
-                      "Pause$idxTag$remTag"
-                    }
-                    isPlayingInThisSeries || isResumeActive -> {
-                      val idxTag =
-                        heroTargetEp.index.takeIf { it > 0 }?.let { " Pt. %02d".format(it) } ?: ""
-                      "Resume$idxTag$remTag"
-                    }
-                    isChannel || !isSequentialSeries -> "Play Latest"
-                    else -> {
-                      val firstIdx =
-                        heroTargetEp.index.takeIf { it > 0 }?.let { " Ep. %02d".format(it) }
-                          ?: " Ep. 01"
-                      "Play$firstIdx"
-                    }
-                  }
-                CadencePrimaryButton(
-                  label = resumeLabel,
-                  icon = if (heroIsPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow,
-                  onClick = {
-                    if (isPlayingInThisSeries) onTogglePlayPause()
-                    else
-                      onPlayEpisode(
-                        heroTargetEp,
-                        if (isChannel) listOf(heroTargetEp) else playQueueTarget,
-                      )
-                  },
-                  modifier = Modifier.weight(1f).height(48.dp),
-                )
-              }
-              if (playQueueTarget.size > 1) {
-                Surface(
-                  color = OshoColors.SurfaceControlTint,
-                  shape = CircleShape,
-                  border =
-                    androidx.compose.foundation.BorderStroke(0.75.dp, OshoColors.DividerHairline),
-                  modifier =
-                    Modifier.size(48.dp).clip(CircleShape).oshoPressClickable(
-                      pressedScale = 0.92f,
-                      hapticOnTap = true,
-                    ) {
-                      onShufflePlay(playQueueTarget)
-                    },
+            if (heroTargetEp != null) {
+              val heroIsPlayingThis = isPlayingInThisSeries && isPlayingCurrent
+              val heroProg = progressMap[heroTargetEp.slug]
+              val progFrac =
+                if (
+                  heroProg != null &&
+                    !heroProg.isCompleted &&
+                    heroProg.durationMs > 0L &&
+                    heroProg.positionMs > 0L
                 ) {
-                  Box(contentAlignment = Alignment.Center) {
+                  (heroProg.positionMs.toFloat() / heroProg.durationMs.toFloat()).coerceIn(0.04f, 1f)
+                } else null
+              val rightTimeText =
+                if (
+                  heroProg != null &&
+                    !heroProg.isCompleted &&
+                    heroProg.durationMs > heroProg.positionMs
+                ) {
+                  formatRemaining(heroProg.positionMs, heroProg.durationMs)
+                } else {
+                  formatMediaDuration(heroTargetEp.durationText, heroTargetEp.durationMs)
+                }
+              val dockStatusTag =
+                when {
+                  heroIsPlayingThis -> {
+                    val idxTag =
+                      heroTargetEp.index.takeIf { it > 0 }?.let { " · PT. %02d".format(it) } ?: ""
+                    "PLAYING$idxTag"
+                  }
+                  isPlayingInThisSeries || isResumeActive -> {
+                    val idxTag =
+                      heroTargetEp.index.takeIf { it > 0 }?.let { " · PT. %02d".format(it) } ?: ""
+                    "RESUME$idxTag"
+                  }
+                  isChannel || !isSequentialSeries -> "LATEST"
+                  else -> {
+                    val firstIdx =
+                      heroTargetEp.index.takeIf { it > 0 }?.let { " · PT. %02d".format(it) }
+                        ?: " · PT. 01"
+                    "UP NEXT$firstIdx"
+                  }
+                }
+
+              Surface(
+                color = Color.White.copy(alpha = 0.045f),
+                shape = RoundedCornerShape(16.dp),
+                border =
+                  androidx.compose.foundation.BorderStroke(
+                    0.75.dp,
+                    Color.White.copy(alpha = 0.09f),
+                  ),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .oshoPressClickable(pressedScale = 0.985f, hapticOnTap = true) {
+                      if (isPlayingInThisSeries) onTogglePlayPause()
+                      else
+                        onPlayEpisode(
+                          heroTargetEp,
+                          if (isChannel) listOf(heroTargetEp) else playQueueTarget,
+                        )
+                    },
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                  ) {
                     Icon(
-                      imageVector = Icons.Default.Shuffle,
-                      contentDescription = "Shuffle play",
-                      tint = Color.White,
-                      modifier = Modifier.size(20.dp),
+                      imageVector =
+                        if (heroIsPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow,
+                      contentDescription = dockStatusTag,
+                      tint = BgBlack,
+                      modifier = Modifier.size(19.dp),
                     )
+                  }
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text = dockStatusTag,
+                        color = OshoColors.AccentGlow,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                      )
+                      if (rightTimeText.isNotBlank()) {
+                        Text(
+                          text = rightTimeText,
+                          color = OshoColors.TextSecondary,
+                          fontSize = 11.sp,
+                          style = OshoTypography.tabular,
+                          maxLines = 1,
+                        )
+                      }
+                    }
+                    Text(
+                      text = DisplayMetaFormatter.sanitizeTitle(heroTargetEp.title),
+                      color = Color.White,
+                      fontSize = 12.5.sp,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    if (progFrac != null) {
+                      Box(
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .padding(top = 1.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                      ) {
+                        Box(
+                          modifier =
+                            Modifier.fillMaxWidth(progFrac)
+                              .fillMaxHeight()
+                              .background(OshoColors.AccentPrimary)
+                        )
+                      }
+                    }
+                  }
+                  if (playQueueTarget.size > 1) {
+                    Box(
+                      modifier =
+                        Modifier.size(32.dp)
+                          .clip(CircleShape)
+                          .background(Color.White.copy(alpha = 0.06f))
+                          .oshoPressClickable(pressedScale = 0.90f, hapticOnTap = true) {
+                            onShufflePlay(playQueueTarget)
+                          },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Shuffle,
+                        contentDescription = "Shuffle play",
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
                   }
                 }
               }
@@ -3021,19 +3073,11 @@ fun SeriesDetailScreen(
       )
       if (detail.hasMoreEpisodes) {
         OshoSheetOptionRow(
-          label = "Load More Episodes",
+          label = "Refresh Episodes",
           icon = Icons.Default.Refresh,
           onClick = {
             showOverflowMenu = false
             onLoadMoreEpisodes()
-          },
-        )
-        OshoSheetOptionRow(
-          label = "Load All Episodes",
-          icon = Icons.Default.DownloadDone,
-          onClick = {
-            showOverflowMenu = false
-            onLoadAllEpisodes()
           },
         )
       }

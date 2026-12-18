@@ -616,6 +616,47 @@ class InnerTubeIntegrationTest {
     assertEquals("https://yt3.ggpht.com/dwarkesh.jpg", ch.avatarUrl)
     assertEquals("tab_p", ch.tabParamsByLabel["podcasts"]?.second)
 
+    val modernMetaPayload =
+      """
+            {
+              "header": {
+                "pageHeaderRenderer": {
+                  "content": {
+                    "pageHeaderViewModel": {
+                      "title": {"dynamicTextViewModel": {"text": {"content": "Dostcast"}}},
+                      "metadata": {
+                        "contentMetadataViewModel": {
+                          "metadataRows": [
+                            {"metadataParts": [{"text": {"content": "@dostcast"}}]},
+                            {"metadataParts": [{"text": {"content": "1.31M subscribers"}}, {"text": {"content": "540 videos"}}]}
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {"tabRenderer": {"title": "Videos", "endpoint": {"browseEndpoint": {"browseId": "UCdost123", "params": "vid_p"}}}},
+                    {"tabRenderer": {"title": "Podcasts", "endpoint": {"browseEndpoint": {"browseId": "UCdost123", "params": "pod_p"}}}}
+                  ]
+                }
+              }
+            }
+        """
+        .trimIndent()
+    val dost =
+      client.parseChannelBrowseJson(
+        json.parseToJsonElement(modernMetaPayload).jsonObject,
+        fallbackUcId = "UCdost123",
+      )
+    assertEquals("Dostcast", dost.title)
+    assertEquals(1_310_000L, dost.subscriberCount)
+    assertEquals(540, dost.totalVideoCount)
+    assertEquals("vid_p", dost.tabParamsByLabel["videos"]?.second)
+
     val plPayload =
       """
             {
