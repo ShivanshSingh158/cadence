@@ -1,9 +1,11 @@
 package com.oshostream.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -746,6 +748,7 @@ internal fun HomeJournalPathCard(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeJournalVideoCard(
   title: String,
@@ -755,10 +758,15 @@ internal fun HomeJournalVideoCard(
   isPlaying: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  onMoreClick: (() -> Unit)? = null,
 ) {
   val colors = CadenceTheme.colors
   Column(
-    modifier = modifier.width(248.dp).clip(CadenceTheme.shapes.card).clickable(onClick = onClick),
+    modifier =
+      modifier
+        .width(248.dp)
+        .clip(CadenceTheme.shapes.card)
+        .combinedClickable(onClick = onClick, onLongClick = onMoreClick),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     CadenceMediaAspectFrame(
@@ -780,14 +788,27 @@ internal fun HomeJournalVideoCard(
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
     )
-    Text(
-      text = subtitle,
-      style = CadenceTheme.typography.metadata,
-      color = colors.textSecondary,
-      minLines = 1,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Text(
+        text = subtitle,
+        style = CadenceTheme.typography.metadata,
+        color = colors.textSecondary,
+        minLines = 1,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      if (onMoreClick != null) {
+        CadenceOverflowButton(
+          itemTitle = title,
+          onClick = onMoreClick,
+        )
+      }
+    }
   }
 }
 
@@ -799,6 +820,7 @@ internal fun HomeJournalConceptBridgeCard(
   Column(modifier = modifier.fillMaxWidth(), content = content)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeJournalBridgeRow(
   title: String,
@@ -811,6 +833,7 @@ internal fun HomeJournalBridgeRow(
   isPlaying: Boolean,
   onClick: () -> Unit,
   onPlay: () -> Unit,
+  onMoreClick: (() -> Unit)? = null,
 ) {
   val colors = CadenceTheme.colors
   val fullMeta = listOf(badge, metadata).filter { it.isNotBlank() }.joinToString("  ·  ")
@@ -818,7 +841,7 @@ internal fun HomeJournalBridgeRow(
     modifier =
       Modifier.fillMaxWidth()
         .defaultMinSize(minHeight = 64.dp)
-        .clickable(onClick = onClick)
+        .combinedClickable(onClick = onClick, onLongClick = onMoreClick)
         .padding(vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -857,5 +880,11 @@ internal fun HomeJournalBridgeRow(
       contentDescription = if (isPlaying) "Pause $title" else "Play $title",
       onClick = onPlay,
     )
+    if (onMoreClick != null) {
+      CadenceOverflowButton(
+        itemTitle = title,
+        onClick = onMoreClick,
+      )
+    }
   }
 }

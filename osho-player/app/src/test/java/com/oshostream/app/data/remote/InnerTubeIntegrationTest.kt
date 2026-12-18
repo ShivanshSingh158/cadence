@@ -936,4 +936,302 @@ class InnerTubeIntegrationTest {
     assertEquals("Sign in to confirm you're not a bot", reason)
     assertEquals(null, client.parsePlayerJson(blockedJson, "VNFyjjrvNXM", "IOS"))
   }
+
+  @Test
+  fun innerTubeSearchParams_encodesYouTubeFilterAndSortProtoTokensCorrectly() {
+    assertEquals(null, InnerTubeSearchParams.encode(YouTubeSearchOptions()))
+    assertEquals(
+      "EgIQAQ==",
+      InnerTubeSearchParams.encode(YouTubeSearchOptions(type = YouTubeSearchType.VIDEO)),
+    )
+    assertEquals(
+      "EgIQAg==",
+      InnerTubeSearchParams.encode(YouTubeSearchOptions(type = YouTubeSearchType.CHANNEL)),
+    )
+    assertEquals(
+      "EgIQAw==",
+      InnerTubeSearchParams.encode(YouTubeSearchOptions(type = YouTubeSearchType.PLAYLIST)),
+    )
+    assertEquals(
+      "EgIYAg==",
+      InnerTubeSearchParams.encode(YouTubeSearchOptions(duration = YouTubeSearchDuration.OVER_20_MIN)),
+    )
+    // Combined sort=VIEW_COUNT (3), uploadDate=THIS_MONTH (4), type=VIDEO (1), duration=4..20m (3)
+    val combo =
+      InnerTubeSearchParams.encode(
+        YouTubeSearchOptions(
+          sort = YouTubeSearchSort.VIEW_COUNT,
+          uploadDate = YouTubeSearchUploadDate.THIS_MONTH,
+          type = YouTubeSearchType.VIDEO,
+          duration = YouTubeSearchDuration.BETWEEN_4_AND_20_MIN,
+        )
+      )
+    assertNotNull(combo)
+    assertEquals("CAMSBggEEAEYAw==", combo)
+  }
+
+  @Test
+  fun parseSearchOrBrowseRoot_preservesNativeMixedOrderMetadataShortClipsAndSpellCheck() {
+    val payload =
+      """
+            {
+              "contents": {
+                "twoColumnSearchResultsRenderer": {
+                  "primaryContents": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "itemSectionRenderer": {
+                            "contents": [
+                              {
+                                "showingResultsForRenderer": {
+                                  "correctedQuery": {"runs": [{"text": "sandeep maheshwari"}]},
+                                  "originalQuery": {"runs": [{"text": "sandep maheswari"}]}
+                                }
+                              },
+                              {
+                                "videoRenderer": {
+                                  "videoId": "shortVid45s",
+                                  "title": {"runs": [{"text": "Quick 45s Clip"}]},
+                                  "lengthText": {"simpleText": "0:45"},
+                                  "shortViewCountText": {"simpleText": "1.4M views"},
+                                  "publishedTimeText": {"simpleText": "2 weeks ago"},
+                                  "longBylineText": {"runs": [{"text": "Creator Clip", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCclip01"}}}]},
+                                  "channelThumbnailSupportedRenderers": {
+                                    "channelThumbnailWithLinkRenderer": {
+                                      "thumbnail": {"thumbnails": [{"url": "https://yt3.ggpht.com/avatar1.jpg"}]}
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "channelRenderer": {
+                                  "channelId": "UCsandeep02",
+                                  "title": {"simpleText": "Sandeep Maheshwari"},
+                                  "subscriberCountText": {"simpleText": "28.5M subscribers"},
+                                  "navigationEndpoint": {"browseEndpoint": {"canonicalBaseUrl": "/@SandeepSeminars"}}
+                                }
+                              },
+                              {
+                                "playlistRenderer": {
+                                  "playlistId": "PLtalk99",
+                                  "title": {"simpleText": "Mindfulness Series"},
+                                  "videoCountText": {"runs": [{"text": "14 videos"}]},
+                                  "longBylineText": {"runs": [{"text": "Sandeep Maheshwari"}]}
+                                }
+                              },
+                              {
+                                "continuationItemRenderer": {
+                                  "continuationEndpoint": {"continuationCommand": {"token": "search_page_2_tok"}}
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """
+        .trimIndent()
+
+    val root = json.parseToJsonElement(payload).jsonObject
+    val fullRes = client.parseSearchOrBrowseRoot(root, allowShortVideos = true)
+    assertEquals(3, fullRes.orderedSearchItems.size)
+    assertTrue(fullRes.orderedSearchItems[0] is InnerTubeSearchItem.Video)
+    assertTrue(fullRes.orderedSearchItems[1] is InnerTubeSearchItem.Channel)
+    assertTrue(fullRes.orderedSearchItems[2] is InnerTubeSearchItem.Playlist)
+
+    val vid = (fullRes.orderedSearchItems[0] as InnerTubeSearchItem.Video).episode
+    assertEquals("ytv:shortVid45s", vid.slug)
+    assertEquals(1_400_000L, vid.viewCount)
+    assertEquals("https://yt3.ggpht.com/avatar1.jpg", vid.channelAvatarUrl)
+    assertEquals("2 weeks ago", vid.publishedDate)
+
+    val ch = (fullRes.orderedSearchItems[1] as InnerTubeSearchItem.Channel).series
+    assertEquals("28.5M subscribers", ch.recommendationReason)
+
+    assertNotNull(fullRes.spellCorrection)
+    assertEquals("sandeep maheshwari", fullRes.spellCorrection!!.correctedQuery)
+    assertEquals("sandep maheswari", fullRes.spellCorrection!!.originalQuery)
+    assertEquals("search_page_2_tok", fullRes.continuationToken)
+
+    // Curated spoken feeds still filter out <=60s Shorts
+    val spokenRes = client.parseSearchOrBrowseRoot(root, allowShortVideos = false)
+    assertEquals(0, spokenRes.episodes.size)
+  }
+
+  @Test
+  fun parsePlaylistBrowseJson_extractsModernPageHeaderViewModelTitleCreatorTotalAndItems() {
+    val payload =
+      """
+            {
+              "header": {
+                "pageHeaderRenderer": {
+                  "pageTitle": "Rajdoot | राजदूत",
+                  "content": {
+                    "pageHeaderViewModel": {
+                      "title": {"dynamicTextViewModel": {"text": {"content": "Rajdoot | राजदूत"}}},
+                      "heroImage": {
+                        "contentPreviewImageViewModel": {
+                          "image": {"sources": [{"url": "https://i.ytimg.com/vi/hero1/hqdefault.jpg"}]}
+                        }
+                      },
+                      "metadata": {
+                        "contentMetadataViewModel": {
+                          "metadataRows": [
+                            {
+                              "metadataParts": [
+                                {
+                                  "avatarStack": {
+                                    "avatarStackViewModel": {
+                                      "text": {"content": "by Khabargaon"},
+                                      "rendererContext": {
+                                        "commandContext": {
+                                          "onTap": {"innertubeCommand": {"browseEndpoint": {"browseId": "UCkhabar1"}}}
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "metadataParts": [
+                                {"text": {"content": "Playlist"}},
+                                {"text": {"content": "552 videos"}}
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "metadata": {
+                "playlistMetadataRenderer": {
+                  "title": "Rajdoot | राजदूत",
+                  "description": "Daily World News"
+                }
+              },
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "itemSectionRenderer": {
+                              "contents": [{
+                                "playlistVideoListRenderer": {
+                                  "contents": [
+                                    {
+                                      "playlistVideoRenderer": {
+                                        "videoId": "vid552_1",
+                                        "title": {"runs": [{"text": "China UN Ep"}]},
+                                        "lengthText": {"simpleText": "21:10"}
+                                      }
+                                    },
+                                    {
+                                      "continuationItemRenderer": {
+                                        "continuationEndpoint": {"continuationCommand": {"token": "pl_page2_tok"}}
+                                      }
+                                    }
+                                  ]
+                                }
+                              }]
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """
+        .trimIndent()
+
+    val res =
+      client.parsePlaylistBrowseJson(
+        json.parseToJsonElement(payload).jsonObject,
+        playlistId = "PLBbFm31sQqQdB7B6bWIl1-FEI5KSM2b7G",
+      )
+    assertEquals("Rajdoot | राजदूत", res.title)
+    assertEquals("Khabargaon", res.ownerName)
+    assertEquals("UCkhabar1", res.ownerHandle)
+    assertEquals(552, res.totalCount)
+    assertEquals("https://i.ytimg.com/vi/hero1/hqdefault.jpg", res.imageUrl)
+    assertEquals("pl_page2_tok", res.continuationToken)
+    assertEquals(1, res.episodes.size)
+  }
+
+  @Test
+  fun innerTubeClient_parseWatchNextJson_extractsRelatedLockupHandleAndFiltersShorts() {
+    val payload =
+      """
+            {
+              "contents": {
+                "twoColumnWatchNextResults": {
+                  "secondaryResults": {
+                    "secondaryResults": {
+                      "results": [
+                        {
+                          "lockupViewModel": {
+                            "contentId": "relVideo1234",
+                            "contentImage": {
+                              "thumbnailViewModel": {
+                                "image": {"sources": [{"url": "https://i.ytimg.com/vi/relVideo1234/hqdefault.jpg"}]},
+                                "overlays": [{"thumbnailOverlayBadgeViewModel": {"thumbnailBadges": [{"thumbnailBadgeViewModel": {"text": "48:20"}}]}}]
+                              }
+                            },
+                            "metadata": {
+                              "lockupMetadataViewModel": {
+                                "title": {"content": "Ancient Vedanta and Modern Physics Conversation"},
+                                "metadata": {
+                                  "contentMetadataViewModel": {
+                                    "metadataRows": [{
+                                      "metadataParts": [{
+                                        "text": {
+                                          "content": "Khabargaon",
+                                          "commandRuns": [{"onTap": {"innertubeCommand": {"commandMetadata": {"webCommandMetadata": {"url": "/@Khabargaon"}}}}}]
+                                        }
+                                      }]
+                                    }]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "compactVideoRenderer": {
+                            "videoId": "shortClip999",
+                            "title": {"simpleText": "Tiny Clip"},
+                            "lengthText": {"simpleText": "0:35"},
+                            "longBylineText": {"runs": [{"text": "Random Clips"}]}
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """
+        .trimIndent()
+
+    val nextRes =
+      client.parseWatchNextJson(json.parseToJsonElement(payload).jsonObject, seedVideoId = "seed001")
+    assertEquals(1, nextRes.items.size)
+    val rel = nextRes.items.first()
+    assertEquals("ytv:relVideo1234", rel.slug)
+    assertEquals("ytch:@Khabargaon", rel.seriesSlug)
+    assertEquals("@Khabargaon", rel.creatorHandle)
+    assertEquals(48 * 60_000L + 20_000L, rel.durationMs)
+    assertEquals("https://i.ytimg.com/vi/relVideo1234/hqdefault.jpg", rel.imageUrl)
+  }
 }

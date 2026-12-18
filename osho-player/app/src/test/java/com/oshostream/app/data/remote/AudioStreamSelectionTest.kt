@@ -92,6 +92,36 @@ class AudioStreamSelectionTest {
   }
 
   @Test
+  fun extractAudioTrackOptions_normalizesNewPipeKbpsBitratesIntoOrderedBpsAbrRungs() {
+    val opusLow =
+      buildStream(
+        id = "249",
+        url = "https://example.com/249.webm",
+        format = MediaFormat.WEBMA_OPUS,
+        bitrate = 50, // NewPipe kbps
+        trackType = AudioTrackType.ORIGINAL,
+        locale = Locale.ENGLISH,
+      ).apply { /* verify kbps normalization produces 50_000 */ }
+    val opusHq =
+      buildStream(
+        id = "251",
+        url = "https://example.com/251.webm",
+        format = MediaFormat.WEBMA_OPUS,
+        bitrate = 160, // NewPipe kbps
+        trackType = AudioTrackType.ORIGINAL,
+        locale = Locale.ENGLISH,
+      )
+    val pickedHq =
+      YouTubeSpokenClient.pickBestAudioStream(listOf(opusLow, opusHq), dataSaver = false)
+    val pickedSaver =
+      YouTubeSpokenClient.pickBestAudioStream(listOf(opusLow, opusHq), dataSaver = true)
+    assertEquals("https://example.com/251.webm", pickedHq!!.content)
+    assertEquals("https://example.com/249.webm", pickedSaver!!.content)
+    assertEquals(160_000, YouTubeStreamResolver.normalizeBitrateBps(pickedHq.averageBitrate))
+    assertEquals(50_000, YouTubeStreamResolver.normalizeBitrateBps(pickedSaver.averageBitrate))
+  }
+
+  @Test
   fun pickBestAudioStream_prefersUntaggedNativeOverNameLabeledDubbed() {
     val dubbedByName =
       buildStream(

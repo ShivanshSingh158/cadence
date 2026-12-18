@@ -1148,7 +1148,13 @@ private fun HomeTabRoute(
   var showAppSettingsSheet by remember { mutableStateOf(false) }
   val onOpenAppSettingsCb = remember<() -> Unit> { { showAppSettingsSheet = true } }
   val onPlayEpisodeDirectCb =
-    remember<(DiscourseEpisode) -> Unit>(vm) { { ep -> vm.playOrToggleEpisodeDirect(ep) } }
+    remember<(DiscourseEpisode) -> Unit>(vm) {
+      { ep -> vm.playOrToggleEpisodeDirect(ep, openVideoMode = false) }
+    }
+  val onPlayEpisodeVideoDirectCb =
+    remember<(DiscourseEpisode) -> Unit>(vm) {
+      { ep -> vm.playOrToggleEpisodeDirect(ep, openVideoMode = true) }
+    }
   val onRetryHomeCb =
     remember<() -> Unit>(vm, selectedLanguage) { { vm.loadHome(selectedLanguage) } }
   val onRefreshChannelFeedCb =
@@ -1233,6 +1239,7 @@ private fun HomeTabRoute(
     onOpenSeries = onOpenSeries,
     onPlaySeriesDirect = vm::playSeriesDirect,
     onPlayEpisodeDirect = onPlayEpisodeDirectCb,
+    onPlayEpisodeVideoDirect = onPlayEpisodeVideoDirectCb,
     onTogglePlayPause = vm.playerController::togglePlayPause,
     onTogglePreview = vm.playerController::togglePreviewClip,
     onToggleSaveSeries = vm::toggleSaveSeries,
@@ -1318,6 +1325,13 @@ private fun SearchTabRoute(
   val searchSuggestions by vm.searchSuggestions.collectAsStateWithLifecycle()
   val searchLanguage by vm.searchLanguage.collectAsStateWithLifecycle()
   val results by vm.searchResults.collectAsStateWithLifecycle()
+  val youtubeSearchItems by vm.youtubeSearchItems.collectAsStateWithLifecycle()
+  val cadenceLibraryMatches by vm.cadenceLibraryMatches.collectAsStateWithLifecycle()
+  val searchOptions by vm.searchOptions.collectAsStateWithLifecycle()
+  val searchSpokenOnly by vm.searchSpokenOnly.collectAsStateWithLifecycle()
+  val searchSpellCorrection by vm.searchSpellCorrection.collectAsStateWithLifecycle()
+  val isLoadingMoreSearch by vm.isLoadingMoreSearch.collectAsStateWithLifecycle()
+  val hasMoreSearchResults by vm.hasMoreSearchResults.collectAsStateWithLifecycle()
   val quoteResults by vm.quoteResults.collectAsStateWithLifecycle()
   val allSeries by vm.seriesList.collectAsStateWithLifecycle()
   val fullSeriesList by vm.fullSeriesList.collectAsStateWithLifecycle()
@@ -1461,6 +1475,13 @@ private fun SearchTabRoute(
     searchSuggestions = searchSuggestions,
     searchLanguage = searchLanguage,
     results = results,
+    youtubeSearchItems = youtubeSearchItems,
+    cadenceLibraryMatches = cadenceLibraryMatches,
+    searchOptions = searchOptions,
+    searchSpokenOnly = searchSpokenOnly,
+    searchSpellCorrection = searchSpellCorrection,
+    isLoadingMoreSearch = isLoadingMoreSearch,
+    hasMoreSearchResults = hasMoreSearchResults,
     quoteResults = quoteResults,
     allSeries = fullSeriesList.ifEmpty { allSeries },
     searchHistory = searchHistory,
@@ -1519,6 +1540,14 @@ private fun SearchTabRoute(
     onAddSeriesToQueueNext = vm::addSearchSeriesToQueueNext,
     onDismissRecommendation = vm::dismissRecommendation,
     onShareSeries = vm::openShareSeries,
+    onUpdateSearchOptions = vm::updateSearchOptions,
+    onToggleSearchSpokenOnly = vm::toggleSearchSpokenOnly,
+    onResetYouTubeSearchFilters = vm::resetYouTubeSearchFilters,
+    onReplaceQueryAndSuggest = vm::replaceSearchQueryAndSuggest,
+    onApplyQueryAndSubmit = vm::applySearchQueryAndSubmit,
+    onPlaySearchEpisode = vm::playSearchEpisode,
+    onEnqueueEpisodeNext = vm::addToQueueNextWithToast,
+    onLoadMoreSearchResults = vm::loadMoreSearchResults,
     searchError = searchError,
     personalizationCtx = searchPersonalizationCtx,
   )

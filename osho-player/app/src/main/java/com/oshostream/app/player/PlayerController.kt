@@ -1531,28 +1531,25 @@ class PlayerController(
 
     val rawStreamUrl = uri.toString()
     if (sourceLabel == "STREAMING") {
-      ExoCacheProvider.registerStreamCacheKey(rawStreamUrl, cacheKey)
+      if (chosenTrackOption != null) {
+        ExoCacheProvider.registerAudioAbrCacheKeys(cacheKey, chosenTrackOption)
+        activeTrackByEpisode[resolved.slug] = chosenTrackOption
+      } else {
+        ExoCacheProvider.registerStreamCacheKey(rawStreamUrl, cacheKey)
+      }
       streamUrlByEpisode[resolved.slug] = rawStreamUrl
       cacheKeyByEpisode[resolved.slug] = cacheKey
-      if (chosenTrackOption != null) {
-        activeTrackByEpisode[resolved.slug] = chosenTrackOption
-      }
     }
 
     val effectiveDurationMs =
       resolved.durationMs.takeIf { it > 0L } ?: (chosenTrackOption?.durationMs ?: 0L)
-    val hasPrewarmedHead =
-      sourceLabel == "STREAMING" && ExoCacheProvider.hasHeadPacketCached(context, cacheKey)
-    val expectedStartMs =
-      maxOf(saved?.takeIf { !it.isCompleted }?.positionMs ?: 0L, resolved.startPositionMs)
-    // Direct progressive GET when uncached at 0:00 eliminates sequential DASH init+sidx
-    // round-trips;
-    // use DASH MPD immediately when head packet is prewarmed, resuming/seeking > 1s, or video mode
-    // is on.
+    // Always use DASH MPD whenever container ranges allow it so Audio carries an ABR ladder
+    // (lowest rung instant start -> seamless HQ upgrade) and dormant Video stays ready for
+    // zero-reload Audio <-> Video toggles (0 video bytes fetched in Audio mode).
     val useDashMpd =
       sourceLabel == "STREAMING" &&
         chosenTrackOption != null &&
-        (hasPrewarmedHead || expectedStartMs > 1_000L || prefs.preferVideoMode)
+        DashManifestBuilder.supportsDashSeek(chosenTrackOption, effectiveDurationMs)
     val dashUri =
       if (useDashMpd) {
         DashManifestBuilder.buildDataUri(chosenTrackOption!!, effectiveDurationMs)
@@ -2085,6 +2082,47 @@ class PlayerController(
               reopenOffload = false,
             )
           }
+          // When HQ audio head isn't cached yet and not in Data Saver, constrain audio bitrate to
+          // the lowest ABR rung for segment 1 (~1.2s after STATE_READY) so playback starts
+          // instantaneously, then unlock full HQ Opus/AAC ceiling seamlessly.
+          val fastStartTrack = mediaResult.activeTrack
+          val fastStartMaxBps =
+            if (
+              !shouldUseDataSaver() &&
+                mediaResult.sourceLabel == "STREAMING" &&
+                fastStartTrack != null &&
+                fastStartTrack.abrRungs.size >= 2 &&
+                !ExoCacheProvider.hasHeadPacketCached(context, mediaResult.cacheKey)
+            ) {
+              val lowBps =
+                YouTubeStreamResolver.normalizeBitrateBps(
+                  fastStartTrack.abrRungs.minOf { it.bitrateBps }
+                )
+              val highBps =
+                YouTubeStreamResolver.normalizeBitrateBps(
+                  fastStartTrack.abrRungs.maxOf { it.bitrateBps }
+                )
+              if (lowBps < highBps && highBps > 64_000) {
+                val minFloor = 56_000.coerceAtMost(highBps - 1)
+                val ceil = (highBps - 1).coerceAtLeast(minFloor)
+                (lowBps * 1.25f).toInt().coerceIn(minFloor, ceil)
+              } else {
+                Int.MAX_VALUE
+              }
+            } else {
+              Int.MAX_VALUE
+            }
+          runCatching {
+            mc
+              .sendCustomCommand(
+                SessionCommand(OshoPlaybackService.CMD_PREPARE_AUDIO_FAST_START, Bundle.EMPTY),
+                Bundle().apply {
+                  putInt(OshoPlaybackService.ARG_MAX_AUDIO_BITRATE, fastStartMaxBps)
+                  putString(OshoPlaybackService.ARG_MEDIA_ID, resolved.slug)
+                },
+              )
+              .await()
+          }
           if (prefs.crossfadeSeconds > 0) {
             mc.volume = 0.15f
           } else {
@@ -2548,6 +2586,52 @@ class PlayerController(
   }
 
   @OptIn(UnstableApi::class)
+  private fun prewarmYouTubeAudioFastStart(
+    episode: DiscourseEpisode,
+    track: AudioTrackOption,
+    baseKey: String,
+    savedPosMs: Long,
+    dataSaver: Boolean,
+  ) {
+    ExoCacheProvider.registerAudioAbrCacheKeys(baseKey, track)
+    val dur = episode.durationMs.takeIf { it > 0L } ?: track.durationMs
+    if (!dataSaver && track.abrRungs.size >= 2 && savedPosMs <= 1_000L) {
+      val fastRung = track.abrRungs.minBy { it.bitrateBps }
+      val fastKey =
+        if (fastRung.itag > 0) "$baseKey:r${fastRung.itag}"
+        else "$baseKey:b${fastRung.bitrateBps / 1000}"
+      ExoCacheProvider.prewarmEpisodeAtPosition(
+        context = context,
+        okHttpClient = client.httpClient,
+        url = fastRung.streamUrl,
+        cacheKey = fastKey,
+        positionMs = 0L,
+        durationMs = dur,
+        bitrateBps = fastRung.bitrateBps,
+        indexEnd = fastRung.indexEnd,
+      )
+      ExoCacheProvider.prewarmInitAndIndex(
+        context = context,
+        okHttpClient = client.httpClient,
+        url = track.streamUrl,
+        cacheKey = baseKey,
+        indexEnd = track.indexEnd,
+      )
+    } else {
+      ExoCacheProvider.prewarmEpisodeAtPosition(
+        context = context,
+        okHttpClient = client.httpClient,
+        url = track.streamUrl,
+        cacheKey = baseKey,
+        positionMs = savedPosMs,
+        durationMs = dur,
+        bitrateBps = track.bitrateBps,
+        indexEnd = track.indexEnd,
+      )
+    }
+  }
+
+  @OptIn(UnstableApi::class)
   fun prewarmEpisode(episode: DiscourseEpisode) {
     scope.launch(Dispatchers.IO) {
       runCatching {
@@ -2570,16 +2654,7 @@ class PlayerController(
               .removePrefix("ytc_ep:")
               .substringBefore(":")
           val key = "ytv_t:$ytId:${first.trackKey}"
-          ExoCacheProvider.prewarmEpisodeAtPosition(
-            context = context,
-            okHttpClient = client.httpClient,
-            url = first.streamUrl,
-            cacheKey = key,
-            positionMs = savedPos,
-            durationMs = episode.durationMs.takeIf { it > 0L } ?: first.durationMs,
-            bitrateBps = first.bitrateBps,
-            indexEnd = first.indexEnd,
-          )
+          prewarmYouTubeAudioFastStart(episode, first, key, savedPos, dataSaver)
         } else {
           val resolved =
             if (episode.audioUrl.isBlank()) {
@@ -2642,19 +2717,10 @@ class PlayerController(
                   .removePrefix("ytc_ep:")
                   .substringBefore(":")
               val key = "ytv_t:$ytId:${first.trackKey}"
-              ExoCacheProvider.prewarmEpisodeAtPosition(
-                context = context,
-                okHttpClient = client.httpClient,
-                url = first.streamUrl,
-                cacheKey = key,
-                positionMs = savedPos,
-                durationMs = ep.durationMs.takeIf { it > 0L } ?: first.durationMs,
-                bitrateBps = first.bitrateBps,
-                indexEnd = first.indexEnd,
-              )
+              prewarmYouTubeAudioFastStart(ep, first, key, savedPos, dataSaver)
               val vTracks = youtubeClient.getCachedVideoTracks(ep.slug)
               val fastStartVid =
-                vTracks.firstOrNull { it.height in 360..480 } ?: vTracks.firstOrNull()
+                vTracks.minByOrNull { it.height } ?: vTracks.firstOrNull()
               if (fastStartVid != null) {
                 ExoCacheProvider.prewarmVideoHead(
                   client.httpClient,
@@ -4615,7 +4681,7 @@ class PlayerController(
             audioTrack?.let {
               val cKey = cacheKeyByEpisode[ep.slug] ?: "ytv_t:$ytId:${it.trackKey}"
               cacheKeyByEpisode[ep.slug] = cKey
-              ExoCacheProvider.registerStreamCacheKey(it.streamUrl, cKey)
+              ExoCacheProvider.registerAudioAbrCacheKeys(cKey, it)
               cKey
             } ?: cacheKeyByEpisode[ep.slug]
           val effDur =

@@ -22,6 +22,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.oshostream.app.data.remote.AudioTrackOption
 import com.oshostream.app.data.remote.InnerTubeClientProfile
 import com.oshostream.app.data.remote.InnerTubeSessionManager
 import java.io.ByteArrayOutputStream
@@ -288,6 +289,22 @@ object ExoCacheProvider {
       return
     }
     streamKeyRegistry[streamUrl] = cacheKey
+  }
+
+  /**
+   * Registers the primary HQ URL under [baseCacheKey] and each lower [AudioAbrRung] URL under a
+   * rung-isolated suffix (`$baseCacheKey:r<kbps>`) so different-bitrate DASH representations never
+   * collide inside `SimpleCache`.
+   */
+  fun registerAudioAbrCacheKeys(baseCacheKey: String, audioTrack: AudioTrackOption) {
+    if (baseCacheKey.isBlank()) return
+    registerStreamCacheKey(audioTrack.streamUrl, baseCacheKey)
+    audioTrack.abrRungs.forEach { rung ->
+      if (rung.streamUrl.isNotBlank() && rung.streamUrl != audioTrack.streamUrl) {
+        val rungSuffix = if (rung.itag > 0) "r${rung.itag}" else "b${rung.bitrateBps / 1000}"
+        registerStreamCacheKey(rung.streamUrl, "$baseCacheKey:$rungSuffix")
+      }
+    }
   }
 
   fun lookupStreamCacheKey(streamUrl: String): String? = streamKeyRegistry[streamUrl]

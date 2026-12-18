@@ -1,5 +1,6 @@
 package com.oshostream.app.player
 
+import com.oshostream.app.data.remote.AudioAbrRung
 import com.oshostream.app.data.remote.AudioTrackOption
 import com.oshostream.app.data.remote.InnerTubeClientProfile
 import com.oshostream.app.data.remote.VideoTrackOption
@@ -326,5 +327,95 @@ class VideoTrackSelectionTest {
         "https://rr1.googlevideo.com/videoplayback?itag=140&c=IOS"
       ),
     )
+  }
+
+  @Test
+  fun dashManifestBuilder_andCacheProvider_emitMultiRungAudioLadderAndIsolateKeys() {
+    val lowRung =
+      AudioAbrRung(
+        itag = 249,
+        streamUrl = "https://rr1.googlevideo.com/videoplayback?itag=249&c=VISIONOS",
+        mimeType = "audio/webm",
+        codecs = "opus",
+        bitrateBps = 54_000,
+        initStart = 0,
+        initEnd = 250,
+        indexStart = 251,
+        indexEnd = 2200,
+      )
+    val midRung =
+      AudioAbrRung(
+        itag = 250,
+        streamUrl = "https://rr1.googlevideo.com/videoplayback?itag=250&c=VISIONOS",
+        mimeType = "audio/webm",
+        codecs = "opus",
+        bitrateBps = 72_000,
+        initStart = 0,
+        initEnd = 255,
+        indexStart = 256,
+        indexEnd = 2300,
+      )
+    val hqRung =
+      AudioAbrRung(
+        itag = 251,
+        streamUrl = "https://rr1.googlevideo.com/videoplayback?itag=251&c=VISIONOS",
+        mimeType = "audio/webm",
+        codecs = "opus",
+        bitrateBps = 160_000,
+        initStart = 0,
+        initEnd = 265,
+        indexStart = 266,
+        indexEnd = 2500,
+      )
+    val crossCodecMp4 =
+      AudioAbrRung(
+        itag = 140,
+        streamUrl = "https://rr1.googlevideo.com/videoplayback?itag=140&c=VISIONOS",
+        mimeType = "audio/mp4",
+        codecs = "mp4a.40.2",
+        bitrateBps = 128_000,
+        initStart = 0,
+        initEnd = 700,
+        indexStart = 701,
+        indexEnd = 3000,
+      )
+    val ladder =
+      YouTubeStreamResolver.buildSameContainerAudioRungs(
+        chosenMimeType = "audio/webm",
+        chosenCodecs = "opus",
+        candidates = listOf(hqRung, crossCodecMp4, lowRung, midRung),
+      )
+    assertEquals(listOf(249, 250, 251), ladder.map { it.itag })
+
+    val audioWithLadder =
+      AudioTrackOption(
+        trackKey = "en_orig",
+        label = "Original Audio",
+        shortBadge = "ORIG",
+        languageCode = "en",
+        isOriginal = true,
+        isAutoDubbed = false,
+        streamUrl = hqRung.streamUrl,
+        mimeType = "audio/webm",
+        codecs = "opus",
+        bitrateBps = 160_000,
+        initStart = 0,
+        initEnd = 265,
+        indexStart = 266,
+        indexEnd = 2500,
+        durationMs = 1_200_000L,
+        abrRungs = ladder,
+      )
+
+    val singleXml = DashManifestBuilder.buildSingleTrackMpdXml(audioWithLadder, 1_200_000L)!!
+    assertTrue(singleXml.contains("""bandwidth="54000""""))
+    assertTrue(singleXml.contains("""bandwidth="72000""""))
+    assertTrue(singleXml.contains("""bandwidth="160000""""))
+    assertFalse(singleXml.contains("itag=140"))
+
+    ExoCacheProvider.registerAudioAbrCacheKeys("ytv_t:abc123:en_orig", audioWithLadder)
+    assertEquals("ytv_t:abc123:en_orig", ExoCacheProvider.lookupStreamCacheKey(hqRung.streamUrl))
+    assertEquals("ytv_t:abc123:en_orig:r249", ExoCacheProvider.lookupStreamCacheKey(lowRung.streamUrl))
+    assertEquals("ytv_t:abc123:en_orig:r250", ExoCacheProvider.lookupStreamCacheKey(midRung.streamUrl))
   }
 }

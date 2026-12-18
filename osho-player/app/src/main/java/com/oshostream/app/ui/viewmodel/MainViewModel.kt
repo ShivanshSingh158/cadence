@@ -52,13 +52,18 @@ import com.oshostream.app.data.model.YouTubePodcastCategoryChip
 import com.oshostream.app.data.model.YouTubePodcastHubResult
 import com.oshostream.app.data.model.inferSourceTypeFromSlug
 import com.oshostream.app.data.remote.CuratedSpokenChannel
+import com.oshostream.app.data.remote.InnerTubeSearchItem
 import com.oshostream.app.data.remote.PodcastRssParser
+import com.oshostream.app.data.remote.SearchSpellCorrection
 import com.oshostream.app.data.remote.ShareShortenerRepository
 import com.oshostream.app.data.remote.SharedPlaylistPreview
 import com.oshostream.app.data.remote.SharedPlaylistRepository
 import com.oshostream.app.data.remote.SupabaseAuthOutcome
 import com.oshostream.app.data.remote.SupabaseSimpleOutcome
 import com.oshostream.app.data.remote.YouTubeFilterMode
+import com.oshostream.app.data.remote.YouTubeSearchOptions
+import com.oshostream.app.data.remote.YouTubeSearchPageResult
+import com.oshostream.app.data.remote.YouTubeSearchType
 import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.player.ExoCacheProvider
 import com.oshostream.app.player.LoudnessMode
@@ -270,6 +275,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _searchResults = MutableStateFlow<List<DiscourseSeries>>(emptyList())
   val searchResults: StateFlow<List<DiscourseSeries>> = _searchResults.asStateFlow()
+
+  private val _youtubeSearchItems = MutableStateFlow<List<InnerTubeSearchItem>>(emptyList())
+  val youtubeSearchItems: StateFlow<List<InnerTubeSearchItem>> = _youtubeSearchItems.asStateFlow()
+
+  private val _cadenceLibraryMatches = MutableStateFlow<List<DiscourseSeries>>(emptyList())
+  val cadenceLibraryMatches: StateFlow<List<DiscourseSeries>> = _cadenceLibraryMatches.asStateFlow()
+
+  private val _searchOptions = MutableStateFlow(YouTubeSearchOptions())
+  val searchOptions: StateFlow<YouTubeSearchOptions> = _searchOptions.asStateFlow()
+
+  private val _searchSpokenOnly = MutableStateFlow(false)
+  val searchSpokenOnly: StateFlow<Boolean> = _searchSpokenOnly.asStateFlow()
+
+  private val _searchSpellCorrection = MutableStateFlow<SearchSpellCorrection?>(null)
+  val searchSpellCorrection: StateFlow<SearchSpellCorrection?> = _searchSpellCorrection.asStateFlow()
+
+  private val _isLoadingMoreSearch = MutableStateFlow(false)
+  val isLoadingMoreSearch: StateFlow<Boolean> = _isLoadingMoreSearch.asStateFlow()
+
+  private val _hasMoreSearchResults = MutableStateFlow(false)
+  val hasMoreSearchResults: StateFlow<Boolean> = _hasMoreSearchResults.asStateFlow()
+
+  @Volatile private var searchContinuationToken: String? = null
+  private var loadMoreSearchJob: Job? = null
 
   private val _quoteResults = MutableStateFlow<List<QuoteSearchHit>>(emptyList())
   val quoteResults: StateFlow<List<QuoteSearchHit>> = _quoteResults.asStateFlow()
@@ -842,24 +871,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   @Volatile private var cachedLocalSearchIndex: Pair<String, List<LocalSearchIndexEntry>>? = null
 
-  private fun scheduleRecommendationRecompute(delayMs: Long = 900L) {
+  private fun scheduleRecommendationRecompute(delayMs: Long = 900L, forceRefresh: Boolean = false) {
     prefs.markRecommendationsDirty()
     recRecomputeJob?.cancel()
     recRecomputeJob =
       viewModelScope.launch {
         delay(delayMs)
         val lang = _selectedLanguage.value
+        if (forceRefresh) {
+          homeRecCache.remove(lang)
+          withContext(Dispatchers.IO) { runCatching { dao.clearHomeFeedCache() } }
+        }
         val updated =
           runCatching {
               recommendationEngine.computeHomeRecommendations(
                 languageFilter = lang,
-                forceRefresh = false,
+                forceRefresh = forceRefresh,
+                onPartialUpdate = { partial ->
+                  homeRecCache[lang] = partial to System.currentTimeMillis()
+                  _recommendations.value = partial
+                },
               )
             }
             .getOrNull() ?: return@launch
         homeRecCache[lang] = updated to System.currentTimeMillis()
         _recommendations.value = updated
       }
+  }
+
+  private fun patchHomeRecommendationsForFollow(
+    addedEpisodes: List<DiscourseEpisode> = emptyList(),
+    addedShow: DiscourseSeries? = null,
+    addedChannel: DiscourseSeries? = null,
+  ) {
+    if (addedEpisodes.isEmpty() && addedShow == null && addedChannel == null) return
+    _recommendations.update { cur ->
+      val nextChannelEps =
+        if (addedEpisodes.isEmpty()) cur.channelEpisodes
+        else (addedEpisodes + cur.channelEpisodes).distinctBy { it.slug }.take(36)
+      val nextPersonalFeed =
+        if (addedEpisodes.isEmpty()) cur.personalYouTubeFeed
+        else (addedEpisodes + cur.personalYouTubeFeed).distinctBy { it.slug }.take(32)
+      val nextShows =
+        if (addedShow == null || !addedShow.slug.startsWith("ytp:")) cur.discoveredShows
+        else (listOf(addedShow.copy(recommendationReason = "Following")) + cur.discoveredShows)
+          .distinctBy { it.slug }
+          .take(18)
+      val nextChannels =
+        if (addedChannel == null) cur.channelPicks
+        else (listOf(addedChannel) + cur.channelPicks).distinctBy { it.channelId ?: it.slug }
+      cur.copy(
+        channelEpisodes = nextChannelEps,
+        personalYouTubeFeed = nextPersonalFeed,
+        discoveredShows = nextShows,
+        channelPicks = nextChannels,
+      )
+    }
+    homeRecCache.clear()
+  }
+
+  private fun patchHomeRecommendationsForUnfollow(keyOrChannelId: String) {
+    val cleanId = keyOrChannelId.removePrefix("ytch:")
+    val channelSlug = if (keyOrChannelId.startsWith("yt")) keyOrChannelId else "ytch:$cleanId"
+    _recommendations.update { cur ->
+      cur.copy(
+        channelEpisodes =
+          cur.channelEpisodes.filterNot {
+            it.seriesSlug == keyOrChannelId ||
+              it.seriesSlug == channelSlug ||
+              it.creatorHandle.equals(cleanId, ignoreCase = true)
+          },
+        personalYouTubeFeed =
+          cur.personalYouTubeFeed.filterNot {
+            it.seriesSlug == keyOrChannelId ||
+              it.seriesSlug == channelSlug ||
+              it.creatorHandle.equals(cleanId, ignoreCase = true)
+          },
+        discoveredShows =
+          cur.discoveredShows.filterNot {
+            it.slug == keyOrChannelId ||
+              it.channelId.equals(cleanId, ignoreCase = true)
+          },
+      )
+    }
+    homeRecCache.clear()
   }
 
   private val homeRecCache = ConcurrentHashMap<String, Pair<HomeRecommendations, Long>>()
@@ -1110,23 +1205,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun selectSearchLanguage(lang: String) {
     _searchLanguage.value = lang
     when (lang) {
-      "audiobooks" -> _ytFilterMode.value = YouTubeFilterMode.AUDIOBOOKS
-      "channels" -> _ytFilterMode.value = YouTubeFilterMode.CHANNELS
-      else -> _ytFilterMode.value = YouTubeFilterMode.SPOKEN
+      "audiobooks" -> {
+        _ytFilterMode.value = YouTubeFilterMode.AUDIOBOOKS
+        _searchSpokenOnly.value = true
+      }
+      "channels" -> {
+        _ytFilterMode.value = YouTubeFilterMode.CHANNELS
+        _searchOptions.value = _searchOptions.value.copy(type = YouTubeSearchType.CHANNEL)
+      }
+      else -> {
+        _ytFilterMode.value = YouTubeFilterMode.FULL_YOUTUBE
+      }
     }
     if (_searchQuery.value.isNotBlank()) {
-      submitSearch()
+      submitSearch(saveHistory = false)
     } else {
       _searchResults.value = emptyList()
+      _youtubeSearchItems.value = emptyList()
+      _cadenceLibraryMatches.value = emptyList()
       _quoteResults.value = emptyList()
+      _searchSpellCorrection.value = null
+      searchContinuationToken = null
+      _hasMoreSearchResults.value = false
     }
   }
 
   fun selectYtFilterMode(mode: YouTubeFilterMode) {
     _ytFilterMode.value = mode
+    _searchSpokenOnly.value = (mode == YouTubeFilterMode.SPOKEN || mode == YouTubeFilterMode.AUDIOBOOKS)
     if (_searchQuery.value.isNotBlank()) {
-      submitSearch()
+      submitSearch(saveHistory = false)
     }
+  }
+
+  fun updateSearchOptions(transform: (YouTubeSearchOptions) -> YouTubeSearchOptions) {
+    _searchOptions.value = transform(_searchOptions.value)
+    if (_searchQuery.value.isNotBlank()) {
+      submitSearch(saveHistory = false)
+    }
+  }
+
+  fun toggleSearchSpokenOnly(enabled: Boolean = !_searchSpokenOnly.value) {
+    _searchSpokenOnly.value = enabled
+    _ytFilterMode.value = if (enabled) YouTubeFilterMode.SPOKEN else YouTubeFilterMode.FULL_YOUTUBE
+    if (_searchQuery.value.isNotBlank()) {
+      submitSearch(saveHistory = false)
+    }
+  }
+
+  fun resetYouTubeSearchFilters() {
+    _searchOptions.value = YouTubeSearchOptions()
+    _searchSpokenOnly.value = false
+    _ytFilterMode.value = YouTubeFilterMode.FULL_YOUTUBE
+    _searchLengthFilter.value = "all"
+    _searchLanguage.value = "all"
+    _searchDownloadedOnly.value = false
+    if (_searchQuery.value.isNotBlank()) {
+      submitSearch(saveHistory = false)
+    }
+  }
+
+  fun replaceSearchQueryAndSuggest(queryText: String) {
+    updateSearchQuery(queryText)
+  }
+
+  fun applySearchQueryAndSubmit(queryText: String) {
+    _searchQuery.value = queryText
+    submitSearch(saveHistory = true)
+  }
+
+  fun playSearchEpisode(ep: DiscourseEpisode, openVideoMode: Boolean = false) {
+    val curEp = playerController.uiState.value.currentEpisode
+    if (curEp?.slug == ep.slug) {
+      if (openVideoMode) {
+        playerController.setVideoModeEnabled(true)
+      } else {
+        playerController.togglePlayPause()
+      }
+      return
+    }
+    playerController.playEpisode(
+      ep,
+      listOf(ep),
+      sourceSlug = ep.seriesSlug,
+      hasMoreInSource = true,
+    )
+    if (openVideoMode) {
+      playerController.setVideoModeEnabled(true)
+    }
+  }
+
+  fun loadMoreSearchResults() {
+    val tok = searchContinuationToken?.takeIf { it.isNotBlank() } ?: return
+    if (_isLoadingMoreSearch.value || _isSearching.value) return
+    val q = _searchQuery.value.trim()
+    if (q.isBlank()) return
+    val gen = activeSearchGeneration
+    _isLoadingMoreSearch.value = true
+    loadMoreSearchJob?.cancel()
+    loadMoreSearchJob =
+      viewModelScope.launch {
+        try {
+          val lang = _searchLanguage.value
+          val effectiveQ =
+            if (lang == "hindi" && !q.contains("hindi", true) && q.none { it in '\u0900'..'\u097F' }) {
+              "$q hindi"
+            } else {
+              q
+            }
+          val page =
+            youtubeClient.searchYouTubePage(
+              query = effectiveQ,
+              options = _searchOptions.value,
+              continuation = tok,
+              spokenOnly = _searchSpokenOnly.value,
+            )
+          if (gen == activeSearchGeneration) {
+            val existingKeys = _youtubeSearchItems.value.map { it.stableKey }.toHashSet()
+            val appended = page.orderedItems.filter { existingKeys.add(it.stableKey) }
+            if (appended.isNotEmpty()) {
+              _youtubeSearchItems.value = _youtubeSearchItems.value + appended
+            }
+            searchContinuationToken = page.continuationToken
+            _hasMoreSearchResults.value = !page.continuationToken.isNullOrBlank()
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          if (gen == activeSearchGeneration) {
+            _hasMoreSearchResults.value = false
+          }
+        } finally {
+          if (gen == activeSearchGeneration) {
+            _isLoadingMoreSearch.value = false
+          }
+        }
+      }
   }
 
   private fun recordImpressionsOncePerSnapshot(rec: HomeRecommendations) {
@@ -1333,9 +1547,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun clearSearch() {
     activeSearchGeneration++
     searchJob?.cancel()
+    loadMoreSearchJob?.cancel()
     _searchQuery.value = ""
     _searchResults.value = emptyList()
+    _youtubeSearchItems.value = emptyList()
+    _cadenceLibraryMatches.value = emptyList()
     _quoteResults.value = emptyList()
+    _searchSuggestions.value = emptyList()
+    _searchSpellCorrection.value = null
+    searchContinuationToken = null
+    _hasMoreSearchResults.value = false
+    _isLoadingMoreSearch.value = false
+    _searchError.value = null
     _isSearching.value = false
     if (_searchLanguage.value in setOf("audiobooks", "channels", "quotes")) {
       _searchLanguage.value = "all"
@@ -1737,8 +1960,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     channelId: String,
     channelName: String,
     fallbackAvatarUrl: String?,
+    maxCount: Int = 5,
   ): List<ChannelFeedItemEntity> =
-    eps.take(5).mapNotNull { ep ->
+    eps.take(maxCount).mapNotNull { ep ->
       val rawVid = ep.slug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
       if (rawVid.isBlank()) null
       else
@@ -1837,6 +2061,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       // Immediately remove from live UI shelves before reloading replacement candidates
       _recommendations.update { cur ->
         cur.copy(
+          personalYouTubeFeed =
+            cur.personalYouTubeFeed.filterNot {
+              it.slug == targetKey || it.seriesSlug == targetKey
+            },
+          discoveredShows =
+            cur.discoveredShows.filterNot {
+              it.slug == targetKey || it.channelId == targetKey.removePrefix("ytch:")
+            },
           audiobookPicks =
             cur.audiobookPicks.filterNot {
               it.slug == targetKey || it.channelId == targetKey.removePrefix("ytch:")
@@ -2066,13 +2298,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     searchJob?.cancel()
     instantSearchJob?.cancel()
     quoteDebounceJob?.cancel()
+    loadMoreSearchJob?.cancel()
     val gen = ++activeSearchGeneration
     val trimmed = q.trim()
     _pastedLinkTarget.value = youtubeClient.parseExternalTarget(trimmed)
+    _isLoadingMoreSearch.value = false
     if (trimmed.isBlank()) {
       _searchResults.value = emptyList()
+      _youtubeSearchItems.value = emptyList()
+      _cadenceLibraryMatches.value = emptyList()
       _quoteResults.value = emptyList()
       _searchSuggestions.value = emptyList()
+      _searchSpellCorrection.value = null
+      searchContinuationToken = null
+      _hasMoreSearchResults.value = false
+      _searchError.value = null
       _isSearching.value = false
       return
     }
@@ -2083,9 +2323,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Default) {
               computeInstantLocalResults(trimmed, _searchLanguage.value)
             }
-          if (gen == activeSearchGeneration && instant.isNotEmpty()) {
-            _searchResults.value = instant
-          }
           val ftsSeries =
             if (trimmed.length >= 2) {
               withContext(Dispatchers.IO) {
@@ -2124,13 +2361,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               }
             } else emptyList()
           if (gen == activeSearchGeneration) {
-            _searchResults.value =
+            val combinedLocal =
               if (ftsSeries.isEmpty()) instant
               else mergeSearchResultsPreferArtwork(instant, ftsSeries)
+            _cadenceLibraryMatches.value =
+              combinedLocal.filter { matchesStrongCadenceHit(trimmed, it) }.take(8)
+            if (prefs.offlineModeEnabled || _searchDownloadedOnly.value) {
+              _searchResults.value = combinedLocal
+            }
           }
         }
     }
-    // Fast live transcript quote + autocomplete suggestions (130ms debounce)
+    // Fast unfiltered YouTube autocomplete suggestions + local quote preview (130ms debounce)
     if (trimmed.length >= 2) {
       quoteDebounceJob =
         viewModelScope.launch {
@@ -2139,27 +2381,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             async(Dispatchers.IO) {
               runCatching { searchQuotesInTranscripts(trimmed).take(6) }.getOrDefault(emptyList())
             }
-          val channelsDeferred =
-            async(Dispatchers.IO) {
-              if (!prefs.offlineModeEnabled && !_searchDownloadedOnly.value) {
-                runCatching {
-                    dao.searchDiscoveredChannels(trimmed, limit = 5).map { ch ->
-                      DiscourseSeries(
-                        slug = "ytch:${ch.channelHandle}",
-                        title = ch.channelName,
-                        language = ch.language.ifBlank { "Podcast & Channel" },
-                        episodeCount = 0,
-                        imageUrl =
-                          ch.avatarUrl ?: youtubeClient.getCachedChannelAvatar(ch.channelHandle),
-                        sourceType = ContentSource.YOUTUBE_CHANNEL,
-                        channelId = ch.channelHandle,
-                        channelName = ch.channelName,
-                      )
-                    }
-                  }
-                  .getOrDefault(emptyList())
-              } else emptyList()
-            }
           val suggestDeferred =
             async(Dispatchers.IO) {
               if (
@@ -2167,50 +2388,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                   !_searchDownloadedOnly.value &&
                   _searchLanguage.value != "quotes"
               ) {
-                runCatching { youtubeClient.fetchSearchSuggestions(trimmed) }
+                runCatching {
+                    youtubeClient.fetchSearchSuggestions(trimmed, spokenOnly = _searchSpokenOnly.value)
+                  }
                   .getOrDefault(emptyList())
               } else emptyList()
             }
           val hits = quotesDeferred.await()
-          val matchedChannels = channelsDeferred.await()
           val suggestions = suggestDeferred.await()
           if (gen == activeSearchGeneration) {
             _searchSuggestions.value = suggestions
             if (hits.isNotEmpty() || _searchLanguage.value == "quotes") {
               _quoteResults.value = hits
             }
-            if (
-              matchedChannels.isNotEmpty() &&
-                _searchLanguage.value != "quotes" &&
-                _searchLanguage.value != "audiobooks"
-            ) {
-              val merged =
-                rankSearchResults(
-                  trimmed,
-                  mergeSearchResultsPreferArtwork(matchedChannels, _searchResults.value),
-                )
-              _searchResults.value = merged
-            }
           }
         }
     } else {
       _searchSuggestions.value = emptyList()
     }
-    if (prefs.offlineModeEnabled || _searchDownloadedOnly.value) {
-      _isSearching.value = false
-      return
-    }
-    // Delay remote search state until after the debounce so local results stay stable without
-    // flashing skeleton
-    searchJob =
-      viewModelScope.launch {
-        delay(320L)
-        if (gen == activeSearchGeneration) {
-          _isSearching.value = true
-          // Never save half-typed fragments into search history during typing debounce
-          executeSearch(trimmed, saveHistory = false, generation = gen)
-        }
-      }
+    _isSearching.value = false
+  }
+
+  private fun matchesStrongCadenceHit(query: String, item: DiscourseSeries): Boolean {
+    val tokens =
+      query
+        .lowercase()
+        .split(Regex("\\s+"))
+        .map { it.trim() }
+        .filter { it.length >= 2 }
+    if (tokens.isEmpty()) return false
+    val hay = "${item.title} ${item.channelName.orEmpty()}".lowercase()
+    return item.title.contains(query, ignoreCase = true) ||
+      tokens.all { tok -> hay.contains(tok) }
   }
 
   fun setSearchDownloadedOnly(enabled: Boolean) {
@@ -2746,6 +2955,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     _isSearching.value = true
     _searchError.value = null
+    loadMoreSearchJob?.cancel()
+    _isLoadingMoreSearch.value = false
+    searchContinuationToken = null
+    _hasMoreSearchResults.value = false
+    _searchSpellCorrection.value = null
     try {
       if (saveHistory && trimmed.length >= 3) {
         dao.upsertSearchHistory(SearchHistoryEntity(trimmed))
@@ -2770,14 +2984,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           .getOrDefault(emptyList())
       val instantLocal =
         mergeSearchResultsPreferArtwork(computeInstantLocalResults(trimmed, lang), dbShows)
-      if (generation == activeSearchGeneration && instantLocal.isNotEmpty()) {
-        val quickLocal =
-          rankSearchResults(
-            trimmed,
-            instantLocal.filter { matchesSearchLengthFilter(it.episodeCount, lenFilter) },
-          )
-        _rawSearchResults.value = instantLocal
-        _searchResults.value = quickLocal
+      if (generation == activeSearchGeneration) {
+        _cadenceLibraryMatches.value =
+          instantLocal.filter { matchesStrongCadenceHit(trimmed, it) }.take(8)
+        if (instantLocal.isNotEmpty()) {
+          val quickLocal =
+            rankSearchResults(
+              trimmed,
+              instantLocal.filter { matchesSearchLengthFilter(it.episodeCount, lenFilter) },
+            )
+          _rawSearchResults.value = instantLocal
+          _searchResults.value = quickLocal
+        }
       }
       when (lang) {
         "quotes" -> {
@@ -2786,6 +3004,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _quoteResults.value = quotes
             _rawSearchResults.value = emptyList()
             _searchResults.value = emptyList()
+            _youtubeSearchItems.value = emptyList()
           }
         }
         "audiobooks" -> {
@@ -2877,60 +3096,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         else -> {
           coroutineScope {
-            var remoteFailed = 0
-            val emitLock = kotlinx.coroutines.sync.Mutex()
-            var oshoAccum = emptyList<DiscourseSeries>()
-            var libAccum = emptyList<DiscourseSeries>()
-            var spokenAccum = emptyList<DiscourseSeries>()
-            suspend fun emitIncrementalAll() {
-              emitLock.withLock {
-                if (generation != activeSearchGeneration) return@withLock
-                val rawMerged =
-                  mergeSearchResultsPreferArtwork(instantLocal, oshoAccum, libAccum, spokenAccum)
-                val merged =
-                  rankSearchResults(
-                    trimmed,
-                    rawMerged.filter { matchesSearchLengthFilter(it.episodeCount, lenFilter) },
+            val spokenOnly = _searchSpokenOnly.value
+            val options = _searchOptions.value
+            val effectiveYtQuery =
+              if (
+                lang == "hindi" &&
+                  !trimmed.contains("hindi", ignoreCase = true) &&
+                  trimmed.none { it in '\u0900'..'\u097F' }
+              ) {
+                "$trimmed hindi"
+              } else {
+                trimmed
+              }
+            var ytPage = YouTubeSearchPageResult()
+            var ytFailed = false
+            val ytJob = launch {
+              try {
+                ytPage =
+                  youtubeClient.searchYouTubePage(
+                    query = effectiveYtQuery,
+                    options = options,
+                    continuation = null,
+                    spokenOnly = spokenOnly,
                   )
-                _rawSearchResults.value = rawMerged
-                _searchResults.value = merged
+              } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                ytFailed = true
+              }
+              if (generation == activeSearchGeneration) {
+                _youtubeSearchItems.value = ytPage.orderedItems
+                _searchSpellCorrection.value = ytPage.spellCorrection
+                searchContinuationToken = ytPage.continuationToken
+                _hasMoreSearchResults.value = !ytPage.continuationToken.isNullOrBlank()
+                val ytLegacy = ytPage.toLegacySeriesList()
+                val combinedLegacy =
+                  if (ytLegacy.isNotEmpty()) ytLegacy else instantLocal
+                _rawSearchResults.value = combinedLegacy
+                _searchResults.value =
+                  if (ytLegacy.isNotEmpty()) ytLegacy else rankSearchResults(trimmed, instantLocal)
               }
             }
-            val oshoJob = launch {
-              oshoAccum =
-                try {
-                  client.searchCatalog(trimmed, lang)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                  throw e
-                } catch (_: Exception) {
-                  remoteFailed++
-                  emptyList()
-                }
-              emitIncrementalAll()
-            }
-            val spokenJob = launch {
-              spokenAccum =
-                try {
-                  youtubeClient.search(trimmed, YouTubeFilterMode.SPOKEN, lang)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                  throw e
-                } catch (_: Exception) {
-                  remoteFailed++
-                  emptyList()
-                }
-              emitIncrementalAll()
-            }
-            val libJob = launch {
-              libAccum =
-                try {
-                  searchRssClient.searchLibriVoxBooks(trimmed, limit = 4)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                  throw e
-                } catch (_: Exception) {
-                  remoteFailed++
-                  emptyList()
-                }
-              emitIncrementalAll()
+            val cadenceJob = launch {
+              val oshoAccum =
+                runCatching {
+                    val catalog = client.searchCatalog(trimmed, lang)
+                    when (lang) {
+                      "hindi",
+                      "english" -> catalog.filter { it.language.equals(lang, ignoreCase = true) }
+                      else -> catalog
+                    }
+                  }
+                  .getOrDefault(emptyList())
+              val libAccum =
+                runCatching { searchRssClient.searchLibriVoxBooks(trimmed, limit = 4) }
+                  .getOrDefault(emptyList())
+              if (generation == activeSearchGeneration) {
+                val strongHits =
+                  mergeSearchResultsPreferArtwork(instantLocal, oshoAccum, libAccum)
+                    .filter { matchesStrongCadenceHit(trimmed, it) }
+                    .take(10)
+                _cadenceLibraryMatches.value = strongHits
+              }
             }
             val quotesJob = launch {
               val quoteHits =
@@ -2945,20 +3172,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _quoteResults.value = quoteHits
               }
             }
-            oshoJob.join()
-            spokenJob.join()
-            libJob.join()
+            ytJob.join()
+            cadenceJob.join()
             quotesJob.join()
             if (generation == activeSearchGeneration) {
-              val finalMerged = _searchResults.value
-              if (remoteFailed >= 3 && finalMerged.isEmpty()) {
+              if (ytFailed && _youtubeSearchItems.value.isEmpty() && _cadenceLibraryMatches.value.isEmpty()) {
                 _searchError.value =
                   "Could not load search results right now. Check connection and retry."
-              } else if (remoteFailed > 0) {
-                _searchError.value =
-                  "Some online results couldn't refresh — showing available matches."
               }
-              prewarmTopSearchResults(finalMerged)
+              prewarmTopSearchResults(_searchResults.value)
             }
           }
         }
@@ -3048,6 +3270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val existing = dao.getSavedSeries(series.slug)
       if (existing != null) {
         dao.unsaveSeries(series.slug)
+        dao.deleteFeedForChannel(series.slug)
         if (series.slug.startsWith("ytp:")) {
           dao.upsertDiscoveredShows(
             listOf(
@@ -3069,7 +3292,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           )
         }
         enqueueCloudSyncMutation(CloudSyncEngine.TYPE_SAVED_SERIES, series.slug, true)
-        scheduleRecommendationRecompute(delayMs = 300L)
+        dao.clearHomeFeedCache()
+        patchHomeRecommendationsForUnfollow(series.slug)
+        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
         showMessage(
           message = "Unfollowed \"${series.title}\"",
           actionLabel = "UNDO",
@@ -3077,7 +3302,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.IO) {
               dao.saveSeries(existing)
               enqueueCloudSyncMutation(CloudSyncEngine.TYPE_SAVED_SERIES, series.slug, false)
-              scheduleRecommendationRecompute(delayMs = 250L)
+              dao.clearHomeFeedCache()
+              scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
             }
           },
         )
@@ -3113,8 +3339,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         enqueueCloudSyncMutation(CloudSyncEngine.TYPE_SAVED_SERIES, series.slug, false)
         dao.markImpressionEngaged(series.slug)
-        scheduleRecommendationRecompute(delayMs = 250L)
-        showMessage("Following \"${series.title}\" — new picks recommended on Home")
+        // Immediately sync latest episodes from this followed series to Home ("New from voices & series you follow")
+        val initialEps =
+          _seriesDetail.value?.takeIf { it.series.slug == series.slug }?.episodes.orEmpty()
+        val syncEps =
+          initialEps.ifEmpty {
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                  if (YouTubeSpokenClient.isYouTubeSlug(series.slug)) {
+                    youtubeClient.fetchDetail(series.slug).episodes
+                  } else {
+                    client.fetchSeriesDetail(series.slug).episodes
+                  }
+                }
+              }
+              .getOrNull()
+              .orEmpty()
+          }
+        val taggedSyncEps =
+          syncEps.take(8).map { ep ->
+            ep.copy(
+              seriesSlug = series.slug,
+              recommendationReason = "From followed series ${series.title}",
+            )
+          }
+        if (taggedSyncEps.isNotEmpty()) {
+          val feedEntities =
+            mapEpisodesToFeedEntities(
+              eps = taggedSyncEps,
+              channelId = series.slug,
+              channelName = series.title,
+              fallbackAvatarUrl = series.imageUrl,
+              maxCount = 8,
+            )
+          if (feedEntities.isNotEmpty()) dao.insertChannelFeedItems(feedEntities)
+        }
+        dao.clearHomeFeedCache()
+        patchHomeRecommendationsForFollow(
+          addedEpisodes = taggedSyncEps,
+          addedShow = series,
+        )
+        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
+        showMessage("Following \"${series.title}\" — Home sections updated")
       }
     }
   }
@@ -3122,12 +3388,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun playOrToggleEpisodeDirect(
     episode: DiscourseEpisode,
     queue: List<DiscourseEpisode> = emptyList(),
+    openVideoMode: Boolean = false,
   ) {
     val cur = playerController.uiState.value.currentEpisode
     if (cur?.slug == episode.slug) {
-      playerController.togglePlayPause()
+      if (openVideoMode) {
+        playerController.setVideoModeEnabled(true)
+      } else {
+        playerController.togglePlayPause()
+      }
     } else {
       playerController.playEpisode(episode, queue)
+      if (openVideoMode) {
+        playerController.setVideoModeEnabled(true)
+      }
     }
   }
 
@@ -3255,6 +3529,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ?: rec.deepDives.firstOrNull { it.slug == seriesSlug }
         ?: rec.becauseSeries.firstOrNull { it.slug == seriesSlug }
         ?: _searchResults.value.firstOrNull { it.slug == seriesSlug }
+        ?: _cadenceLibraryMatches.value.firstOrNull { it.slug == seriesSlug }
+        ?: _youtubeSearchItems.value.firstNotNullOfOrNull { item ->
+          when (item) {
+            is InnerTubeSearchItem.Channel -> item.series.takeIf { it.slug == seriesSlug }
+            is InnerTubeSearchItem.Playlist -> item.series.takeIf { it.slug == seriesSlug }
+            is InnerTubeSearchItem.Video -> null
+          }
+        }
     if (match != null) return match
     savedSeries.value
       .firstOrNull { it.seriesSlug == seriesSlug }
@@ -3295,9 +3577,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _isSyncingSeriesDelta.value = false
     val resolvedSeed = resolveSeedSeries(seriesSlug, seedSeries)
     _seededSeries.value = resolvedSeed
-    val cached = seriesDetailCache[seriesSlug]
+    val cached = seriesDetailCache[seriesSlug]?.let { mergeSeedSeriesMetadata(it, resolvedSeed) }
     if (cached != null && cached.episodes.isNotEmpty()) {
       _seriesError.value = null
+      seriesDetailCache[seriesSlug] = cached
       _seriesDetail.value = cached
       _isLoadingSeries.value = false
       viewModelScope.launch {
@@ -3357,7 +3640,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val roomHit =
               withContext(Dispatchers.IO) {
                 youtubeClient.readCachedSeriesDetailFromRoom(seriesSlug)
-              }
+              }?.let { mergeSeedSeriesMetadata(it, resolvedSeed) }
             if (roomHit != null && roomHit.episodes.isNotEmpty()) {
               seriesDetailCache[seriesSlug] = roomHit
               _seriesDetail.value = roomHit
@@ -3384,7 +3667,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               return@launch
             }
           }
-          val detail =
+          val rawDetail =
             when {
               seriesSlug.startsWith("rss:") -> {
                 val feedUrl =
@@ -3400,6 +3683,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               YouTubeSpokenClient.isYouTubeSlug(seriesSlug) -> youtubeClient.fetchDetail(seriesSlug)
               else -> client.fetchSeriesDetail(seriesSlug)
             }
+          val detail = mergeSeedSeriesMetadata(rawDetail, resolvedSeed)
           if (detail.episodes.isNotEmpty()) {
             seriesDetailCache[seriesSlug] = detail
           }
@@ -3518,9 +3802,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               runCatching { youtubeClient.deltaSyncChannelDetail(seriesSlug) }.getOrNull()
             }
           if (synced != null && synced.episodes.isNotEmpty()) {
-            seriesDetailCache[seriesSlug] = synced
+            val mergedSynced = mergeSeedSeriesMetadata(synced, _seededSeries.value)
+            seriesDetailCache[seriesSlug] = mergedSynced
             if (_seriesDetail.value?.series?.slug == seriesSlug) {
-              _seriesDetail.value = synced
+              _seriesDetail.value = mergedSynced
             }
           }
         } finally {
@@ -3791,13 +4076,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private fun mergeSeedSeriesMetadata(
+    detail: SeriesDetailResult,
+    seed: DiscourseSeries?,
+  ): SeriesDetailResult {
+    if (seed == null) return detail
+    val s = detail.series
+    val genericTitles = setOf("", "podcast & series", "audiobook series", "series")
+    val resolvedTitle =
+      if (s.title.trim().lowercase() in genericTitles && seed.title.isNotBlank()) seed.title
+      else s.title
+    val resolvedChannelName =
+      if (
+        (s.channelName.isNullOrBlank() || s.channelName.trim().lowercase() in genericTitles) &&
+          !seed.channelName.isNullOrBlank()
+      ) {
+        seed.channelName
+      } else {
+        s.channelName
+      }
+    val resolvedTotal =
+      maxOf(s.totalCatalogCount, s.episodeCount, seed.totalCatalogCount, seed.episodeCount, detail.episodes.size)
+    return detail.copy(
+      series =
+        s.copy(
+          title = resolvedTitle,
+          channelName = resolvedChannelName,
+          channelId = s.channelId ?: seed.channelId,
+          imageUrl = s.imageUrl?.takeIf { it.isNotBlank() } ?: seed.imageUrl,
+          episodeCount = resolvedTotal,
+          totalCatalogCount = resolvedTotal,
+        ),
+      hasMoreEpisodes =
+        detail.hasMoreEpisodes || (resolvedTotal > detail.episodes.size && s.slug.startsWith("ytp:")),
+    )
+  }
+
   fun toggleFollowChannel(channelId: String, channelName: String, avatarUrl: String?) {
     viewModelScope.launch(Dispatchers.IO) {
       val existing = dao.getFollowedChannel(channelId)
       if (existing != null) {
         dao.unfollowChannel(channelId)
+        dao.deleteFeedForChannel(channelId)
         enqueueCloudSyncMutation(CloudSyncEngine.TYPE_FOLLOWED_CHANNEL, channelId, true)
         youtubeClient.enqueueAndFlushTier4Action("SUBSCRIBE", channelId, "false")
+        dao.clearHomeFeedCache()
+        patchHomeRecommendationsForUnfollow(channelId)
+        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
         showMessage(
           message = "Unfollowed \"$channelName\"",
           actionLabel = "UNDO",
@@ -3806,6 +4131,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               dao.followChannel(existing)
               enqueueCloudSyncMutation(CloudSyncEngine.TYPE_FOLLOWED_CHANNEL, channelId, false)
               youtubeClient.enqueueAndFlushTier4Action("SUBSCRIBE", channelId, "true")
+              dao.clearHomeFeedCache()
+              scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
             }
           },
         )
@@ -3824,13 +4151,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         enqueueCloudSyncMutation(CloudSyncEngine.TYPE_FOLLOWED_CHANNEL, channelId, false)
         youtubeClient.enqueueAndFlushTier4Action("SUBSCRIBE", channelId, "true")
         dao.markImpressionEngaged("ytch:$channelId")
+        val initialEps =
+          _seriesDetail.value?.takeIf {
+            it.series.slug == "ytch:$channelId" || it.series.channelId == channelId
+          }?.episodes.orEmpty()
+        val syncEps =
+          initialEps.ifEmpty {
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                  youtubeClient.fetchDetail("ytch:$channelId").episodes
+                }
+              }
+              .getOrNull()
+              .orEmpty()
+          }
+        val taggedSyncEps =
+          syncEps.take(8).map { ep ->
+            ep.copy(
+              creatorHandle = ep.creatorHandle.ifBlank { channelId },
+              recommendationReason = "From $channelName you follow",
+            )
+          }
+        if (taggedSyncEps.isNotEmpty()) {
+          val feedEntities =
+            mapEpisodesToFeedEntities(
+              taggedSyncEps,
+              channelId,
+              channelName,
+              avatarUrl,
+              maxCount = 8,
+            )
+          if (feedEntities.isNotEmpty()) dao.insertChannelFeedItems(feedEntities)
+        }
         com.oshostream.app.data.local.SelfLearningBanditEngine.applyCreatorBoostSignal(
           dao = dao,
           creatorKey = channelId,
           alphaDelta = 3.0f,
         )
-        scheduleRecommendationRecompute(delayMs = 700L)
-        showMessage("Following \"$channelName\"")
+        val followedChannelSeries =
+          DiscourseSeries(
+            slug = if (channelId.startsWith("yt")) channelId else "ytch:$channelId",
+            title = channelName,
+            language = "Following · YouTube",
+            episodeCount = taggedSyncEps.size,
+            imageUrl = avatarUrl ?: taggedSyncEps.firstOrNull()?.channelAvatarUrl,
+            sourceType = ContentSource.YOUTUBE_CHANNEL,
+            channelId = channelId,
+            channelName = channelName,
+            recommendationReason = "Following",
+          )
+        dao.clearHomeFeedCache()
+        patchHomeRecommendationsForFollow(
+          addedEpisodes = taggedSyncEps,
+          addedChannel = followedChannelSeries,
+        )
+        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
+        showMessage("Following \"$channelName\" — Home sections updated")
       }
     }
   }
@@ -5358,7 +5734,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun loadAllSeriesEpisodes(maxTotal: Int = 150) {
+  fun loadAllSeriesEpisodes(maxTotal: Int = 1000) {
     val current = _seriesDetail.value ?: return
     if (_isLoadingMoreEpisodes.value || !current.hasMoreEpisodes) return
     viewModelScope.launch {

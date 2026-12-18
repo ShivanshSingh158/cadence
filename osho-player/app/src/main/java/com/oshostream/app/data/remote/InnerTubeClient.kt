@@ -141,6 +141,114 @@ data class InnerTubeBrowseFeedResult(
   val playlists: List<DiscourseSeries> = emptyList(),
   val communityPosts: List<ChannelCommunityPost> = emptyList(),
   val continuationToken: String? = null,
+  val orderedSearchItems: List<InnerTubeSearchItem> = emptyList(),
+  val spellCorrection: SearchSpellCorrection? = null,
+)
+
+enum class YouTubeSearchSort(val label: String, val protoValue: Int) {
+  RELEVANCE("Relevance", 0),
+  RATING("Rating", 1),
+  UPLOAD_DATE("Upload date", 2),
+  VIEW_COUNT("View count", 3),
+}
+
+enum class YouTubeSearchUploadDate(val label: String, val protoValue: Int?) {
+  ANY("Anytime", null),
+  LAST_HOUR("Last hour", 1),
+  TODAY("Today", 2),
+  THIS_WEEK("This week", 3),
+  THIS_MONTH("This month", 4),
+  THIS_YEAR("This year", 5),
+}
+
+enum class YouTubeSearchType(val label: String, val protoValue: Int?) {
+  ALL("All", null),
+  VIDEO("Videos", 1),
+  CHANNEL("Channels", 2),
+  PLAYLIST("Playlists", 3),
+  PODCAST("Podcasts", null),
+}
+
+enum class YouTubeSearchDuration(val label: String, val protoValue: Int?) {
+  ANY("Any", null),
+  UNDER_4_MIN("Under 4 min", 1),
+  BETWEEN_4_AND_20_MIN("4–20 min", 3),
+  OVER_20_MIN("Over 20 min", 2),
+}
+
+data class YouTubeSearchOptions(
+  val sort: YouTubeSearchSort = YouTubeSearchSort.RELEVANCE,
+  val uploadDate: YouTubeSearchUploadDate = YouTubeSearchUploadDate.ANY,
+  val type: YouTubeSearchType = YouTubeSearchType.ALL,
+  val duration: YouTubeSearchDuration = YouTubeSearchDuration.ANY,
+) {
+  val isDefault: Boolean
+    get() =
+      sort == YouTubeSearchSort.RELEVANCE &&
+        uploadDate == YouTubeSearchUploadDate.ANY &&
+        type == YouTubeSearchType.ALL &&
+        duration == YouTubeSearchDuration.ANY
+
+  val activeFilterCount: Int
+    get() =
+      (if (sort != YouTubeSearchSort.RELEVANCE) 1 else 0) +
+        (if (uploadDate != YouTubeSearchUploadDate.ANY) 1 else 0) +
+        (if (duration != YouTubeSearchDuration.ANY) 1 else 0)
+}
+
+object InnerTubeSearchParams {
+  /** Encodes YouTube `/youtubei/v1/search` `params` proto2 token as URL-safe/standard base64. */
+  fun encode(options: YouTubeSearchOptions): String? {
+    if (options.type == YouTubeSearchType.PODCAST) return null
+    val filterOut = java.io.ByteArrayOutputStream()
+    options.uploadDate.protoValue?.let { v ->
+      filterOut.write(0x08)
+      filterOut.write(v)
+    }
+    options.type.protoValue?.let { v ->
+      filterOut.write(0x10)
+      filterOut.write(v)
+    }
+    options.duration.protoValue?.let { v ->
+      filterOut.write(0x18)
+      filterOut.write(v)
+    }
+    val filterBytes = filterOut.toByteArray()
+    if (options.sort == YouTubeSearchSort.RELEVANCE && filterBytes.isEmpty()) return null
+    val out = java.io.ByteArrayOutputStream()
+    if (options.sort != YouTubeSearchSort.RELEVANCE) {
+      out.write(0x08)
+      out.write(options.sort.protoValue)
+    }
+    if (filterBytes.isNotEmpty()) {
+      out.write(0x12)
+      out.write(filterBytes.size)
+      out.write(filterBytes)
+    }
+    return java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+  }
+}
+
+sealed interface InnerTubeSearchItem {
+  val stableKey: String
+
+  data class Video(val episode: DiscourseEpisode) : InnerTubeSearchItem {
+    override val stableKey: String get() = episode.slug
+  }
+
+  data class Channel(val series: DiscourseSeries) : InnerTubeSearchItem {
+    override val stableKey: String get() = series.slug
+  }
+
+  data class Playlist(val series: DiscourseSeries) : InnerTubeSearchItem {
+    override val stableKey: String get() = series.slug
+  }
+}
+
+data class SearchSpellCorrection(
+  val correctedQuery: String? = null,
+  val originalQuery: String? = null,
+  val didYouMeanQuery: String? = null,
 )
 
 data class InnerTubeChannelBrowseResult(
@@ -276,6 +384,19 @@ class InnerTubeClient(
   // 2. Watch Next & Radio Mixes (`/youtubei/v1/next`) + Heat Markers
   // -------------------------------------------------------------------------
 
+  suspend fun fetchRelatedVideosForSeed(
+    videoId: String,
+    maxItems: Int = 12,
+    useAuthCookies: Boolean = false,
+  ): List<DiscourseEpisode> {
+    val cleanVid = videoId.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":").trim()
+    if (cleanVid.length < 6) return emptyList()
+    return fetchWatchNext(videoId = cleanVid, useAuthCookies = useAuthCookies)
+      .items
+      .filter { ep -> ep.slug.removePrefix("ytv:") != cleanVid }
+      .take(maxItems)
+  }
+
   suspend fun fetchWatchNext(
     videoId: String,
     playlistId: String? = null,
@@ -334,27 +455,36 @@ class InnerTubeClient(
 
       // Expanded multi-client ladder covering native un-ciphered clients, TVHTML5,
       // embedded player, and web clients (with anonymous fallback if linked cookies are stale).
-      val ladder: List<Pair<InnerTubeClientProfile, Boolean>> =
-        if (useAuthCookies && sessionManager.isAccountLinked()) {
-          listOf(
-            InnerTubeClientProfile.ANDROID_VR to false,
-            InnerTubeClientProfile.WEB to true,
-            InnerTubeClientProfile.TVHTML5 to true,
-            InnerTubeClientProfile.IOS to false,
-            InnerTubeClientProfile.TVHTML5 to false,
-            InnerTubeClientProfile.WEB_EMBEDDED_PLAYER to false,
-            InnerTubeClientProfile.MWEB to true,
-          )
-        } else {
-          listOf(
-            InnerTubeClientProfile.ANDROID_VR to false,
-            InnerTubeClientProfile.IOS to false,
-            InnerTubeClientProfile.TVHTML5 to false,
-            InnerTubeClientProfile.WEB_EMBEDDED_PLAYER to false,
-            InnerTubeClientProfile.MWEB to false,
-            InnerTubeClientProfile.WEB to false,
-          )
-        }
+    val ladder: List<Pair<InnerTubeClientProfile, Boolean>> =
+      if (useAuthCookies && sessionManager.isAccountLinked()) {
+        listOf(
+          InnerTubeClientProfile.WEB to true,
+          InnerTubeClientProfile.TVHTML5 to true,
+          InnerTubeClientProfile.ANDROID_VR to false,
+          InnerTubeClientProfile.IOS to false,
+          InnerTubeClientProfile.TVHTML5 to false,
+          InnerTubeClientProfile.WEB_EMBEDDED_PLAYER to false,
+          InnerTubeClientProfile.MWEB to true,
+        )
+      } else if (!cachedPoToken.isNullOrBlank()) {
+        listOf(
+          InnerTubeClientProfile.WEB to false,
+          InnerTubeClientProfile.TVHTML5 to false,
+          InnerTubeClientProfile.WEB_EMBEDDED_PLAYER to false,
+          InnerTubeClientProfile.ANDROID_VR to false,
+          InnerTubeClientProfile.IOS to false,
+          InnerTubeClientProfile.MWEB to false,
+        )
+      } else {
+        listOf(
+          InnerTubeClientProfile.ANDROID_VR to false,
+          InnerTubeClientProfile.IOS to false,
+          InnerTubeClientProfile.TVHTML5 to false,
+          InnerTubeClientProfile.WEB_EMBEDDED_PLAYER to false,
+          InnerTubeClientProfile.MWEB to false,
+          InnerTubeClientProfile.WEB to false,
+        )
+      }
 
       var partialVideoOnly: InnerTubePlayerResult? = null
       var lastFailureReason: String? = null
@@ -560,14 +690,56 @@ class InnerTubeClient(
     filter: InnerTubeSearchFilter = InnerTubeSearchFilter.ALL,
     continuation: String? = null,
     useAuthCookies: Boolean = false,
+    allowShortVideos: Boolean = false,
   ): InnerTubeBrowseFeedResult =
-    withContext(Dispatchers.IO) {
-      val profile =
+    searchDirectInternal(
+      query = query,
+      params = filter.params,
+      profile =
         if (filter == InnerTubeSearchFilter.PODCASTS_YTM) {
           InnerTubeClientProfile.WEB_REMIX
         } else {
           InnerTubeClientProfile.WEB
-        }
+        },
+      continuation = continuation,
+      useAuthCookies = useAuthCookies,
+      allowShortVideos = allowShortVideos,
+    )
+
+  /**
+   * Rich `/youtubei/v1/search` using structured sort/type/duration/upload-date options and
+   * optional pagination continuation token, preserving native YouTube ordering and short clips.
+   */
+  suspend fun searchDirect(
+    query: String,
+    options: YouTubeSearchOptions,
+    continuation: String? = null,
+    useAuthCookies: Boolean = false,
+    allowShortVideos: Boolean = true,
+  ): InnerTubeBrowseFeedResult =
+    searchDirectInternal(
+      query = query,
+      params = InnerTubeSearchParams.encode(options),
+      profile =
+        if (options.type == YouTubeSearchType.PODCAST) {
+          InnerTubeClientProfile.WEB_REMIX
+        } else {
+          InnerTubeClientProfile.WEB
+        },
+      continuation = continuation,
+      useAuthCookies = useAuthCookies,
+      allowShortVideos = allowShortVideos,
+    )
+
+  private suspend fun searchDirectInternal(
+    query: String,
+    params: String?,
+    profile: InnerTubeClientProfile,
+    continuation: String?,
+    useAuthCookies: Boolean,
+    allowShortVideos: Boolean,
+  ): InnerTubeBrowseFeedResult =
+    withContext(Dispatchers.IO) {
       val root =
         executeInnerTubePost(
           profile = profile,
@@ -578,10 +750,10 @@ class InnerTubeClient(
             put("continuation", continuation)
           } else {
             put("query", query)
-            filter.params?.let { put("params", it) }
+            params?.let { put("params", it) }
           }
         } ?: return@withContext InnerTubeBrowseFeedResult()
-      parseSearchOrBrowseRoot(root)
+      parseSearchOrBrowseRoot(root, allowShortVideos = allowShortVideos)
     }
 
   /**
@@ -1439,6 +1611,7 @@ class InnerTubeClient(
       }
     val rawAudioCandidates = mutableListOf<AudioTrackOption>()
     val drcAudioCandidates = mutableListOf<AudioTrackOption>()
+    val rawAudioRungsByTrack = mutableMapOf<String, MutableList<AudioAbrRung>>()
     val videoTracks = mutableListOf<VideoTrackOption>()
 
     for (fmtEl in adaptive) {
@@ -1510,6 +1683,21 @@ class InnerTubeClient(
           drcAudioCandidates.add(option)
         } else {
           rawAudioCandidates.add(option)
+          rawAudioRungsByTrack
+            .getOrPut(trackKey) { mutableListOf() }
+            .add(
+              AudioAbrRung(
+                itag = itag,
+                streamUrl = url,
+                mimeType = cleanMime,
+                codecs = option.codecs,
+                bitrateBps = option.bitrateBps,
+                initStart = initStart,
+                initEnd = initEnd,
+                indexStart = indexStart,
+                indexEnd = indexEnd,
+              )
+            )
         }
       } else if (cleanMime.startsWith("video/")) {
         val height = fmt["height"]?.jsonPrimitive?.intOrNull ?: continue
@@ -1578,26 +1766,46 @@ class InnerTubeClient(
       }
     }
 
-    // HQ: unlock 256kbps+ Premium AAC/Opus and apply +20k clarity preference for 48kHz Opus
+    // HQ: unlock 256kbps+ Premium AAC/Opus and apply +20k clarity preference for 48kHz Opus,
+    // attaching a same-container ascending ABR rung ladder for instant start -> HQ ramp.
     val audioTracks =
       rawAudioCandidates
         .groupBy { it.trackKey }
         .values
         .mapNotNull { group ->
-          group.maxByOrNull { t ->
-            val isOpus = t.mimeType == "audio/webm" || t.codecs.contains("opus", ignoreCase = true)
-            t.bitrateBps + if (isOpus) 20_000 else 0
-          }
+          val chosen =
+            group.maxByOrNull { t ->
+              val isOpus =
+                t.mimeType == "audio/webm" || t.codecs.contains("opus", ignoreCase = true)
+              t.bitrateBps + if (isOpus) 20_000 else 0
+            } ?: return@mapNotNull null
+          val rungs =
+            YouTubeStreamResolver.buildSameContainerAudioRungs(
+              chosenMimeType = chosen.mimeType,
+              chosenCodecs = chosen.codecs,
+              candidates = rawAudioRungsByTrack[chosen.trackKey].orEmpty(),
+            )
+          chosen.copy(abrRungs = rungs)
         }
     val dataSaverTracks =
       rawAudioCandidates
         .groupBy { it.trackKey }
         .values
         .mapNotNull { group ->
-          group
-            .filter { it.bitrateBps in 48_000..145_000 }
-            .sortedByDescending { it.mimeType == "audio/mp4" }
-            .maxByOrNull { it.bitrateBps } ?: group.minByOrNull { it.bitrateBps }
+          val chosen =
+            group
+              .filter { it.bitrateBps in 48_000..145_000 }
+              .sortedByDescending { it.mimeType == "audio/mp4" }
+              .maxByOrNull { it.bitrateBps } ?: group.minByOrNull { it.bitrateBps }
+              ?: return@mapNotNull null
+          val rungs =
+            YouTubeStreamResolver.buildSameContainerAudioRungs(
+              chosenMimeType = chosen.mimeType,
+              chosenCodecs = chosen.codecs,
+              candidates = rawAudioRungsByTrack[chosen.trackKey].orEmpty(),
+              maxBitrateBps = 145_000,
+            )
+          chosen.copy(abrRungs = rungs)
         }
 
     if (
@@ -1641,8 +1849,11 @@ class InnerTubeClient(
     return cipherEngine.decodeSignatureCipher(cipherRaw)
   }
 
-  internal fun parseSearchOrBrowseRoot(root: JsonObject): InnerTubeBrowseFeedResult {
-    val base = parseBrowseFeedJson(root)
+  internal fun parseSearchOrBrowseRoot(
+    root: JsonObject,
+    allowShortVideos: Boolean = false,
+  ): InnerTubeBrowseFeedResult {
+    val base = parseBrowseFeedJson(root, allowShortVideos = allowShortVideos)
     val ytmHub =
       if (
         root.toString().contains("musicTwoRowItemRenderer") ||
@@ -1652,10 +1863,23 @@ class InnerTubeClient(
         parsePodcastsHubJson(root)
       } else null
     if (ytmHub == null) return base
+    val mergedEpisodes = (base.episodes + ytmHub.episodes).distinctBy { it.slug }
+    val mergedPlaylists = (base.playlists + ytmHub.shows).distinctBy { it.slug }
+    val existingKeys = base.orderedSearchItems.map { it.stableKey }.toHashSet()
+    val extraOrdered = buildList {
+      addAll(base.orderedSearchItems)
+      ytmHub.shows.forEach { sh ->
+        if (existingKeys.add(sh.slug)) add(InnerTubeSearchItem.Playlist(sh))
+      }
+      ytmHub.episodes.forEach { ep ->
+        if (existingKeys.add(ep.slug)) add(InnerTubeSearchItem.Video(ep))
+      }
+    }
     return base.copy(
-      episodes = (base.episodes + ytmHub.episodes).distinctBy { it.slug },
-      playlists = (base.playlists + ytmHub.shows).distinctBy { it.slug },
+      episodes = mergedEpisodes,
+      playlists = mergedPlaylists,
       continuationToken = base.continuationToken ?: ytmHub.continuationToken,
+      orderedSearchItems = extraOrdered,
     )
   }
 
@@ -1748,21 +1972,115 @@ class InnerTubeClient(
     root: JsonObject,
     playlistId: String,
   ): InnerTubePlaylistBrowseResult {
+    val headerRoot = root["header"]?.jsonObject
     val headerObj =
-      root["header"]?.jsonObject?.get("playlistHeaderRenderer")?.jsonObject
-        ?: root["header"]?.jsonObject?.get("musicDetailHeaderRenderer")?.jsonObject
-        ?: root["header"]?.jsonObject?.get("musicResponsiveHeaderRenderer")?.jsonObject
-    val title = extractRunsText(headerObj?.get("title"))
+      headerRoot?.get("playlistHeaderRenderer")?.jsonObject
+        ?: headerRoot?.get("musicDetailHeaderRenderer")?.jsonObject
+        ?: headerRoot?.get("musicResponsiveHeaderRenderer")?.jsonObject
+    val pageHeader = headerRoot?.get("pageHeaderRenderer")?.jsonObject
+    val pageVm = pageHeader?.get("content")?.jsonObject?.get("pageHeaderViewModel")?.jsonObject
+    val plMeta = root["metadata"]?.jsonObject?.get("playlistMetadataRenderer")?.jsonObject
+
+    val title =
+      extractRunsText(headerObj?.get("title"))
+        .ifBlank {
+          pageVm
+            ?.get("title")
+            ?.jsonObject
+            ?.get("dynamicTextViewModel")
+            ?.jsonObject
+            ?.get("text")
+            ?.jsonObject
+            ?.get("content")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+        }
+        .ifBlank { pageHeader?.get("pageTitle")?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+        .ifBlank { plMeta?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+
     val description =
       extractRunsText(headerObj?.get("description") ?: headerObj?.get("descriptionText"))
-    val ownerText =
-      extractRunsText(headerObj?.get("ownerText") ?: headerObj?.get("subtitle")).ifBlank {
-        "Series"
+        .ifBlank {
+          pageVm
+            ?.get("description")
+            ?.jsonObject
+            ?.get("descriptionPreviewViewModel")
+            ?.jsonObject
+            ?.get("description")
+            ?.jsonObject
+            ?.get("content")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+        }
+        .ifBlank { plMeta?.get("description")?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+
+    val pageMetaRows =
+      pageVm
+        ?.get("metadata")
+        ?.jsonObject
+        ?.get("contentMetadataViewModel")
+        ?.jsonObject
+        ?.get("metadataRows")
+        ?.jsonArray
+        .orEmpty()
+
+    var vmOwnerName = ""
+    var vmOwnerId: String? = null
+    var vmTotalCount = 0
+    for (rowEl in pageMetaRows) {
+      val parts = (rowEl as? JsonObject)?.get("metadataParts")?.jsonArray.orEmpty()
+      for (partEl in parts) {
+        val partObj = partEl as? JsonObject ?: continue
+        val avatarStack = partObj["avatarStack"]?.jsonObject?.get("avatarStackViewModel")?.jsonObject
+        if (avatarStack != null) {
+          val rawCreator =
+            avatarStack["text"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          if (rawCreator.isNotBlank() && vmOwnerName.isBlank()) {
+            vmOwnerName = rawCreator.removePrefix("by ").removePrefix("By ").trim()
+          }
+          val navId =
+            avatarStack["rendererContext"]
+              ?.jsonObject
+              ?.get("commandContext")
+              ?.jsonObject
+              ?.get("onTap")
+              ?.jsonObject
+              ?.get("innertubeCommand")
+              ?.jsonObject
+              ?.get("browseEndpoint")
+              ?.jsonObject
+              ?.get("browseId")
+              ?.jsonPrimitive
+              ?.contentOrNull
+          if (!navId.isNullOrBlank() && vmOwnerId == null) vmOwnerId = navId
+        }
+        val partText =
+          partObj["text"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (partText.contains("video", ignoreCase = true) || partText.contains("episode", ignoreCase = true)) {
+          val parsed = partText.replace(",", "").filter { it.isDigit() }.toIntOrNull()
+          if (parsed != null && parsed > 0) vmTotalCount = parsed
+        }
       }
-    val ownerId = extractBrowseIdFromRuns(headerObj?.get("ownerText"))
+    }
+
+    val ownerText =
+      extractRunsText(headerObj?.get("ownerText") ?: headerObj?.get("subtitle"))
+        .ifBlank { vmOwnerName }
+        .ifBlank { "Series" }
+    val ownerId = extractBrowseIdFromRuns(headerObj?.get("ownerText")) ?: vmOwnerId
     val totalCount =
-      extractRunsText(headerObj?.get("numVideosText")).filter { it.isDigit() }.toIntOrNull() ?: 0
-    val feed = parseBrowseFeedJson(root)
+      extractRunsText(headerObj?.get("numVideosText"))
+        .replace(",", "")
+        .filter { it.isDigit() }
+        .toIntOrNull()
+        ?.takeIf { it > 0 }
+        ?: vmTotalCount
+
+    val feed = parseBrowseFeedJson(root, allowShortVideos = true)
     val hubEps = if (feed.episodes.isEmpty()) parsePodcastsHubJson(root).episodes else emptyList()
     val finalEps =
       (feed.episodes + hubEps)
@@ -1789,6 +2107,12 @@ class InnerTubeClient(
             ?.get("musicThumbnailRenderer")
             ?.jsonObject
             ?.get("thumbnail")
+          ?: pageVm
+            ?.get("heroImage")
+            ?.jsonObject
+            ?.get("contentPreviewImageViewModel")
+            ?.jsonObject
+            ?.get("image")
       ) ?: finalEps.firstOrNull()?.imageUrl
     return InnerTubePlaylistBrowseResult(
       playlistId = playlistId,
@@ -1803,16 +2127,23 @@ class InnerTubeClient(
     )
   }
 
-  internal fun parseBrowseFeedJson(root: JsonObject): InnerTubeBrowseFeedResult {
+  internal fun parseBrowseFeedJson(
+    root: JsonObject,
+    allowShortVideos: Boolean = false,
+  ): InnerTubeBrowseFeedResult {
     val episodes = mutableListOf<DiscourseEpisode>()
     val channels = mutableListOf<DiscourseSeries>()
     val playlists = mutableListOf<DiscourseSeries>()
     val posts = mutableListOf<ChannelCommunityPost>()
+    val orderedItems = mutableListOf<InnerTubeSearchItem>()
     val seenEpIds = HashSet<String>()
     val seenChIds = HashSet<String>()
     val seenPlIds = HashSet<String>()
     val seenPostIds = HashSet<String>()
     var continuation: String? = null
+    var correctedQuery: String? = null
+    var originalQuery: String? = null
+    var didYouMeanQuery: String? = null
 
     fun walk(el: JsonElement?) {
       when (el) {
@@ -1827,6 +2158,50 @@ class InnerTubeClient(
                   ?.jsonPrimitive
                   ?.contentOrNull
             if (!tok.isNullOrBlank()) continuation = tok
+          }
+
+          el["showingResultsForRenderer"]?.jsonObject?.let { srf ->
+            val corr =
+              extractRunsText(srf["correctedQuery"]).ifBlank {
+                srf["correctedQueryEndpoint"]
+                  ?.jsonObject
+                  ?.get("searchEndpoint")
+                  ?.jsonObject
+                  ?.get("query")
+                  ?.jsonPrimitive
+                  ?.contentOrNull
+                  .orEmpty()
+              }
+            val orig =
+              extractRunsText(srf["originalQuery"]).ifBlank {
+                srf["originalQueryEndpoint"]
+                  ?.jsonObject
+                  ?.get("searchEndpoint")
+                  ?.jsonObject
+                  ?.get("query")
+                  ?.jsonPrimitive
+                  ?.contentOrNull
+                  .orEmpty()
+              }
+            if (corr.isNotBlank()) {
+              correctedQuery = corr
+              if (orig.isNotBlank()) originalQuery = orig
+            }
+          }
+
+          el["didYouMeanRenderer"]?.jsonObject?.let { dym ->
+            val sugg =
+              extractRunsText(dym["correctedQuery"]).ifBlank {
+                dym["didYouMeanEndpoint"]
+                  ?.jsonObject
+                  ?.get("searchEndpoint")
+                  ?.jsonObject
+                  ?.get("query")
+                  ?.jsonPrimitive
+                  ?.contentOrNull
+                  .orEmpty()
+              }
+            if (sugg.isNotBlank()) didYouMeanQuery = sugg
           }
 
           el["backstagePostRenderer"]?.jsonObject?.let { post ->
@@ -1896,7 +2271,17 @@ class InnerTubeClient(
             if (
               chSlug.isNotBlank() && title.isNotBlank() && seenChIds.add(cid.ifBlank { chSlug })
             ) {
-              channels.add(
+              val subText =
+                extractRunsText(chRenderer["subscriberCountText"])
+                  .ifBlank { extractRunsText(chRenderer["videoCountText"]) }
+              val videoText = extractRunsText(chRenderer["videoCountText"])
+              val chMeta =
+                listOfNotNull(
+                    subText.takeIf { it.isNotBlank() },
+                    videoText.takeIf { it.isNotBlank() && it != subText },
+                  )
+                  .joinToString(" • ")
+              val chSeries =
                 DiscourseSeries(
                   slug = chSlug,
                   title = title,
@@ -1906,8 +2291,10 @@ class InnerTubeClient(
                   sourceType = ContentSource.YOUTUBE_CHANNEL,
                   channelId = handleUrl.removePrefix("/").takeIf { it.startsWith("@") } ?: cid,
                   channelName = title,
+                  recommendationReason = chMeta,
                 )
-              )
+              channels.add(chSeries)
+              orderedItems.add(InnerTubeSearchItem.Channel(chSeries))
             }
           }
 
@@ -1926,7 +2313,7 @@ class InnerTubeClient(
             val ownerId =
               extractBrowseIdFromRuns(plRenderer["longBylineText"] ?: plRenderer["shortBylineText"])
             if (plId.isNotBlank() && title.isNotBlank() && seenPlIds.add(plId)) {
-              playlists.add(
+              val plSeries =
                 DiscourseSeries(
                   slug = "ytp:$plId",
                   title = title,
@@ -1937,7 +2324,8 @@ class InnerTubeClient(
                   channelId = ownerId,
                   channelName = ownerName,
                 )
-              )
+              playlists.add(plSeries)
+              orderedItems.add(InnerTubeSearchItem.Playlist(plSeries))
             }
           }
 
@@ -2041,7 +2429,7 @@ class InnerTubeClient(
                   }
                 }
               if (title.isNotBlank() && seenPlIds.add(cId)) {
-                playlists.add(
+                val plSeries =
                   DiscourseSeries(
                     slug = "ytp:$cId",
                     title = title,
@@ -2052,13 +2440,22 @@ class InnerTubeClient(
                     channelId = ownerBrowseId,
                     channelName = ownerName,
                   )
-                )
+                playlists.add(plSeries)
+                orderedItems.add(InnerTubeSearchItem.Playlist(plSeries))
               }
             } else {
-              parseVideoLikeRenderer(lockup, fallbackIndex = episodes.size + 1)?.let { ep ->
-                val vid = ep.slug.removePrefix("ytv:")
-                if (seenEpIds.add(vid)) episodes.add(ep)
-              }
+              parseVideoLikeRenderer(
+                  lockup,
+                  fallbackIndex = episodes.size + 1,
+                  allowShortVideos = allowShortVideos,
+                )
+                ?.let { ep ->
+                  val vid = ep.slug.removePrefix("ytv:")
+                  if (seenEpIds.add(vid)) {
+                    episodes.add(ep)
+                    orderedItems.add(InnerTubeSearchItem.Video(ep))
+                  }
+                }
             }
           }
 
@@ -2068,10 +2465,18 @@ class InnerTubeClient(
               ?: el["playlistVideoRenderer"] as? JsonObject
               ?: el["compactVideoRenderer"] as? JsonObject
           if (vidRenderer != null) {
-            parseVideoLikeRenderer(vidRenderer, fallbackIndex = episodes.size + 1)?.let { ep ->
-              val vid = ep.slug.removePrefix("ytv:")
-              if (seenEpIds.add(vid)) episodes.add(ep)
-            }
+            parseVideoLikeRenderer(
+                vidRenderer,
+                fallbackIndex = episodes.size + 1,
+                allowShortVideos = allowShortVideos,
+              )
+              ?.let { ep ->
+                val vid = ep.slug.removePrefix("ytv:")
+                if (seenEpIds.add(vid)) {
+                  episodes.add(ep)
+                  orderedItems.add(InnerTubeSearchItem.Video(ep))
+                }
+              }
           }
 
           el.values.forEach(::walk)
@@ -2080,12 +2485,22 @@ class InnerTubeClient(
       }
     }
     walk(root)
+    val spell =
+      if (!correctedQuery.isNullOrBlank() || !didYouMeanQuery.isNullOrBlank()) {
+        SearchSpellCorrection(
+          correctedQuery = correctedQuery,
+          originalQuery = originalQuery,
+          didYouMeanQuery = didYouMeanQuery,
+        )
+      } else null
     return InnerTubeBrowseFeedResult(
       episodes = episodes,
       channels = channels,
       playlists = playlists,
       communityPosts = posts,
       continuationToken = continuation,
+      orderedSearchItems = orderedItems,
+      spellCorrection = spell,
     )
   }
 
@@ -2149,7 +2564,11 @@ class InnerTubeClient(
     )
   }
 
-  private fun parseVideoLikeRenderer(renderer: JsonObject, fallbackIndex: Int): DiscourseEpisode? {
+  private fun parseVideoLikeRenderer(
+    renderer: JsonObject,
+    fallbackIndex: Int,
+    allowShortVideos: Boolean = false,
+  ): DiscourseEpisode? {
     fun looksLikeDateOrAge(text: String): Boolean {
       val t = text.trim().lowercase()
       if (t.isBlank() || t.contains("view") || t.contains("watching") || t.contains("subscriber"))
@@ -2237,7 +2656,7 @@ class InnerTubeClient(
                       ?.jsonPrimitive
                       ?.contentOrNull
                       ?.trim()
-                val browseId =
+                val onTapCmd =
                   textObj
                     ?.get("commandRuns")
                     ?.jsonArray
@@ -2247,17 +2666,36 @@ class InnerTubeClient(
                     ?.jsonObject
                     ?.get("innertubeCommand")
                     ?.jsonObject
+                val rawBrowseId =
+                  onTapCmd
                     ?.get("browseEndpoint")
                     ?.jsonObject
                     ?.get("browseId")
                     ?.jsonPrimitive
                     ?.contentOrNull
                     .orEmpty()
+                val handleFromUrl =
+                  onTapCmd
+                    ?.get("commandMetadata")
+                    ?.jsonObject
+                    ?.get("webCommandMetadata")
+                    ?.jsonObject
+                    ?.get("url")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.trim()
+                    ?.let { url ->
+                      Regex("""/@([A-Za-z0-9._-]+)""").find(url)?.groupValues?.getOrNull(1)?.let {
+                        "@$it"
+                      }
+                    }
+                    .orEmpty()
+                val browseId = rawBrowseId.ifBlank { handleFromUrl }
                 txt?.takeIf { it.isNotBlank() }?.let { it to browseId }
               }
             }
           val ownerEntry =
-            allParts.firstOrNull { it.second.startsWith("UC") }
+            allParts.firstOrNull { it.second.startsWith("UC") || it.second.startsWith("@") }
               ?: allParts.firstOrNull { (txt, _) ->
                 val low = txt.lowercase()
                 !looksLikeDateOrAge(txt) && !low.contains("view") && !low.contains("watching")
@@ -2323,11 +2761,37 @@ class InnerTubeClient(
           if (durationText.isBlank() && durMs > 0L) {
             durationText = formatCompactClock(durMs)
           }
-          if (durMs in 1L..60_000L) return null
+          if (!allowShortVideos && durMs in 1L..60_000L) return null
+          val viewCount =
+            allParts
+              .firstOrNull { (txt, _) ->
+                val low = txt.lowercase()
+                low.contains("view") || low.contains("watching")
+              }
+              ?.first
+              ?.let(::parseCompactViewCount) ?: 0L
+          val channelAvatar =
+            extractBestThumbUrl(
+              meta
+                ?.get("image")
+                ?.jsonObject
+                ?.get("decoratedAvatarViewModel")
+                ?.jsonObject
+                ?.get("avatar")
+                ?.jsonObject
+                ?.get("avatarViewModel")
+                ?.jsonObject
+                ?.get("image")
+            )
           val slug = "ytv:$lockupVid"
+          val channelSlug =
+            when {
+              channelId.startsWith("UC") || channelId.startsWith("@") -> "ytch:$channelId"
+              else -> "ytp:feed"
+            }
           return DiscourseEpisode(
             slug = slug,
-            seriesSlug = if (channelId.startsWith("UC")) "ytch:$channelId" else "ytp:feed",
+            seriesSlug = channelSlug,
             seriesTitle = ownerText,
             title = title,
             index = fallbackIndex,
@@ -2336,8 +2800,10 @@ class InnerTubeClient(
             audioUrl = slug,
             imageUrl = thumb,
             publishedDate = published,
+            channelAvatarUrl = channelAvatar,
             sourceType = ContentSource.YOUTUBE_VIDEO,
             creatorHandle = channelId,
+            viewCount = viewCount,
           )
         }
       }
@@ -2363,8 +2829,8 @@ class InnerTubeClient(
     if (durationText.isBlank() && durMs > 0L) {
       durationText = formatCompactClock(durMs)
     }
-    // Strictly drop obvious YouTube Shorts (< 60s when length is known)
-    if (durMs in 1L..60_000L) return null
+    // Strictly drop obvious YouTube Shorts (< 60s when length is known) unless full search allows them
+    if (!allowShortVideos && durMs in 1L..60_000L) return null
 
     val ownerText =
       extractRunsText(
@@ -2383,6 +2849,28 @@ class InnerTubeClient(
             .firstOrNull { looksLikeDateOrAge(it) }
             .orEmpty()
         }
+    val viewText =
+      extractRunsText(renderer["shortViewCountText"])
+        .ifBlank { extractRunsText(renderer["viewCountText"]) }
+        .ifBlank {
+          extractRunsText(renderer["videoInfo"])
+            .split('•')
+            .map { it.trim() }
+            .firstOrNull {
+              val low = it.lowercase()
+              low.contains("view") || low.contains("watching")
+            }
+            .orEmpty()
+        }
+    val viewCount = parseCompactViewCount(viewText)
+    val channelAvatar =
+      extractBestThumbUrl(
+        renderer["channelThumbnailSupportedRenderers"]
+          ?.jsonObject
+          ?.get("channelThumbnailWithLinkRenderer")
+          ?.jsonObject
+          ?.get("thumbnail")
+      )
     val thumb =
       extractBestThumbUrl(renderer["thumbnail"]) ?: "https://i.ytimg.com/vi/$vid/mqdefault.jpg"
     val feedbackToken = extractFeedbackToken(renderer).orEmpty()
@@ -2399,8 +2887,10 @@ class InnerTubeClient(
       audioUrl = slug,
       imageUrl = thumb,
       publishedDate = published,
+      channelAvatarUrl = channelAvatar,
       sourceType = ContentSource.YOUTUBE_VIDEO,
       creatorHandle = channelId,
+      viewCount = viewCount,
       feedbackToken = feedbackToken,
     )
   }
@@ -2480,6 +2970,20 @@ class InnerTubeClient(
     return runs
       .joinToString("") { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty() }
       .trim()
+  }
+
+  private fun parseCompactViewCount(raw: String): Long {
+    val clean = raw.lowercase().replace(",", "").trim()
+    val m = Regex("""(\d+(?:\.\d+)?)\s*([kmb])?""").find(clean) ?: return 0L
+    val num = m.groupValues[1].toDoubleOrNull() ?: return 0L
+    val mult =
+      when (m.groupValues[2]) {
+        "k" -> 1_000.0
+        "m" -> 1_000_000.0
+        "b" -> 1_000_000_000.0
+        else -> 1.0
+      }
+    return (num * mult).toLong()
   }
 
   private fun parseDurationClockMs(clock: String): Long {

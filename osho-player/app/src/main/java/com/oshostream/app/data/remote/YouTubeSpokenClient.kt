@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -83,10 +84,38 @@ import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 enum class YouTubeFilterMode(val label: String) {
+  FULL_YOUTUBE("YouTube"),
   SPOKEN("All Spoken (6m+)"),
   AUDIOBOOKS("Audiobooks (35m+)"),
   PLAYLISTS("Series & Playlists"),
   CHANNELS("Podcasts & Channels"),
+}
+
+data class YouTubeSearchPageResult(
+  val orderedItems: List<InnerTubeSearchItem> = emptyList(),
+  val spellCorrection: SearchSpellCorrection? = null,
+  val continuationToken: String? = null,
+) {
+  fun toLegacySeriesList(): List<DiscourseSeries> =
+    orderedItems.map { item ->
+      when (item) {
+        is InnerTubeSearchItem.Channel -> item.series
+        is InnerTubeSearchItem.Playlist -> item.series
+        is InnerTubeSearchItem.Video -> {
+          val ep = item.episode
+          DiscourseSeries(
+            slug = ep.slug,
+            title = ep.title,
+            language = ep.durationText.ifBlank { "youtube" },
+            episodeCount = (ep.durationMs / 1000L).toInt(),
+            imageUrl = ep.imageUrl,
+            sourceType = ContentSource.YOUTUBE_VIDEO,
+            channelId = ep.creatorHandle.takeIf { it.isNotBlank() },
+            channelName = ep.seriesTitle.takeIf { it.isNotBlank() },
+          )
+        }
+      }
+    }
 }
 
 data class CuratedSpokenChannel(
@@ -97,6 +126,20 @@ data class CuratedSpokenChannel(
   val channelUrl: String,
   val role: ChannelRole = ChannelRole.PODCASTER,
   val channelId: String = "",
+)
+
+@Serializable
+@Immutable
+data class AudioAbrRung(
+  val itag: Int = 0,
+  val streamUrl: String,
+  val mimeType: String = "audio/mp4",
+  val codecs: String = "mp4a.40.2",
+  val bitrateBps: Int = 128_000,
+  val initStart: Int = -1,
+  val initEnd: Int = -1,
+  val indexStart: Int = -1,
+  val indexEnd: Int = -1,
 )
 
 @Serializable
@@ -117,6 +160,7 @@ data class AudioTrackOption(
   val indexStart: Int = -1,
   val indexEnd: Int = -1,
   val durationMs: Long = 0L,
+  val abrRungs: List<AudioAbrRung> = emptyList(),
 )
 
 @Serializable
@@ -329,9 +373,12 @@ class YouTubeSpokenClient(
   @Volatile private var podcastHubCursor: String? = null
   @Volatile private var personalHomeFeedCursor: String? = null
   @Volatile private var guestFeedSearchCursor: String? = null
+  private val guestFeedSearchRotation = java.util.concurrent.atomic.AtomicInteger(0)
   private val videoChaptersCache = ConcurrentHashMap<String, List<DiscourseEpisode>>()
   private val detailCache = ConcurrentHashMap<String, SeriesDetailResult>()
   private val searchResultLruCache = ConcurrentHashMap<String, Pair<List<DiscourseSeries>, Long>>()
+  private val richSearchPageLruCache =
+    ConcurrentHashMap<String, Pair<YouTubeSearchPageResult, Long>>()
   private val inFlightStreamInfo = ConcurrentHashMap<String, CompletableDeferred<StreamInfo>>()
 
   companion object {
@@ -1000,21 +1047,26 @@ class YouTubeSpokenClient(
       val tier: Int,
     )
 
+    private fun streamBitrateBps(s: AudioStream, fallbackBps: Int = 128_000): Int {
+      val raw = s.bitrate.takeIf { it >= 2_000 } ?: s.averageBitrate.takeIf { it > 0 } ?: s.bitrate
+      return YouTubeStreamResolver.normalizeBitrateBps(raw, fallbackBps)
+    }
+
     private fun pickStreamQuality(pool: List<AudioStream>, dataSaver: Boolean): AudioStream? {
       if (pool.isEmpty()) return null
       if (dataSaver) {
         val efficient =
           pool
-            .filter { it.averageBitrate in 48_000..145_000 }
+            .filter { streamBitrateBps(it) in 48_000..145_000 }
             .sortedByDescending { it.format?.suffix.equals("m4a", ignoreCase = true) }
-            .maxByOrNull { it.averageBitrate }
+            .maxByOrNull { streamBitrateBps(it) }
         if (efficient != null) return efficient
-        return pool.minByOrNull { it.averageBitrate.coerceAtLeast(1) }
+        return pool.minByOrNull { streamBitrateBps(it) }
       }
       // High-craft HQ selection: unlock 256 kbps Premium streams and prefer 160 kbps 48kHz Opus
       // over legacy 128 kbps M4A for richer studio clarity and transient headroom.
       return pool.maxByOrNull { s ->
-        val br = s.averageBitrate.takeIf { it > 0 } ?: s.bitrate.coerceAtLeast(1)
+        val br = streamBitrateBps(s)
         val isOpus =
           s.format?.suffix.equals("webm", ignoreCase = true) ||
             s.format?.name?.contains("opus", ignoreCase = true) == true
@@ -1099,8 +1151,41 @@ class YouTubeSpokenClient(
           val codecs =
             chosen.codec?.takeIf { it.isNotBlank() }
               ?: if (mimeType == "audio/webm") "opus" else "mp4a.40.2"
-          val bitrateBps =
-            chosen.averageBitrate.takeIf { it > 0 } ?: chosen.bitrate.takeIf { it > 0 } ?: 128_000
+          val bitrateBps = streamBitrateBps(chosen)
+          val rungCandidates =
+            bucket.mapNotNull { candidate ->
+              val candUrl = candidate.content?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: return@mapNotNull null
+              val cSuffix = candidate.format?.suffix?.lowercase()
+              val cMime =
+                when (cSuffix) {
+                  "webm" -> "audio/webm"
+                  "mp3" -> "audio/mpeg"
+                  else -> "audio/mp4"
+                }
+              val cCodecs =
+                candidate.codec?.takeIf { it.isNotBlank() }
+                  ?: if (cMime == "audio/webm") "opus" else "mp4a.40.2"
+              val cBr = streamBitrateBps(candidate)
+              AudioAbrRung(
+                itag = candidate.itag,
+                streamUrl = candUrl,
+                mimeType = cMime,
+                codecs = cCodecs,
+                bitrateBps = cBr,
+                initStart = candidate.initStart,
+                initEnd = candidate.initEnd,
+                indexStart = candidate.indexStart,
+                indexEnd = candidate.indexEnd,
+              )
+            }
+          val rungs =
+            YouTubeStreamResolver.buildSameContainerAudioRungs(
+              chosenMimeType = mimeType,
+              chosenCodecs = codecs,
+              candidates = rungCandidates,
+              maxBitrateBps = if (dataSaver) 145_000 else Int.MAX_VALUE,
+            )
           AudioTrackOption(
             trackKey = meta.trackKey,
             label = label,
@@ -1117,6 +1202,7 @@ class YouTubeSpokenClient(
             indexStart = chosen.indexStart,
             indexEnd = chosen.indexEnd,
             durationMs = durationMs,
+            abrRungs = rungs,
           )
         }
         .let { YouTubeStreamResolver.prioritizeOriginalAudioTracks(it) }
@@ -3996,6 +4082,15 @@ class YouTubeSpokenClient(
         runCatching {
             coroutineScope {
               when (mode) {
+                YouTubeFilterMode.FULL_YOUTUBE -> {
+                  val res =
+                    innerTube.searchDirect(
+                      effectiveQuery,
+                      options = YouTubeSearchOptions(),
+                      allowShortVideos = true,
+                    )
+                  YouTubeSearchPageResult(orderedItems = res.orderedSearchItems).toLegacySeriesList()
+                }
                 YouTubeFilterMode.CHANNELS -> {
                   val res = innerTube.searchDirect(effectiveQuery, InnerTubeSearchFilter.CHANNELS)
                   res.channels.filterNot {
@@ -4400,14 +4495,180 @@ class YouTubeSpokenClient(
     )
 
   /**
-   * Fetches lightweight spoken YouTube search autocomplete suggestions (~60-120ms) with LRU
-   * caching.
+   * Executes a YouTube `/youtubei/v1/search` query preserving native mixed relevance ordering,
+   * spell corrections, and continuation pagination. When [spokenOnly] is false (default), returns
+   * full unfiltered YouTube results including short videos, music, and all creators; when
+   * [spokenOnly] is true, retains only >=6m non-music spoken items while preserving native order.
    */
-  suspend fun fetchSearchSuggestions(query: String): List<String> =
+  suspend fun searchYouTubePage(
+    query: String,
+    options: YouTubeSearchOptions = YouTubeSearchOptions(),
+    continuation: String? = null,
+    spokenOnly: Boolean = false,
+  ): YouTubeSearchPageResult =
+    withContext(Dispatchers.IO) {
+      val cleanQ = query.trim()
+      if (cleanQ.isBlank() && continuation.isNullOrBlank()) {
+        return@withContext YouTubeSearchPageResult()
+      }
+      val cacheKey =
+        if (continuation.isNullOrBlank()) {
+          "${cleanQ.lowercase()}|${options.sort.name}|${options.uploadDate.name}|${options.type.name}|${options.duration.name}|$spokenOnly"
+        } else null
+      if (cacheKey != null) {
+        richSearchPageLruCache[cacheKey]?.let { (cached, ts) ->
+          if (System.currentTimeMillis() - ts < SEARCH_LRU_TTL_MS && cached.orderedItems.isNotEmpty()) {
+            return@withContext cached
+          }
+        }
+      }
+
+      val feed =
+        runCatching {
+            innerTube.searchDirect(
+              query = cleanQ,
+              options = options,
+              continuation = continuation,
+              useAuthCookies = false,
+              allowShortVideos = !spokenOnly,
+            )
+          }
+          .getOrDefault(InnerTubeBrowseFeedResult())
+
+      val filteredItems =
+        filterSearchItems(feed.orderedSearchItems, spokenOnly = spokenOnly)
+
+      val resolvedPage =
+        if (
+          filteredItems.isNotEmpty() ||
+            !continuation.isNullOrBlank() ||
+            feed.spellCorrection != null ||
+            !options.isDefault
+        ) {
+          YouTubeSearchPageResult(
+            orderedItems = filteredItems,
+            spellCorrection = feed.spellCorrection,
+            continuationToken = feed.continuationToken,
+          )
+        } else {
+          // Safe fallback to NewPipe SearchInfo on page 1 if InnerTube returned empty
+          val npItems =
+            runCatching {
+                val contentFilters =
+                  when (options.type) {
+                    YouTubeSearchType.VIDEO -> listOf("videos")
+                    YouTubeSearchType.CHANNEL -> listOf("channels")
+                    YouTubeSearchType.PLAYLIST -> listOf("playlists")
+                    else -> emptyList()
+                  }
+                ensureInit()
+                val yt = ServiceList.YouTube
+                val info = SearchInfo.getInfo(yt, yt.searchQHFactory.fromQuery(cleanQ, contentFilters, ""))
+                val rawItems =
+                  info.relatedItems.mapNotNull { item ->
+                    when (item) {
+                      is org.schabi.newpipe.extractor.channel.ChannelInfoItem -> {
+                        val handle = extractChannelHandle(item.url) ?: return@mapNotNull null
+                        val title = item.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        InnerTubeSearchItem.Channel(
+                          DiscourseSeries(
+                            slug = "ytch:$handle",
+                            title = title,
+                            language = "all",
+                            episodeCount = 1,
+                            imageUrl = selectCompactThumbnailUrl(item.thumbnails, 240),
+                            sourceType = ContentSource.YOUTUBE_CHANNEL,
+                            channelId = handle,
+                            channelName = title,
+                          )
+                        )
+                      }
+                      is PlaylistInfoItem -> {
+                        val plId = extractPlaylistId(item.url) ?: return@mapNotNull null
+                        val title = item.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        InnerTubeSearchItem.Playlist(
+                          DiscourseSeries(
+                            slug = "ytp:$plId",
+                            title = title,
+                            language = "series",
+                            episodeCount = item.streamCount.toInt().coerceAtLeast(1),
+                            imageUrl = selectCompactThumbnailUrl(item.thumbnails, 480),
+                            sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                            channelName = item.uploaderName?.takeIf { it.isNotBlank() },
+                          )
+                        )
+                      }
+                      is StreamInfoItem -> {
+                        val vid = extractVideoId(item.url) ?: return@mapNotNull null
+                        val title = item.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val durMs = if (item.duration > 0L) item.duration * 1000L else 0L
+                        val ep =
+                          DiscourseEpisode(
+                            slug = "ytv:$vid",
+                            seriesSlug =
+                              extractChannelHandle(item.uploaderUrl)?.let { "ytch:$it" } ?: "ytv:$vid",
+                            seriesTitle = item.uploaderName?.takeIf { it.isNotBlank() } ?: "YouTube",
+                            title = title,
+                            index = 1,
+                            durationText = if (item.duration > 0L) formatShortDur(item.duration) else "",
+                            durationMs = durMs,
+                            audioUrl = "ytv:$vid",
+                            imageUrl =
+                              selectCompactThumbnailUrl(item.thumbnails, 480)
+                                ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                            sourceType = ContentSource.YOUTUBE_VIDEO,
+                            creatorHandle = extractChannelHandle(item.uploaderUrl).orEmpty(),
+                            viewCount = item.viewCount.coerceAtLeast(0L),
+                          )
+                        InnerTubeSearchItem.Video(ep)
+                      }
+                      else -> null
+                    }
+                  }
+                filterSearchItems(rawItems, spokenOnly = spokenOnly)
+              }
+              .getOrDefault(emptyList())
+          YouTubeSearchPageResult(orderedItems = npItems)
+        }
+
+      if (cacheKey != null && resolvedPage.orderedItems.isNotEmpty()) {
+        richSearchPageLruCache[cacheKey] = resolvedPage to System.currentTimeMillis()
+      }
+      resolvedPage
+    }
+
+  private fun filterSearchItems(
+    items: List<InnerTubeSearchItem>,
+    spokenOnly: Boolean,
+  ): List<InnerTubeSearchItem> {
+    if (!spokenOnly) return items
+    return items.filter { item ->
+      when (item) {
+        is InnerTubeSearchItem.Channel -> true
+        is InnerTubeSearchItem.Playlist ->
+          !looksLikeMusic(item.series.title, item.series.channelName.orEmpty())
+        is InnerTubeSearchItem.Video -> {
+          val ep = item.episode
+          (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L) &&
+            !looksLikeMusic(ep.title, ep.seriesTitle) &&
+            !isSlopOrClickbait(ep.title, ep.seriesTitle, ep.durationMs / 1000L, isSearchContext = true)
+        }
+      }
+    }
+  }
+
+  /**
+   * Fetches lightweight YouTube search autocomplete suggestions (~60-120ms) with LRU caching.
+   * Unfiltered up to 12 results by default; optional [spokenOnly] gate.
+   */
+  suspend fun fetchSearchSuggestions(
+    query: String,
+    spokenOnly: Boolean = false,
+  ): List<String> =
     withContext(Dispatchers.IO) {
       val clean = query.trim()
       if (clean.length < 2) return@withContext emptyList()
-      val key = clean.lowercase()
+      val key = "${if (spokenOnly) "sp" else "yt"}:${clean.lowercase()}"
       autocompleteLruCache[key]?.let {
         return@withContext it
       }
@@ -4436,14 +4697,15 @@ class YouTubeSpokenClient(
                   el.jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { s ->
                     s.isNotBlank() &&
                       !s.equals(clean, ignoreCase = true) &&
-                      !looksLikeMusic(s, "") &&
-                      !s.contains("rashifal", ignoreCase = true) &&
-                      !s.contains("horoscope", ignoreCase = true) &&
-                      !s.contains("shorts", ignoreCase = true)
+                      (!spokenOnly ||
+                        (!looksLikeMusic(s, "") &&
+                          !s.contains("rashifal", ignoreCase = true) &&
+                          !s.contains("horoscope", ignoreCase = true) &&
+                          !s.contains("shorts", ignoreCase = true)))
                   }
                 }
                 .distinct()
-                .take(6)
+                .take(if (spokenOnly) 8 else 12)
             }
           }
           .getOrDefault(emptyList())
@@ -4461,7 +4723,7 @@ class YouTubeSpokenClient(
     withContext(Dispatchers.IO) {
       val safeDao = dao ?: return@withContext null
       val cachedSeries = safeDao.getSeriesCache(seriesSlug) ?: return@withContext null
-      val cachedEps = safeDao.getEpisodesForSeriesLimited(seriesSlug, 300)
+      val cachedEps = safeDao.getEpisodesForSeriesLimited(seriesSlug, 1000)
       if (cachedEps.isEmpty()) return@withContext null
 
       val sourceType =
@@ -4700,8 +4962,13 @@ class YouTubeSpokenClient(
         cachedDetail.episodes.take(12).count {
           it.durationMs <= 0L || it.publishedDate.isBlank()
         } >= 4
+      val missingPlaylistContinuation =
+        seriesSlug.startsWith("ytp:") &&
+          !cachedDetail.hasMoreEpisodes &&
+          maxOf(cachedSeries.totalCatalogCount, cachedSeries.episodeCount) > cachedDetail.episodes.size
       if (
         !missingVisibleMeta &&
+          !missingPlaylistContinuation &&
           now - cachedSeries.lastSyncedAt < CHANNEL_DELTA_STALE_MS &&
           cachedDetail.episodes.isNotEmpty()
       ) {
@@ -5468,6 +5735,7 @@ class YouTubeSpokenClient(
                 sourceType = ContentSource.YOUTUBE_PLAYLIST,
                 channelId = innerTubePl.ownerHandle,
                 channelName = innerTubePl.ownerName,
+                totalCatalogCount = innerTubePl.totalCount.coerceAtLeast(innerTubePl.episodes.size),
               ),
             episodes = innerTubePl.episodes,
             hasMoreEpisodes = hasMoreIt,
@@ -5482,7 +5750,6 @@ class YouTubeSpokenClient(
         val episodes =
           info.relatedItems
             .filterIsInstance<StreamInfoItem>()
-            .filter { !it.isShortFormContent }
             .mapIndexedNotNull { idx, item ->
               val vid = extractVideoId(item.url) ?: return@mapIndexedNotNull null
               val durMs = item.duration.coerceAtLeast(0L) * 1000L
@@ -6047,9 +6314,24 @@ class YouTubeSpokenClient(
           restoreContinuationCursorFromJson(seriesSlug, json)
         }
       }
-      val cursor =
-        detailPagingCursors[seriesSlug]
-          ?: return@withContext (emptyList<DiscourseEpisode>() to false)
+      var cursor = detailPagingCursors[seriesSlug]
+      if (cursor == null && seriesSlug.startsWith("ytp:")) {
+        val refreshed = runCatching { fetchDetailLive(seriesSlug) }.getOrNull()
+        cursor = detailPagingCursors[seriesSlug]
+        if (cursor == null && refreshed == null) {
+          return@withContext (emptyList<DiscourseEpisode>() to false)
+        }
+        val activeCursor = cursor
+        if (activeCursor is DetailPagingCursor.InnerTubePlaylistCursor && !activeCursor.continuationToken.isNullOrBlank()) {
+          // Proceed directly into page 2 fetch with the freshly restored continuation token
+        } else {
+          val moreEps = refreshed?.episodes.orEmpty()
+          return@withContext (moreEps to (refreshed?.hasMoreEpisodes == true))
+        }
+      }
+      if (cursor == null) {
+        return@withContext (emptyList<DiscourseEpisode>() to false)
+      }
       ensureInit()
       val yt = ServiceList.YouTube
       when (cursor) {
@@ -8350,93 +8632,214 @@ class YouTubeSpokenClient(
     }
 
   /**
-   * Fetches personalized YouTube Home (`FEwhat_to_watch`) filtered strictly through
-   * [SpokenContentPurityGate]. Uses Google cookies only when account is linked & read sync ON.
+   * Fetches a multi-source personalized YouTube Spoken feed combining:
+   * 1. `FEwhat_to_watch` (Home browse, using cookies when linked + read sync ON),
+   * 2. Seeded `/youtubei/v1/next` related spoken talks derived from watched/saved `seedVideoIds`,
+   * 3. Rotating multi-topic `LONG_VIDEOS` + `FEmusic_podcasts` Hub queries for Guest & discovery.
+   *
+   * Items belonging to [followedChannelIds] or [followedSeriesSlugs] bypass strict cold-discovery
+   * purity/duration gates so followed sources are never silently dropped on Home.
    */
   suspend fun fetchPersonalizedHomeFeed(
     loadMore: Boolean = false,
     advanceOnRefresh: Boolean = false,
     themeSeeds: List<String> = emptyList(),
+    seedVideoIds: List<String> = emptyList(),
+    followedChannelIds: List<String> = emptyList(),
+    followedSeriesSlugs: List<String> = emptyList(),
+    variationSeed: Int = 0,
   ): List<DiscourseEpisode> =
     withContext(Dispatchers.IO) {
       val useAuth = sessionManager.isAccountLinked() && (prefs?.youtubeSyncReadEnabled != false)
+      val followedChNormalized =
+        followedChannelIds.map { it.removePrefix("ytch:").lowercase() }.toHashSet()
+      val followedSeriesNormalized = followedSeriesSlugs.map { it.lowercase() }.toHashSet()
+
+      fun isFollowedEpisode(ep: DiscourseEpisode): Boolean {
+        val chNorm = ep.creatorHandle.removePrefix("ytch:").lowercase()
+        val seriesChNorm = ep.seriesSlug.removePrefix("ytch:").lowercase()
+        val seriesNorm = ep.seriesSlug.lowercase()
+        return (chNorm.isNotBlank() && chNorm in followedChNormalized) ||
+          (seriesChNorm.isNotBlank() && seriesChNorm in followedChNormalized) ||
+          (seriesNorm.isNotBlank() && seriesNorm in followedSeriesNormalized)
+      }
+
+      fun passesHomeSpokenFilter(ep: DiscourseEpisode): Boolean {
+        if (isFollowedEpisode(ep)) {
+          return ep.title.isNotBlank() && !ep.title.contains("#short", ignoreCase = true)
+        }
+        return !looksLikeMusic(ep.title, ep.seriesTitle) &&
+          !isSlopOrClickbaitFiltered(ep.title, ep.seriesTitle, ep.durationMs / 1000L) &&
+          !SpokenContentPurityGate.isHardExcludedNewsOutlet(ep.creatorHandle, ep.seriesTitle) &&
+          !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(ep.title, ep.description) &&
+          (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
+      }
+
+      val rotStep =
+        if (loadMore || advanceOnRefresh) guestFeedSearchRotation.incrementAndGet()
+        else guestFeedSearchRotation.get()
+      val fallbackQueries =
+        listOf(
+          "philosophy psychology conversation podcast",
+          "history documentary lecture deep dive",
+          "science consciousness astronomy interview",
+          "hindi literature spirituality discourse conversation",
+          "systems thinking society long interview podcast",
+        )
+      val queryPool =
+        (themeSeeds.filter { it.isNotBlank() } + fallbackQueries).distinct()
+      val primaryIdx = kotlin.math.abs(variationSeed + rotStep) % queryPool.size
+      val secondaryIdx = (primaryIdx + 1) % queryPool.size
+      val primaryQuery = queryPool[primaryIdx]
+      val secondaryQuery = queryPool[secondaryIdx].takeIf { it != primaryQuery }
+
       val wantsCursor = (loadMore || advanceOnRefresh) && !personalHomeFeedCursor.isNullOrBlank()
-      val cont = if (wantsCursor) personalHomeFeedCursor else null
-      val raw =
-        if (useAuth || !(loadMore && cont.isNullOrBlank())) {
-          runCatching {
-              innerTube.fetchBrowseFeed(
-                browseId = "FEwhat_to_watch",
-                continuation = cont,
-                useAuthCookies = useAuth,
-              )
-            }
-            .getOrNull()
-        } else null
-      val recoveredRaw =
-        if ((raw == null || raw.episodes.isEmpty()) && advanceOnRefresh && cont != null) {
-          runCatching {
-              innerTube.fetchBrowseFeed(
-                browseId = "FEwhat_to_watch",
-                continuation = null,
-                useAuthCookies = useAuth,
-              )
-            }
-            .getOrNull()
-        } else raw
-
-      if (recoveredRaw != null && !recoveredRaw.continuationToken.isNullOrBlank()) {
-        personalHomeFeedCursor = recoveredRaw.continuationToken
-      }
-      val homeFiltered =
-        recoveredRaw
-          ?.episodes
-          .orEmpty()
-          .filter { ep ->
-            !looksLikeMusic(ep.title, ep.seriesTitle) &&
-              !isSlopOrClickbaitFiltered(ep.title, ep.seriesTitle) &&
-              !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(ep.title, ep.description) &&
-              (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
-          }
-          .distinctBy { it.slug }
-      if (homeFiltered.isNotEmpty()) {
-        return@withContext homeFiltered
-      }
-
-      // Guest / fallback path: blend paginated live FEmusic_podcasts + theme-driven direct
-      // InnerTube `/search`
-      // so both Guest Mode and infinite scrolling yield genuinely new spoken talks & podcasts.
-      val themeQuery =
-        themeSeeds.firstOrNull { it.isNotBlank() } ?: "philosophy psychology conversation podcast"
+      val homeCont = if (wantsCursor) personalHomeFeedCursor else null
       val guestCont = if (loadMore || advanceOnRefresh) guestFeedSearchCursor else null
-      val hubDeferred = async {
-        runCatching { fetchYouTubeMusicPodcastsHub(loadMore = loadMore).episodes }
-          .getOrDefault(emptyList())
-      }
-      val searchDeferred = async {
-        runCatching {
-            val sr =
-              innerTube.searchDirect(
-                query = themeQuery,
-                filter = InnerTubeSearchFilter.LONG_VIDEOS,
-                continuation = guestCont,
-                useAuthCookies = false,
-              )
-            guestFeedSearchCursor = sr.continuationToken
-            sr.episodes
+
+      coroutineScope {
+        val homeBrowseDeferred = async {
+          val raw =
+            if (useAuth || !(loadMore && homeCont.isNullOrBlank())) {
+              runCatching {
+                  withTimeoutOrNull(2_000L) {
+                    innerTube.fetchBrowseFeed(
+                      browseId = "FEwhat_to_watch",
+                      continuation = homeCont,
+                      useAuthCookies = useAuth,
+                    )
+                  }
+                }
+                .getOrNull()
+            } else null
+          val recoveredRaw =
+            if ((raw == null || raw.episodes.isEmpty()) && advanceOnRefresh && homeCont != null) {
+              runCatching {
+                  withTimeoutOrNull(1_800L) {
+                    innerTube.fetchBrowseFeed(
+                      browseId = "FEwhat_to_watch",
+                      continuation = null,
+                      useAuthCookies = useAuth,
+                    )
+                  }
+                }
+                .getOrNull()
+            } else raw
+          if (recoveredRaw != null && !recoveredRaw.continuationToken.isNullOrBlank()) {
+            personalHomeFeedCursor = recoveredRaw.continuationToken
           }
-          .getOrDefault(emptyList())
-      }
-      val blended =
-        (searchDeferred.await() + hubDeferred.await())
-          .filter { ep ->
-            !looksLikeMusic(ep.title, ep.seriesTitle) &&
-              !isSlopOrClickbaitFiltered(ep.title, ep.seriesTitle, ep.durationMs / 1000L) &&
-              !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(ep.title, ep.description) &&
-              (ep.durationMs == 0L || ep.durationMs >= MIN_SPOKEN_SECONDS * 1000L)
+          recoveredRaw?.episodes.orEmpty().filter(::passesHomeSpokenFilter)
+        }
+
+        val seedRelatedDeferred = async {
+          val cleanSeeds =
+            seedVideoIds
+              .map { it.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":") }
+              .filter { it.length >= 6 }
+              .distinct()
+              .take(3)
+          if (cleanSeeds.isEmpty()) emptyList()
+          else {
+            cleanSeeds
+              .map { seedVid ->
+                async {
+                  runCatching {
+                      withTimeoutOrNull(1_500L) {
+                        innerTube.fetchRelatedVideosForSeed(
+                          videoId = seedVid,
+                          maxItems = 8,
+                          useAuthCookies = useAuth,
+                        )
+                      }
+                    }
+                    .getOrNull()
+                    .orEmpty()
+                }
+              }
+              .awaitAll()
+              .flatten()
+              .filter(::passesHomeSpokenFilter)
+              .map { ep ->
+                if (ep.recommendationReason.isNotBlank()) ep
+                else ep.copy(recommendationReason = "Related to what you watched & saved")
+              }
           }
-          .distinctBy { it.slug }
-      if (loadMore) blended.take(18) else blended.take(28)
+        }
+
+        val hubDeferred = async {
+          runCatching {
+              withTimeoutOrNull(1_400L) { fetchYouTubeMusicPodcastsHub(loadMore = loadMore).episodes }
+            }
+            .getOrNull()
+            .orEmpty()
+            .filter(::passesHomeSpokenFilter)
+        }
+
+        val primarySearchDeferred = async {
+          runCatching {
+              withTimeoutOrNull(1_600L) {
+                val sr =
+                  innerTube.searchDirect(
+                    query = primaryQuery,
+                    filter = InnerTubeSearchFilter.LONG_VIDEOS,
+                    continuation = guestCont,
+                    useAuthCookies = false,
+                  )
+                guestFeedSearchCursor = sr.continuationToken
+                sr.episodes
+              }
+            }
+            .getOrNull()
+            .orEmpty()
+            .filter(::passesHomeSpokenFilter)
+        }
+
+        val secondarySearchDeferred = async {
+          if (loadMore || secondaryQuery == null) emptyList()
+          else {
+            runCatching {
+                withTimeoutOrNull(1_500L) {
+                  innerTube
+                    .searchDirect(
+                      query = secondaryQuery,
+                      filter = InnerTubeSearchFilter.LONG_VIDEOS,
+                      continuation = null,
+                      useAuthCookies = false,
+                    )
+                    .episodes
+                }
+              }
+              .getOrNull()
+              .orEmpty()
+              .filter(::passesHomeSpokenFilter)
+          }
+        }
+
+        val homeEps = homeBrowseDeferred.await()
+        val relatedEps = seedRelatedDeferred.await()
+        val hubEps = hubDeferred.await()
+        val primarySearchEps = primarySearchDeferred.await()
+        val secondarySearchEps = secondarySearchDeferred.await()
+
+        // Interleave sources cleanly so Guest & Signed-in Home blends FEwhat_to_watch,
+        // watch-history `/next` recommendations, podcast hub drops, and topic explorations.
+        val buckets =
+          listOf(homeEps, relatedEps, hubEps, primarySearchEps, secondarySearchEps).filter {
+            it.isNotEmpty()
+          }
+        val blended = mutableListOf<DiscourseEpisode>()
+        val seenSlugs = HashSet<String>()
+        val maxSize = buckets.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until maxSize) {
+          for (bucket in buckets) {
+            val ep = bucket.getOrNull(i) ?: continue
+            if (seenSlugs.add(ep.slug)) {
+              blended.add(ep)
+            }
+          }
+        }
+        if (loadMore) blended.take(24) else blended.take(36)
+      }
     }
 
   /**

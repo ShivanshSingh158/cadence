@@ -10,6 +10,17 @@ object YouTubeStreamResolver {
   private val CLIENT_PARAM_REGEX = Regex("""(?:[?&])c=([^&#]+)""", RegexOption.IGNORE_CASE)
 
   /**
+   * Normalizes audio bitrates to bits-per-second (`bps`): NewPipe `AudioStream.averageBitrate`
+   * reports kilobits-per-second (`48`, `128`, `160`), while InnerTube `bitrate` reports `bps`.
+   */
+  fun normalizeBitrateBps(raw: Int, fallbackBps: Int = 128_000): Int =
+    when {
+      raw <= 0 -> fallbackBps
+      raw < 2_000 -> raw * 1_000
+      else -> raw
+    }
+
+  /**
    * Returns `true` when [streamUrl] originates from a native client (`IOS` or `ANDROID_VR`)
    * without a BotGuard `pot` token — YouTube CDN serves only the initial ~1–2% head of these
    * URLs before returning `HTTP 403 Forbidden` further into playback.
@@ -19,6 +30,49 @@ object YouTubeStreamResolver {
     if (POT_PARAM_REGEX.containsMatchIn(streamUrl)) return false
     val cParam = CLIENT_PARAM_REGEX.find(streamUrl)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
     return cParam == "IOS" || cParam == "ANDROID_VR"
+  }
+
+  private fun codecFamily(mimeType: String, codecs: String): String {
+    val c = codecs.lowercase()
+    val m = mimeType.lowercase()
+    return when {
+      c.contains("opus") -> "opus"
+      c.contains("mp4a") || c.contains("aac") -> "aac"
+      c.contains("ec-3") || c.contains("ac-3") -> c
+      m.contains("webm") -> "opus"
+      else -> "aac"
+    }
+  }
+
+  /**
+   * Builds an ascending (lowest-to-highest bitrate) same-container, same-codec Audio ABR ladder
+   * for seamless ExoPlayer DASH segment-level switching (`48-64k -> 128k -> 160k+`) without
+   * mid-stream decoder reconfiguration.
+   */
+  fun buildSameContainerAudioRungs(
+    chosenMimeType: String,
+    chosenCodecs: String,
+    candidates: List<AudioAbrRung>,
+    maxBitrateBps: Int = Int.MAX_VALUE,
+  ): List<AudioAbrRung> {
+    if (candidates.isEmpty()) return emptyList()
+    val targetMime = chosenMimeType.lowercase()
+    val targetFamily = codecFamily(chosenMimeType, chosenCodecs)
+    val eligible =
+      candidates.filter { rung ->
+        rung.streamUrl.startsWith("http", ignoreCase = true) &&
+          rung.initStart >= 0 &&
+          rung.initEnd > rung.initStart &&
+          rung.indexStart > rung.initEnd &&
+          rung.indexEnd > rung.indexStart &&
+          rung.bitrateBps in 1..maxBitrateBps &&
+          rung.mimeType.equals(targetMime, ignoreCase = true) &&
+          codecFamily(rung.mimeType, rung.codecs) == targetFamily
+      }
+    if (eligible.isEmpty()) return emptyList()
+    return eligible
+      .sortedBy { it.bitrateBps }
+      .distinctBy { if (it.itag > 0) "i:${it.itag}" else "b:${it.bitrateBps / 1000}" }
   }
 
   fun prioritizeOriginalAudioTracks(tracks: List<AudioTrackOption>): List<AudioTrackOption> {

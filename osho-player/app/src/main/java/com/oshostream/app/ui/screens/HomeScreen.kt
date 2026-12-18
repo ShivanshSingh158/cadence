@@ -84,7 +84,9 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -345,6 +347,7 @@ fun HomeScreen(
   onOpenSeries: (DiscourseSeries) -> Unit,
   onPlaySeriesDirect: (DiscourseSeries) -> Unit,
   onPlayEpisodeDirect: (DiscourseEpisode) -> Unit,
+  onPlayEpisodeVideoDirect: (DiscourseEpisode) -> Unit = onPlayEpisodeDirect,
   onTogglePlayPause: () -> Unit = {},
   onTogglePreview: (LecturePreviewCard) -> Unit,
   onToggleSaveSeries: (DiscourseSeries) -> Unit,
@@ -777,10 +780,7 @@ fun HomeScreen(
               channelId = fc.channelId,
               channelName = fc.channelName,
             )
-        if (
-          matchesLangSeries(candidate) &&
-            SpokenContentPurityGate.isStrictPodcastChannel(candidate, role)
-        ) {
+        if (!dislikedKeys.contains(candidate.slug) && !dislikedKeys.contains(fc.channelId)) {
           map[cKey] = candidate
         }
       }
@@ -797,6 +797,29 @@ fun HomeScreen(
         }
       }
       map.values.toList()
+    }
+
+  val listenLaterAllEpisodes =
+    remember(listenLaterTracks, continueListening) {
+      val completedIds =
+        continueListening
+          .filter { p ->
+            p.isCompleted ||
+              (p.durationMs > 0L && p.positionMs >= (p.durationMs * 0.94).toLong())
+          }
+          .flatMap { p ->
+            listOfNotNull(
+              p.episodeSlug.takeIf { it.isNotBlank() },
+              p.episodeSlug.substringAfterLast(':').takeIf { it.isNotBlank() },
+            )
+          }
+          .toHashSet()
+      listenLaterTracks
+        .filter { track ->
+          val rawId = track.episodeSlug.substringAfterLast(':')
+          track.episodeSlug !in completedIds && rawId !in completedIds
+        }
+        .map { it.toDiscourseEpisode() }
     }
 
   val feedProgressGuard = if (feedSort == "unplayed") progressByEpisode else null
@@ -1525,52 +1548,19 @@ fun HomeScreen(
               .distinctBy { it.seriesSlug.ifBlank { it.episodeSlug } }
               .take(2)
           }
+        val isFollowedCreatorOrSeries = { ep: DiscourseEpisode ->
+          val cidRaw = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
+          val seriesChRaw = ep.seriesSlug.removePrefix("ytch:")
+          savedSlugs.contains(ep.seriesSlug) ||
+            followedChannelIds.contains(cidRaw) ||
+            followedChannelIds.contains(seriesChRaw) ||
+            (cidRaw.isNotBlank() &&
+              followedChannelIds.any { it.equals(cidRaw, ignoreCase = true) }) ||
+            (seriesChRaw.isNotBlank() &&
+              followedChannelIds.any { it.equals(seriesChRaw, ignoreCase = true) })
+        }
         val journalListenLaterEpisodes =
-          remember(
-            listenLaterTracks,
-            watchedOrStartedEpisodeSlugs,
-            journalContinue,
-            formatFilter,
-            selectedHomeGenre,
-          ) {
-            if (formatFilter != "all" || selectedHomeGenre != "all") emptyList()
-            else {
-              val continuedIds =
-                journalContinue
-                  .flatMap { p ->
-                    listOfNotNull(
-                      p.episodeSlug.takeIf { it.isNotBlank() },
-                      p.episodeSlug.substringAfterLast(':').takeIf { it.isNotBlank() },
-                      com.oshostream.app.ui.util.SearchAndHomePolicies.normalizeHomeDedupKey(
-                          p.episodeTitle
-                        )
-                        .takeIf { it.isNotBlank() },
-                    )
-                  }
-                  .toSet()
-              val watchedIds =
-                watchedOrStartedEpisodeSlugs
-                  .flatMap { slug ->
-                    listOfNotNull(slug, slug.substringAfterLast(':').takeIf { it.isNotBlank() })
-                  }
-                  .toSet()
-              listenLaterTracks
-                .filter { track ->
-                  val rawId = track.episodeSlug.substringAfterLast(':')
-                  val titleKey =
-                    com.oshostream.app.ui.util.SearchAndHomePolicies.normalizeHomeDedupKey(
-                      track.episodeTitle
-                    )
-                  track.episodeSlug !in watchedIds &&
-                    rawId !in watchedIds &&
-                    track.episodeSlug !in continuedIds &&
-                    rawId !in continuedIds &&
-                    (titleKey.isBlank() || titleKey !in continuedIds)
-                }
-                .take(3)
-                .map { it.toDiscourseEpisode() }
-            }
-          }
+          remember(listenLaterAllEpisodes) { listenLaterAllEpisodes.take(4) }
         val continueSeriesSlugs =
           remember(journalContinue) {
             journalContinue.map { it.seriesSlug }.filter { it.isNotBlank() }.toSet()
@@ -1648,6 +1638,8 @@ fun HomeScreen(
             formatFilter,
             journalHeroEpisode?.slug,
             watchedOrStartedEpisodeSlugs,
+            savedSlugs,
+            followedChannelIds,
           ) {
             if (formatFilter != "all" && formatFilter != "channels") emptyList()
             else
@@ -1655,11 +1647,16 @@ fun HomeScreen(
                 .filter { item ->
                   val ep = item.toDiscourseEpisode()
                   val role = YouTubeSpokenClient.channelRoleForHandle(item.channelId)
+                  val isFollowedCreatorOrSeries =
+                    savedSlugs.contains(item.channelId) ||
+                      followedChannelIds.contains(item.channelId) ||
+                      savedSlugs.contains(ep.seriesSlug)
                   ep.slug !in watchedOrStartedEpisodeSlugs &&
-                    (ep.durationMs == 0L || ep.durationMs >= 360_000L) &&
-                    SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
-                    matchesLangEpisode(ep) &&
-                    matchesHomeGenreEpisode(ep)
+                    (isFollowedCreatorOrSeries ||
+                      ((ep.durationMs == 0L || ep.durationMs >= 360_000L) &&
+                        SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) &&
+                        matchesLangEpisode(ep) &&
+                        matchesHomeGenreEpisode(ep)))
                 }
                 .sortedWith(
                   compareByDescending<com.oshostream.app.data.local.ChannelFeedItemEntity> {
@@ -1990,40 +1987,49 @@ fun HomeScreen(
             journalHeroEpisode?.slug,
             journalUpdateSlugs,
             watchedOrStartedEpisodeSlugs,
+            savedSlugs,
+            followedChannelIds,
+            dislikedKeys,
           ) {
             if (formatFilter != "all" && formatFilter != "channels") emptyList()
             else {
               val personalOrFeed = recommendations.personalYouTubeFeed
               val videoBase =
                 (personalOrFeed +
+                    recommendations.channelEpisodes +
                     spotlightEpisodes +
                     recommendations.trendingPodcasts +
-                    recommendations.channelEpisodes +
                     recommendations.youtubeDiscourses)
                   .distinctBy { it.slug }
                   .filter { ep ->
+                    val isFollowed = isFollowedCreatorOrSeries(ep)
                     val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
                     val role = YouTubeSpokenClient.channelRoleForHandle(cid)
-                    isLandscapeVideoMedia(resolveEpisodeFrameSource(ep), ep.slug, ep.imageUrl) &&
-                      (ep.durationMs == 0L || ep.durationMs >= 480_000L) &&
+                    !dislikedKeys.contains(ep.slug) &&
+                      !dislikedKeys.contains(ep.seriesSlug) &&
+                      isLandscapeVideoMedia(resolveEpisodeFrameSource(ep), ep.slug, ep.imageUrl) &&
                       !ep.title.contains("#short", ignoreCase = true) &&
-                      !SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) &&
-                      !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
-                        ep.title,
-                        ep.description,
-                      ) &&
                       ep.slug != journalHeroEpisode?.slug &&
                       ep.slug !in journalUpdateSlugs &&
                       ep.slug !in watchedOrStartedEpisodeSlugs &&
-                      (SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) ||
-                        SpokenContentPurityGate.isCleanDiscourseEpisode(ep, role)) &&
-                      matchesLangEpisode(ep) &&
-                      matchesHomeGenreEpisode(ep)
+                      (isFollowed ||
+                        ((ep.durationMs == 0L || ep.durationMs >= 480_000L) &&
+                          !SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) &&
+                          !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
+                            ep.title,
+                            ep.description,
+                          ) &&
+                          (SpokenContentPurityGate.isStrictPodcastEpisode(ep, role) ||
+                            SpokenContentPurityGate.isCleanDiscourseEpisode(ep, role)) &&
+                          matchesLangEpisode(ep) &&
+                          matchesHomeGenreEpisode(ep)))
                   }
               val personalSlugs = personalOrFeed.map { it.slug }.toHashSet()
               val sortedBase =
                 videoBase.sortedWith(
-                  compareByDescending<DiscourseEpisode> { it.slug in personalSlugs }
+                  compareByDescending<DiscourseEpisode> { ep ->
+                      isFollowedCreatorOrSeries(ep) || ep.slug in personalSlugs
+                    }
                     .thenByDescending { it.durationMs >= 480_000L }
                     .thenByDescending {
                       HomeScoringRanker.computeWatchAndListenScore(it, heroRankCtx)
@@ -2076,26 +2082,28 @@ fun HomeScreen(
                 candidateEps
                   .distinctBy { it.slug }
                   .filter { ep ->
-                    val isFollowedSeriesEp = savedSlugs.contains(ep.seriesSlug)
+                    val isFollowedEp = isFollowedCreatorOrSeries(ep)
                     val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
                     val role = YouTubeSpokenClient.channelRoleForHandle(cid)
                     val isHardBlockedTvOrNews =
-                      SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) ||
-                        SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
-                          ep.title,
-                          ep.description,
-                        )
+                      !isFollowedEp &&
+                        (SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) ||
+                          SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
+                            ep.title,
+                            ep.description,
+                          ))
                     val domainOk =
                       when {
                         isHardBlockedTvOrNews -> false
-                        isFollowedSeriesEp -> true
+                        isFollowedEp -> true
                         formatFilter == "channels" ->
                           SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)
                         else ->
                           SpokenContentPurityGate.evaluateEpisode(ep, isAudiobookContext = false)
                             .isClean
                       }
-                    val notShort = ep.durationMs == 0L || ep.durationMs >= 360_000L
+                    val notShort =
+                      isFollowedEp || ep.durationMs == 0L || ep.durationMs >= 360_000L
                     ep.slug !in continuedEpisodes &&
                       ep.slug !in watchedOrStartedEpisodeSlugs &&
                       notShort &&
@@ -2108,8 +2116,8 @@ fun HomeScreen(
                       !dislikedKeys.contains(ep.seriesSlug) &&
                       !dislikedKeys.contains(ep.slug) &&
                       domainOk &&
-                      (isFollowedSeriesEp || matchesLangEpisode(ep)) &&
-                      (isFollowedSeriesEp || matchesHomeGenreEpisode(ep))
+                      (isFollowedEp || matchesLangEpisode(ep)) &&
+                      (isFollowedEp || matchesHomeGenreEpisode(ep))
                   }
               val pacePool =
                 when (feedSort) {
@@ -2193,6 +2201,7 @@ fun HomeScreen(
           }
         val journalShows =
           remember(
+            savedSeries,
             recommendations.ytmPodcastShows,
             recommendations.discoveredShows,
             savedSlugs,
@@ -2203,8 +2212,24 @@ fun HomeScreen(
           ) {
             if (formatFilter != "channels" && formatFilter != "all") emptyList()
             else {
+              val savedYtpShows =
+                savedSeries
+                  .filter { it.seriesSlug.startsWith("ytp:") }
+                  .map { s ->
+                    DiscourseSeries(
+                      slug = s.seriesSlug,
+                      title = s.title,
+                      language = s.language.ifBlank { "Following · Series" },
+                      episodeCount = s.episodeCount,
+                      imageUrl = s.imageUrl,
+                      sourceType = ContentSource.YOUTUBE_PLAYLIST,
+                      recommendationReason = "Following",
+                    )
+                  }
               val filtered =
-                (recommendations.ytmPodcastShows + recommendations.discoveredShows)
+                (savedYtpShows +
+                    recommendations.ytmPodcastShows +
+                    recommendations.discoveredShows)
                   .distinctBy { it.slug }
                   .filter { show ->
                     val isFollowedShow = savedSlugs.contains(show.slug)
@@ -2231,7 +2256,7 @@ fun HomeScreen(
                     }
                   }
                 }
-                .take(if (formatFilter == "channels") 12 else 6)
+                .take(if (formatFilter == "channels") 12 else 8)
             }
           }
         val journalHasContent =
@@ -2285,6 +2310,7 @@ fun HomeScreen(
 
         val freshEndlessEpisodes =
           remember(
+            recommendations.personalYouTubeFeed,
             recommendations.trendingPodcasts,
             recommendations.channelEpisodes,
             recommendations.exploreAdjacentItems,
@@ -2293,13 +2319,16 @@ fun HomeScreen(
             combinedFeedEntries,
             shownTopEpisodeSlugs,
             dislikedKeys,
+            savedSlugs,
+            followedChannelIds,
             formatFilter,
             langFilter,
             selectedHomeGenre,
           ) {
             // Prioritize newly paged tail discoveries + diverse unseen picks so scrolling deeper
             // yields fresh items
-            val pagedTail = recommendations.trendingPodcasts.reversed()
+            val pagedTail =
+              recommendations.personalYouTubeFeed + recommendations.trendingPodcasts.reversed()
             val candidatePool =
               when (formatFilter) {
                 "osho" -> recommendations.standoutOshoEpisodes + recommendations.youtubeDiscourses
@@ -2322,6 +2351,7 @@ fun HomeScreen(
               candidatePool
                 .distinctBy { it.slug }
                 .filter { ep ->
+                  val isFollowedEp = isFollowedCreatorOrSeries(ep)
                   val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
                   val role = YouTubeSpokenClient.channelRoleForHandle(cid)
                   val notShownAbove =
@@ -2329,27 +2359,29 @@ fun HomeScreen(
                       !dislikedKeys.contains(ep.slug) &&
                       !dislikedKeys.contains(ep.seriesSlug)
                   val notShort =
-                    (ep.durationMs == 0L || ep.durationMs >= 360_000L) &&
-                      !ep.title.contains("#short", ignoreCase = true)
+                    isFollowedEp ||
+                      ((ep.durationMs == 0L || ep.durationMs >= 360_000L) &&
+                        !ep.title.contains("#short", ignoreCase = true))
                   val cleanGate =
-                    !SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) &&
-                      !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
-                        ep.title,
-                        ep.description,
-                      ) &&
-                      (formatFilter != "channels" ||
-                        SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)) &&
-                      SpokenContentPurityGate.evaluateEpisode(
-                          ep,
-                          isAudiobookContext = formatFilter == "books",
-                        )
-                        .isClean
+                    isFollowedEp ||
+                      (!SpokenContentPurityGate.isHardExcludedNewsOutlet(cid, ep.seriesTitle) &&
+                        !SpokenContentPurityGate.isDailyNewsOrCelebrityNoise(
+                          ep.title,
+                          ep.description,
+                        ) &&
+                        (formatFilter != "channels" ||
+                          SpokenContentPurityGate.isStrictPodcastEpisode(ep, role)) &&
+                        SpokenContentPurityGate.evaluateEpisode(
+                            ep,
+                            isAudiobookContext = formatFilter == "books",
+                          )
+                          .isClean)
                   notShownAbove &&
                     notShort &&
                     cleanGate &&
-                    matchesFormatSource(ep.sourceType, ep.slug) &&
-                    matchesLangEpisode(ep) &&
-                    matchesHomeGenreEpisode(ep)
+                    (isFollowedEp || matchesFormatSource(ep.sourceType, ep.slug)) &&
+                    (isFollowedEp || matchesLangEpisode(ep)) &&
+                    (isFollowedEp || matchesHomeGenreEpisode(ep))
                 }
             // Spread creators cleanly so back-to-back endless cards aren't from the exact same show
             val balanced = mutableListOf<DiscourseEpisode>()
@@ -2559,7 +2591,14 @@ fun HomeScreen(
                   modifier = Modifier.padding(horizontal = screenMargin),
                   verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                  HomeJournalSectionHeader(title = "Listen later")
+                  HomeJournalSectionHeader(
+                    title = "Listen later",
+                    actionLabel =
+                      if (listenLaterAllEpisodes.isNotEmpty())
+                        "See all (${listenLaterAllEpisodes.size})"
+                      else null,
+                    onActionClick = { sectionSheetKind = "listen_later" },
+                  )
                   journalListenLaterEpisodes.forEachIndexed { idx, ep ->
                     val isCurrent = ep.slug == activeEpisodeSlug
                     val isPlaying = isCurrent && isPlayerPlaying
@@ -2765,9 +2804,9 @@ fun HomeScreen(
               }
 
             if (
-              formatFilter == "all" &&
+              (formatFilter == "all" || formatFilter == "channels") &&
                 !hiddenHomeShelves.contains("updates") &&
-                journalUpdates.size >= 2
+                journalUpdates.isNotEmpty()
             ) {
               item(key = "journal_updates", contentType = "followed_updates") {
                 Column(
@@ -2775,7 +2814,7 @@ fun HomeScreen(
                   verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                   HomeJournalSectionHeader(
-                    title = "New from voices you follow",
+                    title = "New from voices & series you follow",
                     actionLabel = "See all",
                     onActionClick = {
                       showWhatsNewSheet = true
@@ -2814,6 +2853,10 @@ fun HomeScreen(
                             if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
                           },
                         )
+                        CadenceOverflowButton(
+                          itemTitle = episode.title,
+                          onClick = { quickActionEpisode = episode },
+                        )
                       },
                     )
                     if (idx < journalUpdates.lastIndex) {
@@ -2825,6 +2868,7 @@ fun HomeScreen(
             } else if (
               formatFilter == "all" &&
                 followedChannelIds.isEmpty() &&
+                savedSlugs.none { it.startsWith("ytp:") } &&
                 journalChannels.isNotEmpty() &&
                 !hiddenHomeShelves.contains("updates")
             ) {
@@ -2880,16 +2924,15 @@ fun HomeScreen(
             }
 
             if (
-              (journalPaceEpisodes.isNotEmpty() ||
-                (journalUpdates.size == 1 && formatFilter == "all")) &&
+              journalPaceEpisodes.isNotEmpty() &&
                 (formatFilter == "all" || formatFilter == "channels") &&
                 !hiddenHomeShelves.contains("pace")
             ) {
               item(key = "journal_pace", contentType = "pace_list") {
                 var paceExpanded by
                   rememberSaveable(formatFilter, feedSort) { mutableStateOf(false) }
-                val hasInlineNew = journalUpdates.size == 1 && formatFilter == "all"
-                val defaultCap = if (hasInlineNew) 3 else 4
+                val hasInlineNew = false
+                val defaultCap = 4
                 val shownPaceEpisodes =
                   if (paceExpanded) {
                     journalPaceEpisodes
@@ -2999,6 +3042,10 @@ fun HomeScreen(
                           itemTitle = episode.title,
                           onClick = { quickActionEpisode = episode },
                         )
+                        CadenceOverflowButton(
+                          itemTitle = episode.title,
+                          onClick = { quickActionEpisode = episode },
+                        )
                       },
                     )
                   }
@@ -3076,8 +3123,9 @@ fun HomeScreen(
                         isPlaying = isCurrent && isPlayerPlaying,
                         onClick = {
                           if (isCurrent && isPlayerPlaying) onTogglePlayPause()
-                          else onPlayEpisodeDirect(episode)
+                          else onPlayEpisodeVideoDirect(episode)
                         },
+                        onMoreClick = { quickActionEpisode = episode },
                       )
                     }
                   }
@@ -3423,8 +3471,9 @@ fun HomeScreen(
                           isPlaying = isCurrent && isPlayerPlaying,
                           onClick = {
                             if (isCurrent && isPlayerPlaying) onTogglePlayPause()
-                            else onPlayEpisodeDirect(episode)
+                            else onPlayEpisodeVideoDirect(episode)
                           },
+                          onMoreClick = { quickActionEpisode = episode },
                         )
                       }
                     } else {
@@ -3539,6 +3588,8 @@ fun HomeScreen(
                           if (discourseEpisode != null) onPlayEpisodeDirect(discourseEpisode)
                           else onPlaySeriesDirect(bridge.oshoSeries)
                         },
+                        onMoreClick =
+                          discourseEpisode?.let { ep -> { quickActionEpisode = ep } },
                       )
                       HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -3556,6 +3607,7 @@ fun HomeScreen(
                         isPlaying = youtubeEpisode.slug == activeEpisodeSlug && isPlayerPlaying,
                         onClick = { onPlayEpisodeDirect(youtubeEpisode) },
                         onPlay = { onPlayEpisodeDirect(youtubeEpisode) },
+                        onMoreClick = { quickActionEpisode = youtubeEpisode },
                       )
                     }
                   }
@@ -3625,8 +3677,8 @@ fun HomeScreen(
                       isCurrent = isCur,
                       isPlaying = isPlayingCur,
                       isSaved = isSavedLater,
-                      onOpen = { onPlayEpisodeDirect(ep) },
-                      onPlay = { if (isCur) onTogglePlayPause() else onPlayEpisodeDirect(ep) },
+                      onOpen = { onPlayEpisodeVideoDirect(ep) },
+                      onPlay = { if (isCur) onTogglePlayPause() else onPlayEpisodeVideoDirect(ep) },
                       onSave = { onToggleListenLater(ep) },
                       onMore = { quickActionEpisode = ep },
                     )
@@ -3945,6 +3997,7 @@ fun HomeScreen(
       val kind = sectionSheetKind ?: ""
       val sheetTitle =
         when (kind) {
+          "listen_later" -> "Listen Later"
           "videos" -> "Watch & Listen"
           "series" -> "Osho Discourse Series"
           "yt_discourses" -> "Osho & Spiritual Talks"
@@ -3974,6 +4027,79 @@ fun HomeScreen(
           modifier = Modifier.cadenceBoundedWidth(windowMetrics.contentMaxWidth).fillMaxHeight()
         ) {
           when (kind) {
+            "listen_later" -> {
+              var llQuery by remember(kind) { mutableStateOf("") }
+              val filteredLl =
+                remember(listenLaterAllEpisodes, llQuery) {
+                  val q = llQuery.trim().lowercase()
+                  if (q.isBlank()) listenLaterAllEpisodes
+                  else
+                    listenLaterAllEpisodes.filter {
+                      it.title.lowercase().contains(q) || it.seriesTitle.lowercase().contains(q)
+                    }
+                }
+              SeeAllMinimalContainer(
+                title = sheetTitle,
+                kindKey = kind,
+                onBack = { sectionSheetKind = null },
+                searchQuery = llQuery,
+                onSearchQueryChange = { llQuery = it },
+                searchPlaceholder = "Search saved talks...",
+                filters = emptyList(),
+                selectedFilter = "",
+                onSelectFilter = {},
+                listBottomPad = listBottomPad,
+                listContentPadding =
+                  PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = listBottomPad),
+              ) {
+                if (filteredLl.isEmpty()) {
+                  item(key = "ll_empty") {
+                    OshoEmptyState(
+                      icon = Icons.Default.BookmarkBorder,
+                      title = "No saved talks",
+                      subtitle = "Tap Save to Listen Later on any episode to keep it here.",
+                    )
+                  }
+                } else {
+                  items(filteredLl, key = { "sheet_ll_${it.slug}" }) { ep ->
+                    val isCur = ep.slug == activeEpisodeSlug
+                    val isPlayingCur = isCur && isPlayerPlaying
+                    OshoUnifiedMediaRow(
+                      title = ep.title,
+                      subtitle = formatHomeEpisodeMetadata(ep),
+                      imageUrl = ep.imageUrl ?: ep.channelAvatarUrl,
+                      sourceType = resolveEpisodeFrameSource(ep),
+                      isCurrent = isCur,
+                      isPlaying = isPlayingCur,
+                      preserveArtworkAspect = true,
+                      uniformSurface = false,
+                      compactRow = true,
+                      titleMaxLines = 2,
+                      artworkSlug = ep.slug,
+                      onClick = {
+                        sectionSheetKind = null
+                        onPlayEpisodeDirect(ep)
+                      },
+                      trailingContent = {
+                        CadenceIconButton(
+                          icon = if (isPlayingCur) Icons.Default.Pause else Icons.Default.PlayArrow,
+                          contentDescription =
+                            if (isPlayingCur) "Pause ${ep.title}" else "Play ${ep.title}",
+                          onClick = {
+                            if (isCur) onTogglePlayPause() else onPlayEpisodeDirect(ep)
+                          },
+                        )
+                        CadenceOverflowButton(
+                          itemTitle = ep.title,
+                          onClick = { quickActionEpisode = ep },
+                        )
+                      },
+                    )
+                    HorizontalDivider(color = CadenceTheme.colors.divider.copy(alpha = 0.45f))
+                  }
+                }
+              }
+            }
             "videos" -> {
               var videoFilter by remember(kind) { mutableStateOf("all") }
               var videoQuery by remember(kind) { mutableStateOf("") }
@@ -4087,7 +4213,7 @@ fun HomeScreen(
                           .combinedClickable(
                             onClick = {
                               sectionSheetKind = null
-                              onPlayEpisodeDirect(ep)
+                              onPlayEpisodeVideoDirect(ep)
                             },
                             onLongClick = { quickActionEpisode = ep },
                           )
@@ -5455,14 +5581,29 @@ fun HomeScreen(
           )
         }
       }
+      val supportsVideoMode =
+        ep.slug.startsWith("ytv:") ||
+          ep.slug.startsWith("ytc_ep:") ||
+          ep.sourceType == ContentSource.YOUTUBE_VIDEO ||
+          ep.sourceType == ContentSource.YOUTUBE_CHANNEL
       OshoSheetOptionRow(
-        label = "Play Now",
+        label = if (supportsVideoMode) "Play Audio" else "Play Now",
         icon = Icons.Default.PlayArrow,
         onClick = {
           quickActionEpisode = null
           onPlayEpisodeDirect(ep)
         },
       )
+      if (supportsVideoMode) {
+        OshoSheetOptionRow(
+          label = "Watch in Video Mode",
+          icon = Icons.Default.PlayCircle,
+          onClick = {
+            quickActionEpisode = null
+            onPlayEpisodeVideoDirect(ep)
+          },
+        )
+      }
       OshoSheetOptionRow(
         label = "Add to Queue Next",
         icon = Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -5480,6 +5621,27 @@ fun HomeScreen(
           quickActionEpisode = null
         },
       )
+      val actionChannelId =
+        ep.creatorHandle.takeIf { it.isNotBlank() }
+          ?: ep.seriesSlug.takeIf { it.startsWith("ytch:") }?.removePrefix("ytch:")
+      if (!actionChannelId.isNullOrBlank()) {
+        val isFollowingCreator =
+          followedChannelIds.contains(actionChannelId) ||
+            followedChannelIds.any { it.equals(actionChannelId, ignoreCase = true) }
+        val creatorLabel = ep.seriesTitle.ifBlank { actionChannelId }
+        OshoSheetOptionRow(
+          label = if (isFollowingCreator) "Following $creatorLabel" else "Follow $creatorLabel",
+          icon = if (isFollowingCreator) Icons.Default.CheckCircle else Icons.Default.PersonAdd,
+          onClick = {
+            onToggleFollowChannel(
+              actionChannelId,
+              creatorLabel,
+              ep.channelAvatarUrl ?: ep.imageUrl,
+            )
+            quickActionEpisode = null
+          },
+        )
+      }
       OshoSheetOptionRow(
         label = "Share Talk",
         icon = Icons.Default.Share,

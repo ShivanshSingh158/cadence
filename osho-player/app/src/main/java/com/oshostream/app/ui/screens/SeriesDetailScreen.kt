@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -815,15 +817,20 @@ fun SeriesDetailScreen(
                 ),
             horizontalAlignment = Alignment.Start,
           ) {
+            val isPlaylist =
+              !isChannel &&
+                (detail.series.sourceType == ContentSource.YOUTUBE_PLAYLIST ||
+                  detail.series.slug.startsWith("ytp:"))
             val isWideYt =
               !isChannel &&
-                (detail.series.sourceType == ContentSource.YOUTUBE_VIDEO ||
+                (isPlaylist ||
+                  detail.series.sourceType == ContentSource.YOUTUBE_VIDEO ||
                   detail.series.slug.startsWith("ytv:"))
-            val artShape = if (isChannel) CircleShape else RoundedCornerShape(14.dp)
-            val artCorner = if (isChannel) 999 else 14
+            val artShape = if (isChannel) CircleShape else RoundedCornerShape(12.dp)
+            val artCorner = if (isChannel) 999 else 12
             val heroArtMod =
               when {
-                isWideYt -> Modifier.size(width = 144.dp, height = 81.dp)
+                isWideYt -> Modifier.size(width = 132.dp, height = 74.dp)
                 isChannel -> Modifier.size(if (windowMetrics.isTablet) 88.dp else 76.dp)
                 else -> Modifier.size(if (windowMetrics.isTablet) 96.dp else 84.dp)
               }
@@ -836,27 +843,111 @@ fun SeriesDetailScreen(
                 onToggleSaveSeries(detail.series)
               }
             }
+            val trueCatalogCount =
+              maxOf(
+                detail.series.totalCatalogCount,
+                detail.series.episodeCount,
+                detail.episodes.size,
+              )
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Box(
-                modifier =
-                  heroArtMod
-                    .clip(artShape)
-                    .border(1.dp, OshoColors.DividerHairline, artShape)
-                    .background(OshoColors.SurfaceCardL1)
-              ) {
-                DiscourseArtwork(
-                  imageUrl = detail.series.imageUrl,
-                  sourceType = detail.series.sourceType,
-                  fallbackTitle = detail.series.title,
-                  modifier = Modifier.fillMaxSize(),
-                  cornerRadius = artCorner,
-                )
+              if (isPlaylist) {
+                Column(
+                  modifier = Modifier.width(132.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.fillMaxWidth(0.76f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(Color.White.copy(alpha = 0.16f))
+                  )
+                  Spacer(modifier = Modifier.height(1.5.dp))
+                  Box(
+                    modifier =
+                      Modifier.fillMaxWidth(0.88f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        .background(Color.White.copy(alpha = 0.28f))
+                  )
+                  Spacer(modifier = Modifier.height(1.5.dp))
+                  Box(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(artShape)
+                        .border(0.8.dp, OshoColors.DividerHairline, artShape)
+                        .background(OshoColors.SurfaceCardL1)
+                  ) {
+                    AsyncImage(
+                      model = detail.series.imageUrl,
+                      contentDescription = detail.series.title,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize(),
+                    )
+                    Row(
+                      modifier =
+                        Modifier.align(Alignment.BottomEnd)
+                          .padding(5.dp)
+                          .clip(RoundedCornerShape(5.dp))
+                          .background(Color.Black.copy(alpha = 0.84f))
+                          .padding(horizontal = 6.dp, vertical = 2.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp),
+                      )
+                      Text(
+                        text = trueCatalogCount.toString(),
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = OshoTypography.tabular,
+                      )
+                    }
+                  }
+                }
+              } else {
+                Box(
+                  modifier =
+                    heroArtMod
+                      .clip(artShape)
+                      .border(1.dp, OshoColors.DividerHairline, artShape)
+                      .background(OshoColors.SurfaceCardL1)
+                ) {
+                  DiscourseArtwork(
+                    imageUrl = detail.series.imageUrl,
+                    sourceType = detail.series.sourceType,
+                    fallbackTitle = detail.series.title,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = artCorner,
+                  )
+                }
               }
               Spacer(modifier = Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text =
+                    when {
+                      isChannel -> "CHANNEL"
+                      isPlaylist -> "PLAYLIST SERIES  •  $trueCatalogCount VIDEOS"
+                      detail.series.slug.startsWith("yts:") -> "AUDIOBOOK EDITIONS"
+                      isBook -> "AUDIOBOOK"
+                      else -> "DISCOURSE SERIES"
+                    },
+                  style = OshoTypography.microBadge,
+                  color = OshoColors.AccentGlow,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
                 val cleanTitle = DisplayMetaFormatter.sanitizeTitle(detail.series.title)
                 Text(
                   text = cleanTitle,
@@ -869,17 +960,21 @@ fun SeriesDetailScreen(
                 )
                 val creatorLabel =
                   if (isYt) {
-                    detail.series.channelName ?: "Podcast & Spoken Audio"
+                    detail.series.channelName?.trim().orEmpty()
                   } else "${detail.series.language.replaceFirstChar { it.uppercase() }} Discourse"
-                if (
-                  !creatorLabel.equals(detail.series.title, ignoreCase = true) &&
+                val hasRealCreator =
+                  creatorLabel.isNotBlank() &&
+                    !creatorLabel.equals("Series", ignoreCase = true) &&
+                    !creatorLabel.equals("Podcast & Series", ignoreCase = true) &&
+                    !creatorLabel.equals("Podcast & Spoken Audio", ignoreCase = true) &&
+                    !creatorLabel.equals(detail.series.title, ignoreCase = true) &&
                     !creatorLabel.equals(cleanTitle, ignoreCase = true)
-                ) {
+                if (hasRealCreator) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier =
-                      Modifier.defaultMinSize(minHeight = 28.dp)
+                      Modifier.defaultMinSize(minHeight = 26.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { onCreatorClick(creatorLabel) }
                         .padding(vertical = 2.dp),
@@ -904,20 +999,15 @@ fun SeriesDetailScreen(
                   Spacer(modifier = Modifier.height(3.dp))
                 }
                 val subText = formatSubscriberCountText(detail.subscriberCount)
-                val trueCatalogCount =
-                  maxOf(
-                    detail.series.totalCatalogCount,
-                    detail.series.episodeCount,
-                    detail.episodes.size,
-                  )
                 val typeLabel =
                   when {
                     isChannel && subText.isNotBlank() -> "$subText  ·  $trueCatalogCount episodes"
                     isChannel -> "Podcast Channel  ·  $trueCatalogCount episodes"
+                    isPlaylist && detail.episodes.size < trueCatalogCount ->
+                      "Loaded ${detail.episodes.size} of $trueCatalogCount videos"
+                    isPlaylist -> "$trueCatalogCount videos"
                     detail.series.slug.startsWith("yts:") -> "Audiobook Editions"
                     isBook -> "Audiobook"
-                    detail.series.sourceType == ContentSource.YOUTUBE_PLAYLIST ->
-                      "Audio Series  ·  $trueCatalogCount items"
                     else ->
                       "${detail.series.language.lowercase().replaceFirstChar { it.uppercase() }}  ·  $trueCatalogCount talks"
                   }
@@ -930,13 +1020,70 @@ fun SeriesDetailScreen(
                   overflow = TextOverflow.Ellipsis,
                 )
               }
-              Spacer(modifier = Modifier.width(8.dp))
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
               CadenceFollowButton(
                 channelName = detail.series.title,
                 isFollowed = heroHeaderFollowed,
                 onClick = onHeroFollowClick,
                 fillWidth = false,
               )
+              if (heroHeaderFollowed) {
+                Surface(
+                  color = OshoColors.AccentGlowSoft,
+                  shape = CircleShape,
+                  border =
+                    androidx.compose.foundation.BorderStroke(
+                      0.65.dp,
+                      OshoColors.AccentPrimary.copy(alpha = 0.45f),
+                    ),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Notifications,
+                      contentDescription = null,
+                      tint = OshoColors.AccentGlow,
+                      modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                      text = "On Home Feed",
+                      color = OshoColors.AccentGlow,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
+              }
+              if (detail.hasMoreEpisodes && detail.episodes.size < trueCatalogCount) {
+                Spacer(modifier = Modifier.weight(1f))
+                Surface(
+                  color = OshoColors.SurfaceElevatedL2,
+                  shape = CircleShape,
+                  border =
+                    androidx.compose.foundation.BorderStroke(0.65.dp, OshoColors.DividerHairline),
+                  modifier =
+                    Modifier.clip(CircleShape).clickable(enabled = !isLoadingMore) {
+                      onLoadAllEpisodes()
+                    },
+                ) {
+                  Text(
+                    text = if (isLoadingMore) "Loading..." else "Load all ($trueCatalogCount)",
+                    color = OshoColors.AccentGlow,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                  )
+                }
+              }
             }
             val heroGenres =
               remember(
@@ -2882,7 +3029,7 @@ fun SeriesDetailScreen(
           },
         )
         OshoSheetOptionRow(
-          label = "Load All Episodes (up to 150)",
+          label = "Load All Episodes",
           icon = Icons.Default.DownloadDone,
           onClick = {
             showOverflowMenu = false

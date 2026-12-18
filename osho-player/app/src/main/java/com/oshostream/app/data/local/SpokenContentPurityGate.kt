@@ -618,6 +618,31 @@ object SpokenContentPurityGate {
       "ब्रेकिंग न्यूज़",
       "मुख्य समाचार",
       "लाइव अपडेट",
+      "nightly news",
+      "world news tonight",
+      "evening news",
+      "morning news",
+    )
+
+  private val HARD_EXCLUDED_NEWS_TV_NAME_TOKENS =
+    listOf(
+      "sansad tv",
+      "nbc news",
+      "nbc nightly news",
+      "abc news",
+      "cbs news",
+      "msnbc",
+      "fox news",
+      "bbc news",
+      "al jazeera",
+      "reuters",
+      "good morning america",
+      "republic tv",
+      "aaj tak",
+      "abp news",
+      "ndtv",
+      "times now",
+      "wion",
     )
 
   private val MIXED_NEWS_OUTLET_HANDLES =
@@ -639,7 +664,8 @@ object SpokenContentPurityGate {
   fun isHardExcludedNewsOutlet(handleOrSlug: String, uploaderName: String = ""): Boolean {
     val norm = handleOrSlug.trim().removePrefix("ytch:").lowercase(Locale.ENGLISH)
     val normUp = uploaderName.trim().lowercase(Locale.ENGLISH)
-    return norm in HARD_EXCLUDED_NEWS_TV_HANDLES || normUp.contains("sansad tv")
+    return norm in HARD_EXCLUDED_NEWS_TV_HANDLES ||
+      HARD_EXCLUDED_NEWS_TV_NAME_TOKENS.any { token -> normUp.contains(token) || norm.contains(token) }
   }
 
   fun isDailyNewsOrCelebrityNoise(title: String, description: String = ""): Boolean {

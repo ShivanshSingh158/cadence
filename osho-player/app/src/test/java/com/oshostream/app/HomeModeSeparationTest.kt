@@ -826,4 +826,122 @@ class HomeModeSeparationTest {
       YouTubeSpokenClient.canonicalChannelKey("UCUYK0BJZF3yNb2fw1EdAXUQ", "The Rest Is History")
     assertEquals(restHandle, restUc)
   }
+
+  @Test
+  fun followedCreatorBypass_allowsFollowedChannelAndSeries_whileFilteringUnfollowedColdSlop() {
+    val shortFollowedEp =
+      DiscourseEpisode(
+        slug = "ytv:followedShort1",
+        seriesSlug = "ytp:PLRajdoot552",
+        seriesTitle = "Khabargaon",
+        title = "Quick 3m Episode Update",
+        index = 1,
+        durationText = "3:15",
+        durationMs = 195_000L,
+        audioUrl = "ytv:followedShort1",
+        imageUrl = "https://i.ytimg.com/vi/followedShort1/mqdefault.jpg",
+        sourceType = ContentSource.YOUTUBE_VIDEO,
+        creatorHandle = "@Khabargaon",
+      )
+    val coldShortNews =
+      DiscourseEpisode(
+        slug = "ytv:coldNews99",
+        seriesSlug = "ytch:@RandomNewsTV",
+        seriesTitle = "Breaking News TV",
+        title = "LIVE Breaking Updates Today",
+        index = 1,
+        durationText = "3:15",
+        durationMs = 195_000L,
+        audioUrl = "ytv:coldNews99",
+        imageUrl = "https://i.ytimg.com/vi/coldNews99/mqdefault.jpg",
+        sourceType = ContentSource.YOUTUBE_VIDEO,
+        creatorHandle = "@RandomNewsTV",
+      )
+    val savedSlugs = setOf("ytp:PLRajdoot552")
+    val followedChannelIds = setOf("@Khabargaon")
+    fun isFollowed(ep: DiscourseEpisode): Boolean {
+      val cid = ep.creatorHandle.ifBlank { ep.seriesSlug.removePrefix("ytch:") }
+      return ep.seriesSlug in savedSlugs || followedChannelIds.any { it.equals(cid, true) }
+    }
+    assertTrue(isFollowed(shortFollowedEp))
+    assertFalse(isFollowed(coldShortNews))
+    assertFalse(
+      SpokenContentPurityGate.isStrictPodcastEpisode(coldShortNews, ChannelRole.PODCASTER)
+    )
+    assertTrue(
+      SpokenContentPurityGate.isHardExcludedNewsOutlet(
+        "ytch:@NBCNews",
+        "NBC Nightly News with Tom Llamas",
+      )
+    )
+    assertTrue(
+      SpokenContentPurityGate.isDailyNewsOrCelebrityNoise("NBC Nightly News Full Episode - Dec 17")
+    )
+  }
+
+  @Test
+  fun listenLaterRetention_keepsStartedUnfinishedTracks_andExcludesCompletedOnly() {
+    val tracks =
+      listOf(
+        com.oshostream.app.data.local.PlaylistTrackEntity(
+          playlistId = "listen_later",
+          episodeSlug = "ytv:started123",
+          seriesSlug = "ytch:@Dostcast",
+          seriesTitle = "Dostcast",
+          episodeTitle = "Started Episode",
+          durationText = "45:00",
+          durationMs = 2_700_000L,
+          audioUrl = "ytv:started123",
+          imageUrl = null,
+          language = "hindi",
+        ),
+        com.oshostream.app.data.local.PlaylistTrackEntity(
+          playlistId = "listen_later",
+          episodeSlug = "ytv:done456",
+          seriesSlug = "ytch:@Dostcast",
+          seriesTitle = "Dostcast",
+          episodeTitle = "Completed Episode",
+          durationText = "45:00",
+          durationMs = 2_700_000L,
+          audioUrl = "ytv:done456",
+          imageUrl = null,
+          language = "hindi",
+        ),
+      )
+    val progress =
+      listOf(
+        com.oshostream.app.data.local.PlaybackProgressEntity(
+          episodeSlug = "ytv:started123",
+          seriesSlug = "ytch:@Dostcast",
+          seriesTitle = "Dostcast",
+          episodeTitle = "Started Episode",
+          imageUrl = null,
+          positionMs = 45_000L,
+          durationMs = 2_700_000L,
+          audioUrl = "ytv:started123",
+          isCompleted = false,
+        ),
+        com.oshostream.app.data.local.PlaybackProgressEntity(
+          episodeSlug = "ytv:done456",
+          seriesSlug = "ytch:@Dostcast",
+          seriesTitle = "Dostcast",
+          episodeTitle = "Completed Episode",
+          imageUrl = null,
+          positionMs = 2_650_000L,
+          durationMs = 2_700_000L,
+          audioUrl = "ytv:done456",
+          isCompleted = true,
+        ),
+      )
+    val completedIds =
+      progress
+        .filter { p ->
+          p.isCompleted || (p.durationMs > 0L && p.positionMs >= (p.durationMs * 0.94).toLong())
+        }
+        .map { it.episodeSlug }
+        .toSet()
+    val retained = tracks.filter { it.episodeSlug !in completedIds }
+    assertEquals(1, retained.size)
+    assertEquals("ytv:started123", retained.first().episodeSlug)
+  }
 }

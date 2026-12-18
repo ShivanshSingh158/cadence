@@ -1,8 +1,10 @@
 package com.oshostream.app.player
 
 import android.net.Uri
+import com.oshostream.app.data.remote.AudioAbrRung
 import com.oshostream.app.data.remote.AudioTrackOption
 import com.oshostream.app.data.remote.VideoTrackOption
+import com.oshostream.app.data.remote.YouTubeStreamResolver
 import java.util.Base64
 import java.util.Locale
 
@@ -23,6 +25,79 @@ object DashManifestBuilder {
     return track.mimeType == "audio/mp4" || track.mimeType == "audio/webm"
   }
 
+  private fun StringBuilder.appendAudioAdaptationSet(track: AudioTrackOption) {
+    val samplingRate = if (track.mimeType == "audio/webm") 48000 else 44100
+    val safeLang = escapeXml(track.languageCode.ifBlank { "und" })
+    val fallbackCodecs =
+      track.codecs.ifBlank { if (track.mimeType == "audio/webm") "opus" else "mp4a.40.2" }
+    val safeRepBase = escapeXml(track.trackKey.ifBlank { "audio" })
+    val validRungs =
+      track.abrRungs
+        .filter {
+          it.streamUrl.startsWith("http", ignoreCase = true) &&
+            it.initStart >= 0 &&
+            it.initEnd > it.initStart &&
+            it.indexStart > it.initEnd &&
+            it.indexEnd > it.indexStart &&
+            it.mimeType.equals(track.mimeType, ignoreCase = true)
+        }
+        .sortedBy { it.bitrateBps }
+        .distinctBy { if (it.itag > 0) "i:${it.itag}" else "b:${it.bitrateBps / 1000}" }
+        .ifEmpty {
+          listOf(
+            AudioAbrRung(
+              itag = 0,
+              streamUrl = track.streamUrl,
+              mimeType = track.mimeType,
+              codecs = fallbackCodecs,
+              bitrateBps = track.bitrateBps,
+              initStart = track.initStart,
+              initEnd = track.initEnd,
+              indexStart = track.indexStart,
+              indexEnd = track.indexEnd,
+            )
+          )
+        }
+
+    append(
+      """    <AdaptationSet id="0" contentType="audio" mimeType="${track.mimeType}" lang="$safeLang" subsegmentAlignment="true">"""
+    )
+    append('\n')
+    validRungs.forEachIndexed { idx, rung ->
+      val repId =
+        if (validRungs.size == 1 && rung.streamUrl == track.streamUrl) {
+          safeRepBase
+        } else {
+          val suffix = if (rung.itag > 0) "${rung.itag}" else "${rung.bitrateBps.coerceAtLeast(32_000) / 1000}k_$idx"
+          "${safeRepBase}_$suffix"
+        }
+      val safeBandwidth =
+        YouTubeStreamResolver.normalizeBitrateBps(rung.bitrateBps).coerceAtLeast(32_000)
+      val safeCodecs = escapeXml(rung.codecs.ifBlank { fallbackCodecs })
+      val safeBaseUrl = escapeXml(rung.streamUrl)
+      append(
+        """      <Representation id="$repId" bandwidth="$safeBandwidth" codecs="$safeCodecs" audioSamplingRate="$samplingRate">"""
+      )
+      append('\n')
+      append(
+        """        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>"""
+      )
+      append('\n')
+      append("""        <BaseURL>$safeBaseUrl</BaseURL>""")
+      append('\n')
+      append("""        <SegmentBase indexRange="${rung.indexStart}-${rung.indexEnd}">""")
+      append('\n')
+      append("""          <Initialization range="${rung.initStart}-${rung.initEnd}"/>""")
+      append('\n')
+      append("""        </SegmentBase>""")
+      append('\n')
+      append("""      </Representation>""")
+      append('\n')
+    }
+    append("""    </AdaptationSet>""")
+    append('\n')
+  }
+
   fun buildSingleTrackMpdXml(track: AudioTrackOption, durationMs: Long): String? {
     val effectiveDur = if (durationMs > 0L) durationMs else track.durationMs
     if (!supportsDashSeek(track, effectiveDur)) return null
@@ -33,17 +108,8 @@ object DashManifestBuilder {
       } else {
         "urn:mpeg:dash:profile:isoff-on-demand:2011"
       }
-    val samplingRate = if (track.mimeType == "audio/webm") 48000 else 44100
-    val safeBandwidth = track.bitrateBps.coerceAtLeast(32_000)
     val durationIso =
       String.format(Locale.US, "PT%.3fS", effectiveDur.coerceAtLeast(1000L) / 1000.0)
-    val safeLang = escapeXml(track.languageCode.ifBlank { "und" })
-    val safeCodecs =
-      escapeXml(
-        track.codecs.ifBlank { if (track.mimeType == "audio/webm") "opus" else "mp4a.40.2" }
-      )
-    val safeBaseUrl = escapeXml(track.streamUrl)
-    val safeRepId = escapeXml(track.trackKey.ifBlank { "audio" })
 
     return buildString {
       append("""<?xml version="1.0" encoding="UTF-8"?>""")
@@ -54,30 +120,7 @@ object DashManifestBuilder {
       append('\n')
       append("""  <Period id="0" duration="$durationIso">""")
       append('\n')
-      append(
-        """    <AdaptationSet id="0" contentType="audio" mimeType="${track.mimeType}" lang="$safeLang" subsegmentAlignment="true">"""
-      )
-      append('\n')
-      append(
-        """      <Representation id="$safeRepId" bandwidth="$safeBandwidth" codecs="$safeCodecs" audioSamplingRate="$samplingRate">"""
-      )
-      append('\n')
-      append(
-        """        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>"""
-      )
-      append('\n')
-      append("""        <BaseURL>$safeBaseUrl</BaseURL>""")
-      append('\n')
-      append("""        <SegmentBase indexRange="${track.indexStart}-${track.indexEnd}">""")
-      append('\n')
-      append("""          <Initialization range="${track.initStart}-${track.initEnd}"/>""")
-      append('\n')
-      append("""        </SegmentBase>""")
-      append('\n')
-      append("""      </Representation>""")
-      append('\n')
-      append("""    </AdaptationSet>""")
-      append('\n')
+      appendAudioAdaptationSet(track)
       append("""  </Period>""")
       append('\n')
       append("""</MPD>""")
@@ -160,19 +203,8 @@ object DashManifestBuilder {
       } else {
         "urn:mpeg:dash:profile:isoff-on-demand:2011"
       }
-    val samplingRate = if (audioTrack.mimeType == "audio/webm") 48000 else 44100
-    val safeAudioBandwidth = audioTrack.bitrateBps.coerceAtLeast(32_000)
     val durationIso =
       String.format(Locale.US, "PT%.3fS", effectiveDur.coerceAtLeast(1000L) / 1000.0)
-    val safeLang = escapeXml(audioTrack.languageCode.ifBlank { "und" })
-    val safeAudioCodecs =
-      escapeXml(
-        audioTrack.codecs.ifBlank {
-          if (audioTrack.mimeType == "audio/webm") "opus" else "mp4a.40.2"
-        }
-      )
-    val safeAudioUrl = escapeXml(audioTrack.streamUrl)
-    val safeAudioRepId = escapeXml(audioTrack.trackKey.ifBlank { "audio" })
 
     val ladderVideos = validVideos.filter { it.mimeType == videoMime }.ifEmpty { validVideos }
 
@@ -185,34 +217,7 @@ object DashManifestBuilder {
       append('\n')
       append("""  <Period id="0" duration="$durationIso">""")
       append('\n')
-      append(
-        """    <AdaptationSet id="0" contentType="audio" mimeType="${audioTrack.mimeType}" lang="$safeLang" subsegmentAlignment="true">"""
-      )
-      append('\n')
-      append(
-        """      <Representation id="$safeAudioRepId" bandwidth="$safeAudioBandwidth" codecs="$safeAudioCodecs" audioSamplingRate="$samplingRate">"""
-      )
-      append('\n')
-      append(
-        """        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>"""
-      )
-      append('\n')
-      append("""        <BaseURL>$safeAudioUrl</BaseURL>""")
-      append('\n')
-      append(
-        """        <SegmentBase indexRange="${audioTrack.indexStart}-${audioTrack.indexEnd}">"""
-      )
-      append('\n')
-      append(
-        """          <Initialization range="${audioTrack.initStart}-${audioTrack.initEnd}"/>"""
-      )
-      append('\n')
-      append("""        </SegmentBase>""")
-      append('\n')
-      append("""      </Representation>""")
-      append('\n')
-      append("""    </AdaptationSet>""")
-      append('\n')
+      appendAudioAdaptationSet(audioTrack)
       append(
         """    <AdaptationSet id="1" contentType="video" mimeType="$videoMime" subsegmentAlignment="true" startWithSAP="1">"""
       )
