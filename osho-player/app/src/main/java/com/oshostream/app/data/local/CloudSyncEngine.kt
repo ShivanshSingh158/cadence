@@ -2,6 +2,7 @@ package com.oshostream.app.data.local
 
 import android.content.Context
 import android.os.Build
+import androidx.room.withTransaction
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.remote.SupabaseClient
 import com.oshostream.app.player.ClarityPreset
@@ -246,6 +247,7 @@ class CloudSyncEngine(
   private val prefs: OshoPreferences,
   private val profileManager: ProfileManager,
   private val authSessionManager: AuthSessionManager,
+  private val database: OshoDatabase? = null,
 ) {
   private val syncMutex = Mutex()
   private val supabase: SupabaseClient
@@ -258,6 +260,7 @@ class CloudSyncEngine(
   }
 
   @Volatile private var lastUploadedSyncStateAtMs: Long = 0L
+  @Volatile private var lastProgressWorkerEnqueueAtMs: Long = 0L
 
   private val _syncEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
   val syncEvents: SharedFlow<Boolean> = _syncEvents.asSharedFlow()
@@ -269,7 +272,12 @@ class CloudSyncEngine(
         .joinToString(" ")
         .ifBlank { "Android Device" }
 
-  suspend fun enqueueMutation(entityType: String, entityKey: String, isDeleted: Boolean = false) =
+  suspend fun enqueueMutation(
+    entityType: String,
+    entityKey: String,
+    isDeleted: Boolean = false,
+    forceImmediateWorker: Boolean = false,
+  ) =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
       dao.upsertOutbox(
@@ -287,9 +295,30 @@ class CloudSyncEngine(
       }
       val state = authSessionManager.authState.value
       if (state.status == AuthStatus.SIGNED_IN && state.isConfigured) {
-        CloudSyncWorker.enqueueOneShot(context)
+        val shouldEnqueue =
+          shouldEnqueueSyncWorkerForMutation(
+            entityType = entityType,
+            forceImmediate = forceImmediateWorker,
+            nowMs = now,
+            lastProgressEnqueueMs = lastProgressWorkerEnqueueAtMs,
+          )
+        if (shouldEnqueue) {
+          if (entityType == TYPE_PROGRESS) {
+            lastProgressWorkerEnqueueAtMs = now
+          }
+          CloudSyncWorker.enqueueOneShot(context)
+        }
       }
     }
+
+  /** Explicitly flushes any debounced progress outbox entries immediately (e.g., pause / ON_STOP). */
+  fun flushPendingProgressIfSignedIn() {
+    val state = authSessionManager.authState.value
+    if (state.status == AuthStatus.SIGNED_IN && state.isConfigured) {
+      lastProgressWorkerEnqueueAtMs = System.currentTimeMillis()
+      CloudSyncWorker.enqueueOneShot(context)
+    }
+  }
 
   suspend fun enqueueFullLocalSnapshot() =
     withContext(Dispatchers.IO) {
@@ -696,19 +725,43 @@ class CloudSyncEngine(
       count += pairs.size
     }
 
-    // 3. Unified Library & Settings Items
+    // 3. Unified Library & Settings Items (query ONLY tables with pending outbox mutations)
     val libraryPairs = mutableListOf<Pair<JsonElement, String>>()
     val seenLibKeys = HashSet<Pair<String, String>>()
-    val savedMap = dao.getSavedSeriesList().associateBy { it.seriesSlug }
-    val channelMap = dao.getFollowedChannelsList().associateBy { it.channelId }
+    val pendingTypes = byType.keys
+    val savedMap =
+      if (TYPE_SAVED_SERIES in pendingTypes) dao.getSavedSeriesList().associateBy { it.seriesSlug }
+      else emptyMap()
+    val channelMap =
+      if (TYPE_FOLLOWED_CHANNEL in pendingTypes)
+        dao.getFollowedChannelsList().associateBy { it.channelId }
+      else emptyMap()
     val bookmarkMap =
-      dao.getAllBookmarksList().associateBy { bookmarkKey(it.episodeSlug, it.timestampMs) }
-    val pinMap = dao.getPinnedItemsList().associateBy { it.itemKey }
-    val seriesPrefsMap = dao.getAllSeriesPlaybackPrefsList().associateBy { it.seriesSlug }
-    val dislikedMap = dao.getDislikedEntitiesList().associateBy { it.targetKey }
-    val genreWeightMap = dao.getUserGenreWeightsList().associateBy { it.genreId }
-    val searchMap = dao.getSearchHistoryList().associateBy { it.queryText }
-    val downloadMap = dao.getAllDownloadsList().associateBy { it.episodeSlug }
+      if (TYPE_BOOKMARK in pendingTypes)
+        dao.getAllBookmarksList().associateBy { bookmarkKey(it.episodeSlug, it.timestampMs) }
+      else emptyMap()
+    val pinMap =
+      if (TYPE_PIN in pendingTypes) dao.getPinnedItemsList().associateBy { it.itemKey }
+      else emptyMap()
+    val seriesPrefsMap =
+      if (TYPE_SERIES_PREFS in pendingTypes)
+        dao.getAllSeriesPlaybackPrefsList().associateBy { it.seriesSlug }
+      else emptyMap()
+    val dislikedMap =
+      if (TYPE_DISLIKED in pendingTypes) dao.getDislikedEntitiesList().associateBy { it.targetKey }
+      else emptyMap()
+    val genreWeightMap =
+      if (TYPE_GENRE_WEIGHT in pendingTypes)
+        dao.getUserGenreWeightsList().associateBy { it.genreId }
+      else emptyMap()
+    val searchMap =
+      if (TYPE_SEARCH_HISTORY in pendingTypes)
+        dao.getSearchHistoryList().associateBy { it.queryText }
+      else emptyMap()
+    val downloadMap =
+      if (TYPE_DOWNLOAD_META in pendingTypes)
+        dao.getAllDownloadsList().associateBy { it.episodeSlug }
+      else emptyMap()
 
     fun addLibraryRow(
       itemType: String,
@@ -1190,6 +1243,9 @@ class CloudSyncEngine(
 
   private data class PullOutcome(val pulledCount: Int, val recommendationsChanged: Boolean)
 
+  private suspend fun <T> runInDbTransaction(block: suspend () -> T): T =
+    if (database != null) database.withTransaction { block() } else block()
+
   private suspend fun pullRemoteUpdates(
     accessToken: String,
     userId: String,
@@ -1199,12 +1255,32 @@ class CloudSyncEngine(
     var totalPulled = 0
     var recChanged = false
 
-    // 1. Pull Playback Progress
+    // Fetch all remote pages BEFORE opening the Room transaction so network I/O never holds a
+    // SQLite write lock.
     val progFilter =
       if (sinceMs > 0L) "user_id=eq.$userId&updated_at=gt.$sinceMs&limit=1000"
       else "user_id=eq.$userId&limit=1000"
+    val libFilter =
+      if (sinceMs > 0L) "user_id=eq.$userId&updated_at=gt.$sinceMs&limit=1500"
+      else "user_id=eq.$userId&limit=1500"
+    val plFilter =
+      if (sinceMs > 0L) "user_id=eq.$userId&updated_at=gt.$sinceMs&limit=200"
+      else "user_id=eq.$userId&limit=200"
+    val cutoff90d = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(90L)
+    val evFilter =
+      if (sinceMs > 0L) "user_id=eq.$userId&recorded_at=gt.$sinceMs&limit=500"
+      else "user_id=eq.$userId&recorded_at=gt.$cutoff90d&limit=500"
+
     val progRows =
       supabase.selectRows(accessToken, "user_playback_progress", progFilter).getOrThrow()
+    val libRows = supabase.selectRows(accessToken, "user_library_items", libFilter).getOrThrow()
+    val plRows = supabase.selectRows(accessToken, "user_playlists", plFilter).getOrThrow()
+    val evRows = supabase.selectRows(accessToken, "user_listening_events", evFilter).getOrThrow()
+    val stateRows =
+      supabase.selectRows(accessToken, "user_sync_state", "user_id=eq.$userId&limit=1").getOrThrow()
+
+    runInDbTransaction {
+    // 1. Pull Playback Progress
     if (progRows.isNotEmpty()) {
       val existingBySlug = dao.getAllProgressList().associateBy { it.episodeSlug }
       val toUpsert = mutableListOf<PlaybackProgressEntity>()
@@ -1238,15 +1314,12 @@ class CloudSyncEngine(
       if (toUpsert.isNotEmpty()) {
         dao.upsertProgressList(toUpsert)
         totalPulled += toUpsert.size
-        recChanged = true
+        // Do NOT set recChanged = true on routine playback progress pulls — doing so wipes
+        // homeRecCache + Room home feed cache and forces a full Home reload every sync cycle.
       }
     }
 
     // 2. Pull Unified Library Items (and apply Tombstones)
-    val libFilter =
-      if (sinceMs > 0L) "user_id=eq.$userId&updated_at=gt.$sinceMs&limit=1500"
-      else "user_id=eq.$userId&limit=1500"
-    val libRows = supabase.selectRows(accessToken, "user_library_items", libFilter).getOrThrow()
     if (libRows.isNotEmpty()) {
       val savedToInsert = mutableListOf<SavedSeriesEntity>()
       val channelsToInsert = mutableListOf<FollowedChannelEntity>()
@@ -1417,10 +1490,6 @@ class CloudSyncEngine(
     }
 
     // 3. Pull Custom Playlists & Ordered Tracks
-    val plFilter =
-      if (sinceMs > 0L) "user_id=eq.$userId&updated_at=gt.$sinceMs&limit=200"
-      else "user_id=eq.$userId&limit=200"
-    val plRows = supabase.selectRows(accessToken, "user_playlists", plFilter).getOrThrow()
     if (plRows.isNotEmpty()) {
       val localPlaylists = dao.getAllPlaylistsList().associateBy { it.playlistId }
       val plToUpsert = mutableListOf<CustomPlaylistEntity>()
@@ -1479,11 +1548,6 @@ class CloudSyncEngine(
     }
 
     // 4. Pull 90-day Listening Events (merge missing timestamps cleanly)
-    val cutoff90d = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(90L)
-    val evFilter =
-      if (sinceMs > 0L) "user_id=eq.$userId&recorded_at=gt.$sinceMs&limit=500"
-      else "user_id=eq.$userId&recorded_at=gt.$cutoff90d&limit=500"
-    val evRows = supabase.selectRows(accessToken, "user_listening_events", evFilter).getOrThrow()
     if (evRows.isNotEmpty()) {
       val existingUids =
         dao
@@ -1527,9 +1591,9 @@ class CloudSyncEngine(
       }
     }
 
+    } // end runInDbTransaction
+
     // 5. Pull App Settings & Active Queue Snapshot
-    val stateRows =
-      supabase.selectRows(accessToken, "user_sync_state", "user_id=eq.$userId&limit=1").getOrThrow()
     if (stateRows.isNotEmpty()) {
       val rowObj = stateRows.first().jsonObject
       val remoteUpdatedAt = rowObj["updated_at"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -1585,65 +1649,87 @@ class CloudSyncEngine(
   }
 
   private fun applyRemoteSettings(s: SyncedSettingsPayload) {
-    prefs.smartRewindEnabled = s.smartRewindEnabled
-    prefs.shakeToExtendSleepEnabled = s.shakeToExtendSleepEnabled
-    prefs.centeredMonoEnabled = s.centeredMonoEnabled
-    prefs.outputAwareClarityEnabled = s.outputAwareClarityEnabled
-    prefs.lastClarityPreset =
-      runCatching { ClarityPreset.valueOf(s.lastClarityPreset) }.getOrDefault(ClarityPreset.OFF)
-    prefs.wifiAutoDownloadNext2 = s.wifiAutoDownloadNext2
-    prefs.autoCleanupCompletedDownloads = s.autoCleanupCompletedDownloads
-    prefs.sleepChimeEnabled = s.sleepChimeEnabled
-    prefs.defaultPlaybackSpeed = s.defaultPlaybackSpeed
-    prefs.podcastDefaultSpeed = s.podcastDefaultSpeed
-    prefs.oshoDefaultSpeed = s.oshoDefaultSpeed
-    prefs.headsetSeekInsteadOfNext = s.headsetSeekInsteadOfNext
-    prefs.streamQualityMode = s.streamQualityMode
-    prefs.continuousPlayEnabled = s.continuousPlayEnabled
-    prefs.skipBackSec = s.skipBackSec
-    prefs.skipForwardSec = s.skipForwardSec
-    prefs.libraryTabKey = s.libraryTabKey
-    prefs.libraryGridView = s.libraryGridView
-    prefs.librarySortKey = s.librarySortKey
-    prefs.loudnessMode = s.loudnessMode
-    prefs.eqPresetName = s.eqPresetName
-    if (s.eqBandsDb.size == 5) prefs.eqBandsDb = s.eqBandsDb
-    if (s.eqBandsDb10.size == 10) prefs.eqBandsDb10 = s.eqBandsDb10
-    prefs.autoEqDeviceName = s.autoEqDeviceName.ifBlank { null }
-    prefs.trimSilenceMode = s.trimSilenceMode
-    prefs.sponsorBlockEnabled = s.sponsorBlockEnabled
-    prefs.sponsorBlockCategories =
-      s.sponsorBlockCategories.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
-    prefs.deArrowEnabled = s.deArrowEnabled
-    prefs.subtitleTextSizeSp = s.subtitleTextSizeSp
-    prefs.subtitleBgAlpha = s.subtitleBgAlpha
-    prefs.waveformScrubberEnabled = s.waveformScrubberEnabled
-    prefs.videoSubtitlesEnabled = s.videoSubtitlesEnabled
-    prefs.largerMiniPlayerVideo = s.largerMiniPlayerVideo
-    prefs.pipEnabled = s.pipEnabled
-    prefs.liveCapsuleEnabled = s.liveCapsuleEnabled
-    prefs.preferVideoMode = s.preferVideoMode
-    prefs.autoNormalizeSources = s.autoNormalizeSources
-    prefs.crossfadeSeconds = s.crossfadeSeconds
-    prefs.sleepFadeOutSeconds = s.sleepFadeOutSeconds
-    prefs.rememberPerSeriesSpeed = s.rememberPerSeriesSpeed
-    prefs.downloadQualityMode = s.downloadQualityMode
-    prefs.pinnedSearchQueries = s.pinnedSearchQueries
-    if (s.hasCompletedOnboarding) {
-      prefs.hasCompletedOnboarding = true
-    }
-    prefs.onboardingLanguage = s.onboardingLanguage
-    prefs.onboardingThemesCsv = s.onboardingThemesCsv
-    prefs.onboardingAttentionMs = s.onboardingAttentionMs
-    prefs.onboardingFormatsCsv = s.onboardingFormatsCsv
-    prefs.explorationRatioMode = s.explorationRatioMode
-    prefs.wifiGenreSweepsEnabled = s.wifiGenreSweepsEnabled
-    if (s.hiddenHomeShelvesCsv.isNotBlank()) {
-      context
-        .getSharedPreferences(prefs.prefsName, Context.MODE_PRIVATE)
-        .edit()
-        .putString("hidden_home_shelves", s.hiddenHomeShelvesCsv)
-        .apply()
+    prefs.editBatch {
+      putBoolean("smart_rewind", s.smartRewindEnabled)
+      putBoolean("shake_sleep", s.shakeToExtendSleepEnabled)
+      putBoolean("centered_mono", s.centeredMonoEnabled)
+      putBoolean("output_aware_clarity", s.outputAwareClarityEnabled)
+      val preset =
+        runCatching { ClarityPreset.valueOf(s.lastClarityPreset) }.getOrDefault(ClarityPreset.OFF)
+      putString("last_clarity_preset", preset.name)
+      putBoolean("wifi_auto_dl_next2", s.wifiAutoDownloadNext2)
+      putBoolean("auto_cleanup_dl", s.autoCleanupCompletedDownloads)
+      putBoolean("sleep_chime", s.sleepChimeEnabled)
+      putFloat("default_speed", s.defaultPlaybackSpeed)
+      putFloat("podcast_default_speed", s.podcastDefaultSpeed)
+      putFloat("osho_default_speed", s.oshoDefaultSpeed)
+      putBoolean("headset_seek_instead_of_next", s.headsetSeekInsteadOfNext)
+      putString("stream_quality", s.streamQualityMode)
+      putBoolean("continuous_play", s.continuousPlayEnabled)
+      putInt("skip_back_sec", s.skipBackSec)
+      putInt("skip_forward_sec", s.skipForwardSec)
+      putString("library_tab_key", s.libraryTabKey)
+      putBoolean("library_grid_view", s.libraryGridView)
+      putString("library_sort_key", s.librarySortKey)
+      putString("loudness_mode", s.loudnessMode)
+      putString("eq_preset_name", s.eqPresetName)
+      if (s.eqBandsDb.size == 5) {
+        putString(
+          "eq_bands_csv",
+          s.eqBandsDb.map { it.coerceIn(-12f, 12f) }.joinToString(","),
+        )
+      }
+      if (s.eqBandsDb10.size == 10) {
+        val padded = s.eqBandsDb10.map { it.coerceIn(-12f, 12f) }
+        putString("eq_bands_10_csv", padded.joinToString(","))
+        putString(
+          "eq_bands_csv",
+          listOf(padded[1], padded[3], padded[5], padded[7], padded[9]).joinToString(","),
+        )
+      }
+      if (s.autoEqDeviceName.isBlank()) remove("autoeq_device_name")
+      else putString("autoeq_device_name", s.autoEqDeviceName)
+      putString("trim_silence_mode", s.trimSilenceMode)
+      putBoolean("sponsor_block_enabled", s.sponsorBlockEnabled)
+      putString(
+        "sponsor_block_categories",
+        s.sponsorBlockCategories
+          .split(",")
+          .map { it.trim() }
+          .filter { it.isNotBlank() }
+          .toSet()
+          .joinToString(","),
+      )
+      putBoolean("dearrow_enabled", s.deArrowEnabled)
+      putFloat("subtitle_text_size_sp", s.subtitleTextSizeSp.coerceIn(12f, 28f))
+      putFloat("subtitle_bg_alpha", s.subtitleBgAlpha.coerceIn(0f, 0.95f))
+      putBoolean("waveform_scrubber_enabled", s.waveformScrubberEnabled)
+      putBoolean("video_subtitles_enabled", s.videoSubtitlesEnabled)
+      putBoolean("larger_mini_player_video", s.largerMiniPlayerVideo)
+      putBoolean("pip_enabled", s.pipEnabled)
+      putBoolean("live_capsule_enabled", s.liveCapsuleEnabled)
+      putBoolean("prefer_video_mode", s.preferVideoMode)
+      putBoolean("auto_normalize_sources", s.autoNormalizeSources)
+      putInt("crossfade_sec", s.crossfadeSeconds.coerceIn(0, 8))
+      putInt("sleep_fade_out_sec", s.sleepFadeOutSeconds.coerceIn(0, 30))
+      putBoolean("remember_per_series_speed", s.rememberPerSeriesSpeed)
+      putString("download_quality_mode", s.downloadQualityMode)
+      putString(
+        "pinned_search_queries_v2",
+        s.pinnedSearchQueries.distinct().joinToString("\u001F"),
+      )
+      if (s.hasCompletedOnboarding) {
+        putBoolean("has_completed_onboarding", true)
+      }
+      putString("onboarding_language", s.onboardingLanguage)
+      putString("onboarding_themes_csv", s.onboardingThemesCsv)
+      putLong("onboarding_attention_ms", s.onboardingAttentionMs)
+      putString("onboarding_formats_csv", s.onboardingFormatsCsv)
+      putString("rec_exploration_mode", s.explorationRatioMode)
+      putBoolean("wifi_genre_sweeps_enabled", s.wifiGenreSweepsEnabled)
+      if (s.hiddenHomeShelvesCsv.isNotBlank()) {
+        putString("hidden_home_shelves", s.hiddenHomeShelvesCsv)
+      }
     }
   }
 
@@ -1664,7 +1750,42 @@ class CloudSyncEngine(
     const val TYPE_PLAYER_SNAPSHOT = "player_snapshot"
     const val TYPE_PROFILE = "profile"
 
+    const val PROGRESS_PUSH_DEBOUNCE_MS = 120_000L
     private const val WATERMARK_OVERLAP_MS = 300_000L
+
+    /**
+     * Determines whether a queued outbox mutation should trigger an immediate [CloudSyncWorker]
+     * run. Routine [TYPE_PROGRESS] writes are debounced to [PROGRESS_PUSH_DEBOUNCE_MS] (2 min)
+     * unless [forceImmediate] is set (e.g., pause, seek, track change, `ON_STOP`).
+     */
+    internal fun shouldEnqueueSyncWorkerForMutation(
+      entityType: String,
+      forceImmediate: Boolean,
+      nowMs: Long,
+      lastProgressEnqueueMs: Long,
+    ): Boolean {
+      if (forceImmediate || entityType != TYPE_PROGRESS) return true
+      return lastProgressEnqueueMs <= 0L || (nowMs - lastProgressEnqueueMs) >= PROGRESS_PUSH_DEBOUNCE_MS
+    }
+
+    /**
+     * Returns true if a remote pull should invalidate the Home recommendation cache. Routine
+     * playback progress updates should NOT trigger a Home wipe/reload.
+     */
+    internal fun requiredOutboxTableKeys(pendingTypes: Set<String>): Set<String> =
+      pendingTypes.intersect(
+        setOf(
+          TYPE_SAVED_SERIES,
+          TYPE_FOLLOWED_CHANNEL,
+          TYPE_BOOKMARK,
+          TYPE_PIN,
+          TYPE_SERIES_PREFS,
+          TYPE_DISLIKED,
+          TYPE_GENRE_WEIGHT,
+          TYPE_SEARCH_HISTORY,
+          TYPE_DOWNLOAD_META,
+        )
+      )
 
     fun bookmarkKey(episodeSlug: String, timestampMs: Long): String =
       "${episodeSlug}::${timestampMs}"

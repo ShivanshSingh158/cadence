@@ -25,6 +25,12 @@ interface ProgressDao {
   @Query("SELECT * FROM playback_progress ORDER BY lastPlayedAt DESC LIMIT 1")
   suspend fun getMostRecentProgress(): PlaybackProgressEntity?
 
+  @Query("SELECT * FROM playback_progress ORDER BY lastPlayedAt DESC LIMIT :limit")
+  suspend fun getRecentProgress(limit: Int): List<PlaybackProgressEntity>
+
+  @Query("SELECT EXISTS(SELECT 1 FROM playback_progress LIMIT 1)")
+  suspend fun hasAnyProgress(): Boolean
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertProgress(progress: PlaybackProgressEntity)
 

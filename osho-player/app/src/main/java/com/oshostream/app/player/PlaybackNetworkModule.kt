@@ -59,23 +59,67 @@ object PlaybackNetworkModule {
   }
 
   /**
-   * Bounded background pool for Up Next `/next`, Chapters/About, Transcripts, Storyboards,
-   * SponsorBlock, watchtime pings, and speculative prewarms.
+   * Dedicated pool for user-initiated browse calls: Search, Channel/Series/Playlist open, and active
+   * user Transcript/About requests. Isolated from background feeds and playback resolution.
+   */
+  val interactiveBrowseHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .dns(ResilientDns)
+      .dispatcher(
+        Dispatcher().apply {
+          maxRequests = 12
+          maxRequestsPerHost = 4
+        }
+      )
+      .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+      .retryOnConnectionFailure(true)
+      .connectTimeout(5, TimeUnit.SECONDS)
+      .readTimeout(10, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .build()
+  }
+
+  /**
+   * Bounded background pool for ChannelSyncWorker, CloudSyncEngine, Up Next `/next`, Chapters/About,
+   * Transcripts, Storyboards, SponsorBlock, watchtime pings, and speculative prewarms (tagged with
+   * [TAG_PREWARM] so [cancelSpeculativePrewarms] can cancel them immediately).
    */
   val backgroundEnrichmentHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .dns(ResilientDns)
       .dispatcher(
         Dispatcher().apply {
-          maxRequests = 16
-          maxRequestsPerHost = 5
+          maxRequests = 8
+          maxRequestsPerHost = 2
         }
       )
-      .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+      .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
       .retryOnConnectionFailure(true)
       .connectTimeout(5, TimeUnit.SECONDS)
       .readTimeout(10, TimeUnit.SECONDS)
       .followRedirects(true)
+      .build()
+  }
+
+  /**
+   * Dedicated pool exclusively for offline downloads so large transfers never starve playback,
+   * resolver, or interactive browse lanes. Attaches YouTube CDN headers to prevent 403 rejections.
+   */
+  val downloadHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .dns(ResilientDns)
+      .dispatcher(
+        Dispatcher().apply {
+          maxRequests = 6
+          maxRequestsPerHost = 2
+        }
+      )
+      .connectionPool(ConnectionPool(4, 5, TimeUnit.MINUTES))
+      .retryOnConnectionFailure(true)
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
       .build()
   }
 
@@ -85,6 +129,7 @@ object PlaybackNetworkModule {
    */
   fun cancelSpeculativePrewarms() {
     cancelTaggedCalls(backgroundEnrichmentHttpClient, TAG_PREWARM)
+    cancelTaggedCalls(interactiveBrowseHttpClient, TAG_PREWARM)
     cancelTaggedCalls(playbackHttpClient, TAG_PREWARM)
   }
 

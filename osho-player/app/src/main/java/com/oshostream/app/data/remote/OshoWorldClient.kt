@@ -9,6 +9,7 @@ import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.SeriesDetailResult
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -17,7 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -68,14 +71,15 @@ class OshoWorldClient(
     sharedBaseHttpClient
       .newBuilder()
       .cache(okhttp3.Cache(File(context.cacheDir, "oshoworld_http_cache"), 20L * 1024L * 1024L))
-      .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(25, TimeUnit.SECONDS)
       .build()
 
   private val json = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true
   }
+
+  private val buildIdMutex = Mutex()
+  private val sitemapMutex = Mutex()
 
   @Volatile private var cachedBuildId: String? = null
 
@@ -85,6 +89,12 @@ class OshoWorldClient(
 
   companion object {
     private val dohJson = Json { ignoreUnknownKeys = true }
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val SERIES_NUM_SUFFIX_REGEX = Regex("-\\d+-\\d+$")
+    private val TRAILING_NUM_SUFFIX_REGEX = Regex("-\\d+$")
+    private val TRAILING_NUM_CAPTURE_REGEX = Regex("-(\\d+)$")
+    private val HTML_BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
 
     private fun defaultHttpClient(context: Context): OkHttpClient =
       OkHttpClient.Builder()
@@ -194,19 +204,22 @@ class OshoWorldClient(
   suspend fun getBuildId(forceRefresh: Boolean = false): String =
     withContext(Dispatchers.IO) {
       if (!forceRefresh && cachedBuildId != null) return@withContext cachedBuildId!!
-      val html = getString(BASE_URL)
-      val matcher = Pattern.compile("\"buildId\":\"([^\"]+)\"").matcher(html)
-      val buildId =
-        if (matcher.find()) {
-          matcher.group(1)!!
-        } else {
-          val scriptMatcher =
-            Pattern.compile("/_next/static/([^/]+)/_buildManifest\\.js").matcher(html)
-          if (scriptMatcher.find()) scriptMatcher.group(1)!!
-          else throw IllegalStateException("Could not resolve Osho World buildId")
-        }
-      cachedBuildId = buildId
-      buildId
+      buildIdMutex.withLock {
+        if (!forceRefresh && cachedBuildId != null) return@withLock cachedBuildId!!
+        val html = getString(BASE_URL)
+        val matcher = Pattern.compile("\"buildId\":\"([^\"]+)\"").matcher(html)
+        val buildId =
+          if (matcher.find()) {
+            matcher.group(1)!!
+          } else {
+            val scriptMatcher =
+              Pattern.compile("/_next/static/([^/]+)/_buildManifest\\.js").matcher(html)
+            if (scriptMatcher.find()) scriptMatcher.group(1)!!
+            else throw IllegalStateException("Could not resolve Osho World buildId")
+          }
+        cachedBuildId = buildId
+        buildId
+      }
     }
 
   private suspend fun fetchNextData(slug: String): JsonObject =
@@ -219,7 +232,8 @@ class OshoWorldClient(
           getString(url)
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+          if (e !is IOException && e !is IllegalStateException) throw e
           buildId = getBuildId(forceRefresh = true)
           getString("$BASE_URL/_next/data/$buildId/$cleanSlug.json")
         }
@@ -291,38 +305,46 @@ class OshoWorldClient(
   suspend fun getSitemapSlugs(forceRefresh: Boolean = false): List<String> =
     withContext(Dispatchers.IO) {
       if (!forceRefresh && cachedSitemapSlugs != null) return@withContext cachedSitemapSlugs!!
-      val cacheFile = File(context.filesDir, SITEMAP_CACHE_FILE)
-      if (
-        !forceRefresh &&
-          cacheFile.exists() &&
-          System.currentTimeMillis() - cacheFile.lastModified() < SITEMAP_MAX_AGE_MS
-      ) {
-        val lines = cacheFile.readLines().filter { it.isNotBlank() }
-        if (lines.isNotEmpty()) {
-          cachedSitemapSlugs = lines
-          return@withContext lines
+      sitemapMutex.withLock {
+        if (!forceRefresh && cachedSitemapSlugs != null) return@withLock cachedSitemapSlugs!!
+        val cacheFile = File(context.filesDir, SITEMAP_CACHE_FILE)
+        if (
+          !forceRefresh &&
+            cacheFile.exists() &&
+            System.currentTimeMillis() - cacheFile.lastModified() < SITEMAP_MAX_AGE_MS
+        ) {
+          val lines = cacheFile.readLines().filter { it.isNotBlank() }
+          if (lines.isNotEmpty()) {
+            cachedSitemapSlugs = lines
+            return@withLock lines
+          }
         }
-      }
 
-      val xml = getString("$BASE_URL/sitemap.xml")
-      val matcher = Pattern.compile("<loc>https://oshoworld\\.com/+([^<]+)</loc>").matcher(xml)
-      val slugs = mutableListOf<String>()
-      while (matcher.find()) {
-        val s = matcher.group(1)?.trim()?.trimEnd('/') ?: continue
-        if (s.isNotBlank()) slugs.add(s)
+        val xml = getString("$BASE_URL/sitemap.xml")
+        val matcher = Pattern.compile("<loc>https://oshoworld\\.com/+([^<]+)</loc>").matcher(xml)
+        val slugs = mutableListOf<String>()
+        while (matcher.find()) {
+          val s = matcher.group(1)?.trim()?.trimEnd('/') ?: continue
+          if (s.isNotBlank()) slugs.add(s)
+        }
+        if (slugs.isNotEmpty()) {
+          val tmpFile = File(context.filesDir, "$SITEMAP_CACHE_FILE.tmp")
+          tmpFile.writeText(slugs.joinToString("\n"))
+          if (!tmpFile.renameTo(cacheFile)) {
+            cacheFile.writeText(slugs.joinToString("\n"))
+            tmpFile.delete()
+          }
+          cachedSitemapSlugs = slugs
+        }
+        slugs
       }
-      if (slugs.isNotEmpty()) {
-        cacheFile.writeText(slugs.joinToString("\n"))
-        cachedSitemapSlugs = slugs
-      }
-      slugs
     }
 
   suspend fun searchCatalog(query: String, language: String = "all"): List<DiscourseSeries> =
     withContext(Dispatchers.IO) {
       val q = query.trim().lowercase()
       if (q.isBlank()) return@withContext emptyList()
-      val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+      val tokens = q.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
 
       // 1. Instant search across all 309 bundled series (title, slug, episode titles)
       val bundledMatches =
@@ -360,7 +382,7 @@ class OshoWorldClient(
             !lower.startsWith("product/") &&
               !lower.startsWith("wp-content/") &&
               tokens.all { lower.contains(it) } &&
-              (lower.contains("-by-osho") || Regex("-\\d+-\\d+$").containsMatchIn(lower))
+              (lower.contains("-by-osho") || SERIES_NUM_SUFFIX_REGEX.containsMatchIn(lower))
           }
           .take(25)
           .map { slug ->
@@ -380,12 +402,16 @@ class OshoWorldClient(
     withContext(Dispatchers.IO) {
       val sevenDaysMs = 7L * 24 * 60 * 60 * 1000L
       val cachedSeries = dao?.getSeriesCache(seriesSlug)
-      val cachedEpisodes = dao?.getEpisodesForSeries(seriesSlug).orEmpty()
-      if (
-        cachedSeries != null &&
-          cachedEpisodes.isNotEmpty() &&
-          System.currentTimeMillis() - cachedSeries.lastSyncedAt < sevenDaysMs
-      ) {
+      val cachedEpisodes =
+        if (
+          cachedSeries != null &&
+            System.currentTimeMillis() - cachedSeries.lastSyncedAt < sevenDaysMs
+        ) {
+          dao?.getEpisodesForSeries(seriesSlug).orEmpty()
+        } else {
+          emptyList()
+        }
+      if (cachedSeries != null && cachedEpisodes.isNotEmpty()) {
         return@withContext SeriesDetailResult(
           series =
             DiscourseSeries(
@@ -574,14 +600,15 @@ class OshoWorldClient(
     val episodes = initialEpisodes.toMutableList()
     if (total > episodes.size && episodes.isNotEmpty()) {
       val firstEpSlug = episodes.first().slug
-      val basePrefix = firstEpSlug.replace(Regex("-\\d+$"), "")
-      val padWidth = Regex("-(\\d+)$").find(firstEpSlug)?.groupValues?.get(1)?.length ?: 2
+      val basePrefix = firstEpSlug.replace(TRAILING_NUM_SUFFIX_REGEX, "")
+      val padWidth = TRAILING_NUM_CAPTURE_REGEX.find(firstEpSlug)?.groupValues?.get(1)?.length ?: 2
       val existingSlugs = episodes.map { it.slug }.toMutableSet()
 
       val sitemapSlugs = runCatching { getSitemapSlugs() }.getOrDefault(emptyList())
+      val exactPrefixRegex = Regex("^${Regex.escape(basePrefix)}-\\d+$")
       val matchedFromSitemap =
         sitemapSlugs.filter {
-          it.startsWith("$basePrefix-") && Regex("^${Regex.escape(basePrefix)}-\\d+$").matches(it)
+          it.startsWith("$basePrefix-") && exactPrefixRegex.matches(it)
         }
 
       if (matchedFromSitemap.isNotEmpty()) {
@@ -638,6 +665,7 @@ class OshoWorldClient(
     seriesSlug: String,
     seriesTitle: String,
     fallbackIndex: Int = 1,
+    persistImmediately: Boolean = true,
   ): DiscourseEpisode =
     withContext(Dispatchers.IO) {
       val cached = dao?.getEpisodeCache(episodeSlug)
@@ -665,23 +693,25 @@ class OshoWorldClient(
       val parsed = parseAudioData(audioData, seriesSlug, seriesTitle, fallbackIndex)
       val finalEp =
         if (parsed.imageUrl.isNullOrBlank()) parsed.copy(imageUrl = cached?.imageUrl) else parsed
-      dao?.upsertEpisodes(
-        listOf(
-          EpisodeCacheEntity(
-            slug = finalEp.slug,
-            seriesSlug = finalEp.seriesSlug,
-            seriesTitle = finalEp.seriesTitle,
-            title = finalEp.title,
-            episodeIndex = finalEp.index,
-            durationText = finalEp.durationText,
-            durationMs = finalEp.durationMs,
-            audioUrl = finalEp.audioUrl,
-            imageUrl = finalEp.imageUrl,
-            description = finalEp.description,
-            language = finalEp.language,
+      if (persistImmediately) {
+        dao?.upsertEpisodes(
+          listOf(
+            EpisodeCacheEntity(
+              slug = finalEp.slug,
+              seriesSlug = finalEp.seriesSlug,
+              seriesTitle = finalEp.seriesTitle,
+              title = finalEp.title,
+              episodeIndex = finalEp.index,
+              durationText = finalEp.durationText,
+              durationMs = finalEp.durationMs,
+              audioUrl = finalEp.audioUrl,
+              imageUrl = finalEp.imageUrl,
+              description = finalEp.description,
+              language = finalEp.language,
+            )
           )
         )
-      )
+      }
       finalEp
     }
 
@@ -707,7 +737,14 @@ class OshoWorldClient(
             async {
               sem.withPermit {
                 runCatching {
-                  val fetched = fetchEpisodeDetail(ep.slug, seriesSlug, ep.seriesTitle, ep.index)
+                  val fetched =
+                    fetchEpisodeDetail(
+                      episodeSlug = ep.slug,
+                      seriesSlug = seriesSlug,
+                      seriesTitle = ep.seriesTitle,
+                      fallbackIndex = ep.index,
+                      persistImmediately = false,
+                    )
                   if (fetched.audioUrl.isNotBlank()) {
                     val enriched =
                       if (fetched.imageUrl.isNullOrBlank()) fetched.copy(imageUrl = ep.imageUrl)
@@ -721,8 +758,49 @@ class OshoWorldClient(
           .awaitAll()
       }
       if (resolvedBySlug.isNotEmpty()) {
+        val d = dao
+        if (d != null) {
+          val existingBySlug = d.getEpisodesForSeries(seriesSlug).associateBy { it.slug }
+          val toUpsert =
+            resolvedBySlug.values.mapNotNull { ep ->
+              val prev = existingBySlug[ep.slug]
+              val candidate =
+                EpisodeCacheEntity(
+                  slug = ep.slug,
+                  seriesSlug = ep.seriesSlug,
+                  seriesTitle = ep.seriesTitle,
+                  title = ep.title,
+                  episodeIndex = ep.index,
+                  durationText = ep.durationText,
+                  durationMs = ep.durationMs,
+                  audioUrl = ep.audioUrl,
+                  imageUrl = ep.imageUrl ?: prev?.imageUrl,
+                  description = ep.description.ifBlank { prev?.description ?: "" },
+                  language = ep.language,
+                  heatMarkersJson = prev?.heatMarkersJson ?: "",
+                  storyboardSpec = prev?.storyboardSpec ?: "",
+                )
+              if (
+                prev != null &&
+                  prev.audioUrl == candidate.audioUrl &&
+                  prev.durationMs == candidate.durationMs &&
+                  prev.durationText == candidate.durationText &&
+                  prev.episodeIndex == candidate.episodeIndex &&
+                  prev.imageUrl == candidate.imageUrl &&
+                  prev.description == candidate.description &&
+                  prev.title == candidate.title
+              ) {
+                null
+              } else {
+                candidate
+              }
+            }
+          toUpsert.chunked(20).forEach { chunk ->
+            runCatching { d.upsertEpisodes(chunk) }
+          }
+        }
         val merged = episodes.map { resolvedBySlug[it.slug] ?: it }
-        onBatchUpdated(merged)
+        withContext(Dispatchers.Main.immediate) { onBatchUpdated(merged) }
       }
     }
 
@@ -740,8 +818,8 @@ class OshoWorldClient(
     val desc =
       obj
         .str("description")
-        ?.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-        ?.replace(Regex("<[^>]+>"), "")
+        ?.replace(HTML_BR_REGEX, "\n")
+        ?.replace(HTML_TAG_REGEX, "")
         ?.trim() ?: ""
     val lang = obj.str("language") ?: "hindi"
     val index = slug.substringAfterLast("-").toIntOrNull() ?: fallbackIndex

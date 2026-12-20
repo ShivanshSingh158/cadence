@@ -32,8 +32,19 @@ object ResilientDns : Dns {
   private const val MIN_DOH_TTL_MS = 60_000L
   private const val MAX_DOH_TTL_MS = 1800_000L
 
+  private const val MAX_CACHE_ENTRIES = 256
+  private const val LOOKUP_STRIPE_COUNT = 32
   private val dohJson = Json { ignoreUnknownKeys = true }
-  private val cache = ConcurrentHashMap<String, DnsCacheEntry>()
+  private val cacheLock = Any()
+  private val cache =
+    object : LinkedHashMap<String, DnsCacheEntry>(64, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DnsCacheEntry>?): Boolean =
+        size > MAX_CACHE_ENTRIES
+    }
+  private val lookupLocks = Array(LOOKUP_STRIPE_COUNT) { Any() }
+
+  private fun lockForHost(hostname: String): Any =
+    lookupLocks[(hostname.hashCode() and Int.MAX_VALUE) and (LOOKUP_STRIPE_COUNT - 1)]
 
   // Pooled client using direct bootstrap DNS to avoid recursive DoH lookups.
   private val dohHttpClient: OkHttpClient by lazy {
@@ -47,42 +58,51 @@ object ResilientDns : Dns {
 
   override fun lookup(hostname: String): List<InetAddress> {
     val now = System.currentTimeMillis()
-    cache[hostname]?.let { entry ->
+    getCached(hostname)?.let { entry ->
       if (now < entry.expiresAtMs && entry.addrs.isNotEmpty()) return entry.addrs
     }
 
-    val systemResolved =
-      try {
-        Dns.SYSTEM.lookup(hostname)
-          .filter { !it.isAnyLocalAddress && !it.isLoopbackAddress }
-          .sortedBy { if (it is Inet4Address) 0 else 1 }
-      } catch (_: UnknownHostException) {
-        emptyList()
+    synchronized(lockForHost(hostname)) {
+      val recheckNow = System.currentTimeMillis()
+      getCached(hostname)?.let { entry ->
+        if (recheckNow < entry.expiresAtMs && entry.addrs.isNotEmpty()) return entry.addrs
       }
 
-    if (systemResolved.isNotEmpty()) {
-      putCached(hostname, systemResolved, now + DEFAULT_SYSTEM_TTL_MS)
-      return systemResolved
-    }
+      val systemResolved =
+        try {
+          Dns.SYSTEM.lookup(hostname)
+            .filter { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+            .sortedBy { if (it is Inet4Address) 0 else 1 }
+        } catch (_: UnknownHostException) {
+          emptyList()
+        }
 
-    cache[hostname]?.let { entry ->
-      if (now < entry.expiresAtMs + STALE_FALLBACK_MAX_MS && entry.addrs.isNotEmpty()) {
-        return entry.addrs
+      if (systemResolved.isNotEmpty()) {
+        putCached(hostname, systemResolved, recheckNow + DEFAULT_SYSTEM_TTL_MS)
+        return systemResolved
       }
-    }
 
-    val dohResult = resolveViaDoh(hostname)
-    if (dohResult != null && dohResult.first.isNotEmpty()) {
-      putCached(hostname, dohResult.first, now + dohResult.second)
-      return dohResult.first
-    }
+      getCached(hostname)?.let { entry ->
+        if (recheckNow < entry.expiresAtMs + STALE_FALLBACK_MAX_MS && entry.addrs.isNotEmpty()) {
+          return entry.addrs
+        }
+      }
 
-    throw UnknownHostException("Unable to resolve host \"$hostname\"")
+      val dohResult = resolveViaDoh(hostname)
+      if (dohResult != null && dohResult.first.isNotEmpty()) {
+        putCached(hostname, dohResult.first, recheckNow + dohResult.second)
+        return dohResult.first
+      }
+
+      throw UnknownHostException("Unable to resolve host \"$hostname\"")
+    }
   }
 
+  private fun getCached(hostname: String): DnsCacheEntry? =
+    synchronized(cacheLock) { cache[hostname] }
+
   private fun putCached(hostname: String, addrs: List<InetAddress>, expiresAtMs: Long) {
-    if (cache.size > 256) cache.clear()
-    cache[hostname] = DnsCacheEntry(addrs, expiresAtMs)
+    synchronized(cacheLock) { cache[hostname] = DnsCacheEntry(addrs, expiresAtMs) }
   }
 
   private fun resolveViaDoh(hostname: String): Pair<List<InetAddress>, Long>? {

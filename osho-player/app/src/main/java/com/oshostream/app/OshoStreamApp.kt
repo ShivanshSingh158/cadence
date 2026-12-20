@@ -56,12 +56,17 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       OshoWorldClient(
         this@OshoStreamApp,
         database.oshoDao(),
-        com.oshostream.app.player.PlaybackNetworkModule.backgroundEnrichmentHttpClient,
+        com.oshostream.app.player.PlaybackNetworkModule.interactiveBrowseHttpClient,
+      )
+    }
+    val podcastRssClient: com.oshostream.app.data.remote.PodcastRssClient by lazy {
+      com.oshostream.app.data.remote.PodcastRssClient(
+        com.oshostream.app.player.PlaybackNetworkModule.backgroundEnrichmentHttpClient
       )
     }
     val youtubeClient: YouTubeSpokenClient by lazy {
       YouTubeSpokenClient(
-        httpClient = oshoClient.httpClient,
+        httpClient = com.oshostream.app.player.PlaybackNetworkModule.interactiveBrowseHttpClient,
         prefs = preferences,
         dao = database.oshoDao(),
         diskCache = diskCache,
@@ -87,7 +92,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
     }
     val discoveryRepository: DiscoveryCandidateRepository by lazy {
       DiscoveryCandidateRepository(
-        httpClient = oshoClient.httpClient,
+        httpClient = com.oshostream.app.player.PlaybackNetworkModule.backgroundEnrichmentHttpClient,
         diskCache = diskCache,
         prefs = preferences,
         bundledSeedJsonProvider = {
@@ -105,6 +110,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
         youtubeClient,
         preferences,
         discoveryRepository,
+        rssClient = podcastRssClient,
       )
     }
     val cloudSyncEngine: CloudSyncEngine by lazy {
@@ -114,6 +120,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
         preferences,
         profileManager,
         authSessionManager,
+        database = database,
       )
     }
   }
@@ -128,7 +135,11 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       .build()
   }
 
+  @Volatile private var authSessionInitialized = false
+  private val lastNetworkSyncEnqueueAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+
   val authSessionManager: AuthSessionManager by lazy {
+    authSessionInitialized = true
     AuthSessionManager(this@OshoStreamApp, authHttpClient)
   }
 
@@ -167,6 +178,9 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
 
   val oshoClient: OshoWorldClient
     get() = currentSession().oshoClient
+
+  val podcastRssClient: com.oshostream.app.data.remote.PodcastRssClient
+    get() = currentSession().podcastRssClient
 
   val youtubeClient: YouTubeSpokenClient
     get() = currentSession().youtubeClient
@@ -225,11 +239,11 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       .dns(com.oshostream.app.data.remote.ResilientDns)
       .dispatcher(
         Dispatcher().apply {
-          maxRequests = 96
-          maxRequestsPerHost = 32
+          maxRequests = 24
+          maxRequestsPerHost = 8
         }
       )
-      .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+      .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
       .retryOnConnectionFailure(true)
       .connectTimeout(4, TimeUnit.SECONDS)
       .readTimeout(10, TimeUnit.SECONDS)
@@ -245,23 +259,10 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       com.oshostream.app.data.local.ChannelSyncWorker.schedulePeriodic(this@OshoStreamApp)
       com.oshostream.app.data.local.CloudSyncWorker.schedulePeriodic(this@OshoStreamApp)
     }
-    // Preconnect DNS + HTTP/2 sockets to thumbnail CDNs & cloud backend so lookups start warm
+    // Lightweight DNS-only pre-resolve for critical hosts (no sequential HEAD probe burst).
     appInitScope.launch(Dispatchers.IO) {
-      listOf(
-          "raw.githubusercontent.com",
-          "i.ytimg.com",
-          "yt3.ggpht.com",
-          "www.youtube.com",
-          "rjehzqrubwrenyctfjcf.supabase.co",
-        )
-        .forEach { host ->
+      listOf("i.ytimg.com", "www.youtube.com").forEach { host ->
         runCatching { com.oshostream.app.data.remote.ResilientDns.lookup(host) }
-        if (host != "rjehzqrubwrenyctfjcf.supabase.co") {
-          runCatching {
-            val req = Request.Builder().url("https://$host/").head().build()
-            imageHttpClient.newCall(req).execute().close()
-          }
-        }
       }
     }
   }
@@ -282,32 +283,31 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
           NetworkStatus.METERED
         }
       }
+      fun maybeEnqueueNetworkSync() {
+        if (!authSessionInitialized) return
+        val now = System.currentTimeMillis()
+        val prev = lastNetworkSyncEnqueueAtMs.get()
+        if (now - prev < 10_000L) return
+        if (!lastNetworkSyncEnqueueAtMs.compareAndSet(prev, now)) return
+        val state = authSessionManager.authState.value
+        if (state.status == com.oshostream.app.data.local.AuthStatus.SIGNED_IN && state.isConfigured) {
+          com.oshostream.app.data.local.CloudSyncWorker.enqueueOneShot(this@OshoStreamApp)
+        }
+      }
       _networkStatus.value = computeStatus()
       cm.registerDefaultNetworkCallback(
         object : ConnectivityManager.NetworkCallback() {
           override fun onAvailable(network: Network) {
             _networkStatus.value = computeStatus()
-            if (
-              authSessionManager.authState.value.status ==
-                com.oshostream.app.data.local.AuthStatus.SIGNED_IN &&
-                authSessionManager.authState.value.isConfigured
-            ) {
-              com.oshostream.app.data.local.CloudSyncWorker.enqueueOneShot(this@OshoStreamApp)
-            }
+            maybeEnqueueNetworkSync()
           }
 
           override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val prev = _networkStatus.value
             val next = computeStatus()
             _networkStatus.value = next
-            if (
-              prev == NetworkStatus.NOT_CONNECTED &&
-                next != NetworkStatus.NOT_CONNECTED &&
-                authSessionManager.authState.value.status ==
-                  com.oshostream.app.data.local.AuthStatus.SIGNED_IN &&
-                authSessionManager.authState.value.isConfigured
-            ) {
-              com.oshostream.app.data.local.CloudSyncWorker.enqueueOneShot(this@OshoStreamApp)
+            if (prev == NetworkStatus.NOT_CONNECTED && next != NetworkStatus.NOT_CONNECTED) {
+              maybeEnqueueNetworkSync()
             }
           }
 
@@ -324,7 +324,7 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       .okHttpClient(imageHttpClient)
       .allowHardware(true)
       .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-      .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.28).build() }
+      .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.18).build() }
       .diskCache {
         DiskCache.Builder()
           .directory(File(cacheDir, "coil_image_cache"))

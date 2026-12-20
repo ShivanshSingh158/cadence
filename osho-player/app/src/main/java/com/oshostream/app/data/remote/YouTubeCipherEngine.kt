@@ -104,9 +104,17 @@ class YouTubeCipherEngine(
         size > 512
     }
   private val sigCache = ConcurrentHashMap<String, String>()
+  private val rhinoLock = Any()
+  private val compiledScripts = HashMap<String, org.mozilla.javascript.Script>(4)
 
   @Volatile private var cachedBundle: SolverBundle? = loadFromPrefs()
   @Volatile private var lastFetchFailureMs: Long = 0L
+
+  private fun clearCompiledCaches() {
+    synchronized(nParamCacheLock) { nParamCache.clear() }
+    sigCache.clear()
+    synchronized(rhinoLock) { compiledScripts.clear() }
+  }
 
   private fun loadFromPrefs(): SolverBundle? {
     val hash = prefs?.getString(PREF_PLAYER_HASH, null)?.takeIf { it.isNotBlank() } ?: return null
@@ -134,8 +142,7 @@ class YouTubeCipherEngine(
     val bundle = compileBundle(playerHash, playerJsSource)
     cachedBundle = bundle
     lastFetchFailureMs = 0L
-    synchronized(nParamCacheLock) { nParamCache.clear() }
-    sigCache.clear()
+    clearCompiledCaches()
   }
 
   suspend fun getSignatureTimestamp(): Int {
@@ -173,8 +180,7 @@ class YouTubeCipherEngine(
       if (fetched != null) {
         cachedBundle = fetched
         persistBundle(fetched)
-        synchronized(nParamCacheLock) { nParamCache.clear() }
-        sigCache.clear()
+        clearCompiledCaches()
         lastFetchFailureMs = 0L
         fetched
       } else {
@@ -276,7 +282,7 @@ class YouTubeCipherEngine(
     sigCache[cacheKey]?.let {
       return it
     }
-    val evaluated = evaluateJsEntrypoint(snippet, "__cadenceSig", sig) ?: return null
+    val evaluated = evaluateJsEntrypoint(bundle.playerHash, snippet, "__cadenceSig", sig) ?: return null
     if (sigCache.size >= 256) sigCache.clear()
     sigCache[cacheKey] = evaluated
     return evaluated
@@ -290,26 +296,40 @@ class YouTubeCipherEngine(
       ?.let {
         return it
       }
-    val evaluated = evaluateJsEntrypoint(snippet, "__cadenceN", nToken) ?: return null
+    val evaluated = evaluateJsEntrypoint(bundle.playerHash, snippet, "__cadenceN", nToken) ?: return null
     synchronized(nParamCacheLock) { nParamCache[cacheKey] = evaluated }
     return evaluated
   }
 
-  private fun evaluateJsEntrypoint(script: String, fnName: String, arg: String): String? =
-    runCatching {
-        val cx = boundedContextFactory.enterContext()
-        try {
-          val scope: Scriptable = cx.initSafeStandardObjects()
-          cx.evaluateString(scope, script, fnName, 1, null)
-          val fnObj = scope.get(fnName, scope) as? RhinoFunction ?: return null
-          val result = fnObj.call(cx, scope, scope, arrayOf(arg))
-          val str = RhinoContext.toString(result)
-          str.takeIf { it.isNotBlank() && it != "undefined" && it != "null" }
-        } finally {
-          RhinoContext.exit()
+  private fun evaluateJsEntrypoint(
+    playerHash: String,
+    script: String,
+    fnName: String,
+    arg: String,
+  ): String? =
+    synchronized(rhinoLock) {
+      runCatching {
+          val cx = boundedContextFactory.enterContext()
+          try {
+            val entryKey = "$playerHash:$fnName:${script.hashCode()}"
+            val compiled =
+              compiledScripts[entryKey]
+                ?: cx.compileString(script, fnName, 1, null).also {
+                  if (compiledScripts.size >= 8) compiledScripts.clear()
+                  compiledScripts[entryKey] = it
+                }
+            val scope: Scriptable = cx.initSafeStandardObjects()
+            compiled.exec(cx, scope)
+            val fnObj = scope.get(fnName, scope) as? RhinoFunction ?: return null
+            val result = fnObj.call(cx, scope, scope, arrayOf(arg))
+            val str = RhinoContext.toString(result)
+            str.takeIf { it.isNotBlank() && it != "undefined" && it != "null" }
+          } finally {
+            RhinoContext.exit()
+          }
         }
-      }
-      .getOrNull()
+        .getOrNull()
+    }
 
   private fun extractSigSnippet(js: String): String? {
     val fnName =

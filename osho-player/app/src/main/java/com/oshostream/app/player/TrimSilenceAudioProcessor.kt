@@ -25,7 +25,7 @@ class TrimSilenceAudioProcessor : BaseAudioProcessor() {
   @Volatile var suspendForVideo: Boolean = false
 
   private val totalTrimmedFrames = AtomicLong(0L)
-  private var currentSampleRate = 44_100
+  @Volatile private var currentSampleRate = 44_100
   private var currentChannels = 2
   private var bytesPerSample = 4
 
@@ -91,7 +91,7 @@ class TrimSilenceAudioProcessor : BaseAudioProcessor() {
     if (remaining == 0) return
 
     val frameBytes = bytesPerSample * currentChannels
-    if (!isEnabled() || frameBytes <= 0) {
+    if (mode == TrimSilenceMode.OFF || suspendForVideo || frameBytes <= 0) {
       val out = replaceOutputBuffer(remaining)
       out.put(inputBuffer)
       out.flip()

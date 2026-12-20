@@ -2426,11 +2426,10 @@ class RecommendationEngine(
   private val youtubeClient: YouTubeSpokenClient,
   private val prefs: OshoPreferences? = null,
   private val discoveryRepository: DiscoveryCandidateRepository? = null,
+  private val rssClient: PodcastRssClient = PodcastRssClient(client.httpClient),
 ) {
   fun similarSlugsForSeries(slug: String): List<String> =
     discoveryRepository?.similarSlugsForSeries(slug).orEmpty()
-
-  private val rssClient = PodcastRssClient(client.httpClient)
 
   @Volatile private var cachedQueueProfileKey: String = ""
   @Volatile private var cachedQueueProfileTsMs: Long = 0L

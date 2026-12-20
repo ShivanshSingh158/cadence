@@ -84,6 +84,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -488,57 +489,77 @@ fun AnimatedEqualizerBars(
   modifier: Modifier = Modifier,
 ) {
   val reducedMotion = LocalReducedMotion.current
-  val heights =
-    if (isPlaying && !reducedMotion) {
-      val inf = rememberInfiniteTransition(label = "eq_bars")
-      val bar1 by
-        inf.animateFloat(
-          initialValue = 0.28f,
-          targetValue = 0.95f,
-          animationSpec =
-            infiniteRepeatable(tween(410, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-          label = "eq1",
-        )
-      val bar2 by
-        inf.animateFloat(
-          initialValue = 0.92f,
-          targetValue = 0.34f,
-          animationSpec =
-            infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-          label = "eq2",
-        )
-      val bar3 by
-        inf.animateFloat(
-          initialValue = 0.42f,
-          targetValue = 0.88f,
-          animationSpec =
-            infiniteRepeatable(tween(360, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-          label = "eq3",
-        )
-      listOf(bar1, bar2, bar3)
-    } else if (isPlaying) {
-      listOf(0.55f, 0.88f, 0.65f)
-    } else {
-      listOf(0.32f, 0.56f, 0.38f)
-    }
-  Row(
-    modifier = modifier.height(14.dp),
-    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-    verticalAlignment = Alignment.Bottom,
-  ) {
-    heights.forEach { frac ->
-      Box(
-        modifier =
-          Modifier.width(3.dp)
-            .height(14.dp)
-            .graphicsLayer {
-              scaleY = frac
-              transformOrigin = TransformOrigin(0.5f, 1f)
-            }
-            .clip(RoundedCornerShape(50))
-            .background(color)
+  val lifecycleState by
+    androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+  val animate =
+    isPlaying &&
+      !reducedMotion &&
+      lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+  val bar1State: androidx.compose.runtime.State<Float>
+  val bar2State: androidx.compose.runtime.State<Float>
+  val bar3State: androidx.compose.runtime.State<Float>
+  if (animate) {
+    val inf = rememberInfiniteTransition(label = "eq_bars")
+    bar1State =
+      inf.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.95f,
+        animationSpec =
+          infiniteRepeatable(tween(410, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eq1",
       )
-    }
+    bar2State =
+      inf.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 0.34f,
+        animationSpec =
+          infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eq2",
+      )
+    bar3State =
+      inf.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0.88f,
+        animationSpec =
+          infiniteRepeatable(tween(360, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eq3",
+      )
+  } else {
+    val f1 = if (isPlaying) 0.55f else 0.32f
+    val f2 = if (isPlaying) 0.88f else 0.56f
+    val f3 = if (isPlaying) 0.65f else 0.38f
+    bar1State = remember(f1) { androidx.compose.runtime.mutableFloatStateOf(f1) }
+    bar2State = remember(f2) { androidx.compose.runtime.mutableFloatStateOf(f2) }
+    bar3State = remember(f3) { androidx.compose.runtime.mutableFloatStateOf(f3) }
+  }
+
+  Canvas(modifier = modifier.width(14.dp).height(14.dp)) {
+    val barW = 3.dp.toPx()
+    val gap = 2.5.dp.toPx()
+    val radius = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f, barW * 0.5f)
+    val maxH = size.height
+    val h1 = (maxH * bar1State.value).coerceAtLeast(barW)
+    val h2 = (maxH * bar2State.value).coerceAtLeast(barW)
+    val h3 = (maxH * bar3State.value).coerceAtLeast(barW)
+    drawRoundRect(
+      color = color,
+      topLeft = androidx.compose.ui.geometry.Offset(0f, maxH - h1),
+      size = androidx.compose.ui.geometry.Size(barW, h1),
+      cornerRadius = radius,
+    )
+    drawRoundRect(
+      color = color,
+      topLeft = androidx.compose.ui.geometry.Offset(barW + gap, maxH - h2),
+      size = androidx.compose.ui.geometry.Size(barW, h2),
+      cornerRadius = radius,
+    )
+    drawRoundRect(
+      color = color,
+      topLeft = androidx.compose.ui.geometry.Offset((barW + gap) * 2f, maxH - h3),
+      size = androidx.compose.ui.geometry.Size(barW, h3),
+      cornerRadius = radius,
+    )
   }
 }
 

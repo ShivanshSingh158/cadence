@@ -17,6 +17,7 @@ import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.remote.OshoWorldClient
 import com.oshostream.app.data.remote.YouTubeSpokenClient
 import com.oshostream.app.player.ExoCacheProvider
+import com.oshostream.app.player.PlaybackNetworkModule
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -297,7 +298,7 @@ class DownloadHelper(
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
             .header("Range", "bytes=0-0")
             .build()
-        val call = client.httpClient.newCall(req)
+        val call = PlaybackNetworkModule.downloadHttpClient.newCall(req)
         activeCalls[episodeSlug] = call
         call.execute().use { resp ->
           if (!resp.isSuccessful && resp.code != 206) return@use -1L
@@ -339,7 +340,9 @@ class DownloadHelper(
     }
     val networkBytesCounter = AtomicLong(0L)
     val trackedCallFactory =
-      Call.Factory { req -> client.httpClient.newCall(req).also { activeCalls[episodeSlug] = it } }
+      Call.Factory { req ->
+        PlaybackNetworkModule.downloadHttpClient.newCall(req).also { activeCalls[episodeSlug] = it }
+      }
     val dataSource =
       ExoCacheProvider.buildDownloadPromotionDataSource(
         context = context,
@@ -413,7 +416,7 @@ class DownloadHelper(
       reqBuilder.header("Range", "bytes=$existingBytes-")
     }
 
-    val call = client.httpClient.newCall(reqBuilder.build())
+    val call = PlaybackNetworkModule.downloadHttpClient.newCall(reqBuilder.build())
     activeCalls[episodeSlug] = call
     call.execute().use { resp ->
       if (!resp.isSuccessful && resp.code != 206) throw IllegalStateException("HTTP ${resp.code}")

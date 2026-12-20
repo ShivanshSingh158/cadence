@@ -1042,6 +1042,44 @@ object SpokenContentPurityGate {
     return count
   }
 
+  private data class TrackEvalKey(
+    val title: String,
+    val uploader: String,
+    val descriptionHead: String,
+    val tags: List<String>,
+    val youtubeCategory: String,
+    val durationMs: Long,
+    val episodeCount: Int,
+    val chaptersCount: Int,
+    val isOshoSource: Boolean,
+    val isAudiobookContext: Boolean,
+    val isTrustedTier0: Boolean,
+    val bypassUserChoiceFilter: Boolean,
+    val isSearchOrShowContext: Boolean,
+  )
+
+  private val evaluateTrackCacheLock = Any()
+  private val evaluateTrackCache =
+    object : LinkedHashMap<TrackEvalKey, PurityEvaluation>(512, 0.75f, true) {
+      override fun removeEldestEntry(
+        eldest: MutableMap.MutableEntry<TrackEvalKey, PurityEvaluation>?
+      ): Boolean = size > 512
+    }
+
+  private val AGE_MINUTE_REGEX = Regex("""(\d+)\s+minute""")
+  private val AGE_HOUR_REGEX = Regex("""(\d+)\s+hour""")
+  private val AGE_DAY_REGEX = Regex("""(\d+)\s+day""")
+  private val AGE_WEEK_REGEX = Regex("""(\d+)\s+week""")
+  private val AGE_MONTH_REGEX = Regex("""(\d+)\s+month""")
+  private val AGE_YEAR_REGEX = Regex("""(\d+)\s+year""")
+  private val AGE_DATE_FORMATTERS =
+    listOf(
+      DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH),
+      DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH),
+      DateTimeFormatter.ofPattern("EEE, d MMM uuuu", Locale.ENGLISH),
+    )
+  private val AGE_MONTH_DAY_FORMATTER = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+
   fun evaluateTrack(
     title: String,
     uploader: String = "",
@@ -1057,9 +1095,71 @@ object SpokenContentPurityGate {
     bypassUserChoiceFilter: Boolean = false,
     isSearchOrShowContext: Boolean = false,
   ): PurityEvaluation {
+    // Archive discourse series/episodes bypass YouTube slop gates cleanly without polluting the LRU cache
+    if (isOshoSource) {
+      return PurityEvaluation(
+        verdict = PurityVerdict.CLEAN_PHILOSOPHY_DISCOURSE,
+        spokenQualityScore = 1.0f,
+        isHeroEligible = true,
+        reason = "Curated archive discourse",
+      )
+    }
     val cleanTitle = title.trim()
     val cleanUploader = uploader.trim()
     val cleanDesc = description.take(1500).trim()
+    val tagsSnapshot = if (tags.isEmpty()) emptyList() else tags.toList()
+    val cacheKey =
+      TrackEvalKey(
+        title = cleanTitle,
+        uploader = cleanUploader,
+        descriptionHead = cleanDesc,
+        tags = tagsSnapshot,
+        youtubeCategory = youtubeCategory,
+        durationMs = durationMs,
+        episodeCount = episodeCount,
+        chaptersCount = chaptersCount,
+        isOshoSource = isOshoSource,
+        isAudiobookContext = isAudiobookContext,
+        isTrustedTier0 = isTrustedTier0,
+        bypassUserChoiceFilter = bypassUserChoiceFilter,
+        isSearchOrShowContext = isSearchOrShowContext,
+      )
+    synchronized(evaluateTrackCacheLock) { evaluateTrackCache[cacheKey] }?.let { return it }
+    val evaluated =
+      evaluateTrackUncached(
+        cleanTitle = cleanTitle,
+        cleanUploader = cleanUploader,
+        cleanDesc = cleanDesc,
+        tags = tagsSnapshot,
+        youtubeCategory = youtubeCategory,
+        durationMs = durationMs,
+        episodeCount = episodeCount,
+        chaptersCount = chaptersCount,
+        isOshoSource = isOshoSource,
+        isAudiobookContext = isAudiobookContext,
+        isTrustedTier0 = isTrustedTier0,
+        bypassUserChoiceFilter = bypassUserChoiceFilter,
+        isSearchOrShowContext = isSearchOrShowContext,
+      )
+    synchronized(evaluateTrackCacheLock) { evaluateTrackCache[cacheKey] = evaluated }
+    return evaluated
+  }
+
+  private fun evaluateTrackUncached(
+    cleanTitle: String,
+    cleanUploader: String,
+    cleanDesc: String,
+    tags: List<String>,
+    youtubeCategory: String,
+    durationMs: Long,
+    episodeCount: Int,
+    chaptersCount: Int,
+    isOshoSource: Boolean,
+    isAudiobookContext: Boolean,
+    isTrustedTier0: Boolean,
+    bypassUserChoiceFilter: Boolean,
+    isSearchOrShowContext: Boolean,
+  ): PurityEvaluation {
     val durationSec = if (durationMs > 0L) durationMs / 1000L else 0L
     val normTitle = cleanTitle.lowercase(Locale.ENGLISH)
     val normUploader = cleanUploader.lowercase(Locale.ENGLISH)
@@ -1702,10 +1802,10 @@ object SpokenContentPurityGate {
         .removePrefix("published ")
         .trim()
     if (lower == "just now") return 0L
-    Regex("""(\d+)\s+minute""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_MINUTE_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return 0L
     }
-    Regex("""(\d+)\s+hour""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_HOUR_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return it.coerceAtLeast(0L)
     }
     runCatching {
@@ -1741,16 +1841,16 @@ object SpokenContentPurityGate {
       return 0L
     }
     if (lower == "yesterday") return 1L
-    Regex("""(\d+)\s+day""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_DAY_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return it.coerceAtLeast(0L)
     }
-    Regex("""(\d+)\s+week""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_WEEK_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return (it * 7L).coerceAtLeast(0L)
     }
-    Regex("""(\d+)\s+month""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_MONTH_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return (it * 30L).coerceAtLeast(0L)
     }
-    Regex("""(\d+)\s+year""").find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
+    AGE_YEAR_REGEX.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let {
       return (it * 365L).coerceAtLeast(0L)
     }
 
@@ -1760,13 +1860,7 @@ object SpokenContentPurityGate {
       ?.let { date ->
         return ChronoUnit.DAYS.between(date, today).coerceAtLeast(0L)
       }
-    val formats =
-      listOf(
-        DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH),
-        DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH),
-        DateTimeFormatter.ofPattern("EEE, d MMM uuuu", Locale.ENGLISH),
-      )
-    for (fmt in formats) {
+    for (fmt in AGE_DATE_FORMATTERS) {
       runCatching { LocalDate.parse(raw, fmt) }
         .getOrNull()
         ?.let { date ->
@@ -1774,7 +1868,7 @@ object SpokenContentPurityGate {
         }
     }
     runCatching {
-        val md = java.time.MonthDay.parse(raw, DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+        val md = java.time.MonthDay.parse(raw, AGE_MONTH_DAY_FORMATTER)
         var candidate = md.atYear(today.year)
         if (candidate.isAfter(today)) candidate = md.atYear(today.year - 1)
         ChronoUnit.DAYS.between(candidate, today).coerceAtLeast(0L)

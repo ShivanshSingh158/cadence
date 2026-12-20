@@ -53,6 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -740,41 +742,50 @@ fun AuthFlowOverlay(
 @Composable
 private fun CadenceLivingWaveformStage(modifier: Modifier = Modifier) {
   val reducedMotion = LocalReducedMotion.current
-  val (phase, haloScale) =
-    if (!reducedMotion) {
-      val infiniteTransition = rememberInfiniteTransition(label = "cadenceWave")
-      val p by
-        infiniteTransition.animateFloat(
-          initialValue = 0f,
-          targetValue = (2f * PI).toFloat(),
-          animationSpec =
-            infiniteRepeatable(
-              animation = tween(durationMillis = 2800, easing = LinearEasing),
-              repeatMode = RepeatMode.Restart,
-            ),
-          label = "wavePhase",
-        )
-      val hs by
-        infiniteTransition.animateFloat(
-          initialValue = 0.94f,
-          targetValue = 1.07f,
-          animationSpec =
-            infiniteRepeatable(
-              animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-              repeatMode = RepeatMode.Reverse,
-            ),
-          label = "haloScale",
-        )
-      p to hs
-    } else {
-      0f to 1f
-    }
+  val lifecycleState by
+    androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+  val animate =
+    !reducedMotion && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+  val phaseState: State<Float>
+  val haloScaleState: State<Float>
+  if (animate) {
+    val infiniteTransition = rememberInfiniteTransition(label = "cadenceWave")
+    phaseState =
+      infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+          ),
+        label = "wavePhase",
+      )
+    haloScaleState =
+      infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.07f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "haloScale",
+      )
+  } else {
+    phaseState = remember { mutableFloatStateOf(0f) }
+    haloScaleState = remember { mutableFloatStateOf(1f) }
+  }
 
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Box(
       modifier =
         Modifier.size(164.dp)
-          .scale(haloScale)
+          .graphicsLayer {
+            val s = haloScaleState.value
+            scaleX = s
+            scaleY = s
+          }
           .clip(CircleShape)
           .border(0.8.dp, OshoColors.TopSpecularRim, CircleShape)
           .background(Brush.radialGradient(colors = listOf(Color(0x16FFFFFF), Color.Transparent)))
@@ -786,17 +797,21 @@ private fun CadenceLivingWaveformStage(modifier: Modifier = Modifier) {
       modifier = Modifier.size(116.dp),
     ) {
       val weights = remember {
-        listOf(0.45f, 0.72f, 0.96f, 0.68f, 1.0f, 0.78f, 0.56f, 0.84f, 0.42f)
+        floatArrayOf(0.45f, 0.72f, 0.96f, 0.68f, 1.0f, 0.78f, 0.56f, 0.84f, 0.42f)
       }
       Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+        val phase = phaseState.value
         val count = weights.size
         val gapPx = 5.dp.toPx()
         val barWidthPx = ((size.width - gapPx * (count - 1)) / count).coerceAtLeast(1f)
         val radiusPx = barWidthPx * 0.5f
         val corner = androidx.compose.ui.geometry.CornerRadius(radiusPx, radiusPx)
-        weights.forEachIndexed { idx, base ->
+        val baseBarH = 14.dp.toPx()
+        val ampBarH = 42.dp.toPx()
+        for (idx in 0 until count) {
+          val base = weights[idx]
           val wave = 0.38f + 0.62f * ((sin(phase + idx * 0.72f) + 1f) * 0.5f)
-          val barHeightPx = (14.dp.toPx() + 42.dp.toPx() * base * wave).coerceAtMost(size.height)
+          val barHeightPx = (baseBarH + ampBarH * base * wave).coerceAtMost(size.height)
           val barAlpha = 0.55f + 0.45f * wave
           val x = idx * (barWidthPx + gapPx)
           val y = (size.height - barHeightPx) * 0.5f
@@ -1188,3 +1203,113 @@ private fun authTextFieldColors() =
     unfocusedLabelColor = OshoColors.TextSecondary,
     cursorColor = Color.White,
   )
+
+@Composable
+fun SetNewPasswordSheet(
+  onUpdatePassword: suspend (newPassword: String) -> SupabaseSimpleOutcome,
+  onDismiss: () -> Unit,
+) {
+  val scope = rememberCoroutineScope()
+  var newPassword by remember { mutableStateOf("") }
+  var confirmPassword by remember { mutableStateOf("") }
+  var showPassword by remember { mutableStateOf(false) }
+  var isBusy by remember { mutableStateOf(false) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+
+  fun submit() {
+    if (newPassword.length < 6) {
+      errorMessage = "Password must be at least 6 characters"
+      return
+    }
+    if (newPassword != confirmPassword) {
+      errorMessage = "Passwords do not match"
+      return
+    }
+    errorMessage = null
+    isBusy = true
+    scope.launch {
+      when (val res = onUpdatePassword(newPassword)) {
+        is SupabaseSimpleOutcome.Success -> onDismiss()
+        is SupabaseSimpleOutcome.Error -> errorMessage = res.message
+      }
+      isBusy = false
+    }
+  }
+
+  OshoBottomSheet(
+    title = "Set new password",
+    subtitle = "Choose a new password for your Cadence account.",
+    onDismiss = { if (!isBusy) onDismiss() },
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      OutlinedTextField(
+        value = newPassword,
+        onValueChange = {
+          newPassword = it
+          errorMessage = null
+        },
+        label = { Text("New password") },
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, tint = OshoColors.TextSecondary) },
+        trailingIcon = {
+          IconButton(onClick = { showPassword = !showPassword }) {
+            Icon(
+              imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+              contentDescription = if (showPassword) "Hide password" else "Show password",
+              tint = OshoColors.TextSecondary,
+            )
+          }
+        },
+        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+        colors = authTextFieldColors(),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+      OutlinedTextField(
+        value = confirmPassword,
+        onValueChange = {
+          confirmPassword = it
+          errorMessage = null
+        },
+        label = { Text("Confirm new password") },
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, tint = OshoColors.TextSecondary) },
+        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (!isBusy) submit() }),
+        colors = authTextFieldColors(),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+      AuthBannerMessages(errorMessage = errorMessage, infoMessage = null)
+      Spacer(Modifier.height(4.dp))
+      Button(
+        onClick = { if (!isBusy) submit() },
+        enabled = !isBusy,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+      ) {
+        if (isBusy) {
+          CircularProgressIndicator(
+            color = Color.Black,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+          )
+        } else {
+          Text("Update password", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        }
+      }
+      TextButton(
+        onClick = { if (!isBusy) onDismiss() },
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+      ) {
+        Text("Skip for now", color = OshoColors.TextSecondary, fontSize = 13.sp)
+      }
+    }
+  }
+}

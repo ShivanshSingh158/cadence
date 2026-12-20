@@ -38,6 +38,7 @@ sealed interface SupabaseAuthOutcome {
   data class Authenticated(
     val session: SupabaseAuthSession,
     val emailConfirmationRequired: Boolean = false,
+    val isRecovery: Boolean = false,
   ) : SupabaseAuthOutcome
 
   data class VerificationSent(val message: String) : SupabaseAuthOutcome
@@ -180,10 +181,11 @@ class SupabaseClient(
       if (cleaned.isBlank()) return@withContext SupabaseAuthOutcome.Error("Empty link")
 
       // 1. Direct callback URI fragment/query already containing access_token
-      parseSessionFromCallbackString(cleaned)?.let { partial ->
+      parseCallbackResult(cleaned)?.let { (partial, isRecovery) ->
         val user = fetchCurrentUser(partial.accessToken)
         return@withContext SupabaseAuthOutcome.Authenticated(
-          partial.copy(user = user ?: partial.user)
+          session = partial.copy(user = user ?: partial.user),
+          isRecovery = isRecovery,
         )
       }
 
@@ -198,10 +200,11 @@ class SupabaseClient(
               noRedirectClient.newCall(req).execute().use { resp ->
                 val location = resp.header("Location").orEmpty()
                 if (location.isNotBlank()) {
-                  parseSessionFromCallbackString(location)?.let { partial ->
+                  parseCallbackResult(location)?.let { (partial, isRecovery) ->
                     val user = fetchCurrentUser(partial.accessToken)
                     return@runCatching SupabaseAuthOutcome.Authenticated(
-                      partial.copy(user = user ?: partial.user)
+                      session = partial.copy(user = user ?: partial.user),
+                      isRecovery = isRecovery,
                     )
                   }
                 }
@@ -218,7 +221,7 @@ class SupabaseClient(
       SupabaseAuthOutcome.Error("Unrecognized verification link")
     }
 
-  private fun parseSessionFromCallbackString(uriOrFragment: String): SupabaseAuthSession? {
+  private fun parseCallbackResult(uriOrFragment: String): Pair<SupabaseAuthSession, Boolean>? {
     val part = uriOrFragment.substringAfter('#', uriOrFragment.substringAfter('?', ""))
     if (part.isBlank() || !part.contains("access_token=")) return null
     val params =
@@ -233,13 +236,14 @@ class SupabaseClient(
     val accessToken = params["access_token"].orEmpty()
     val refreshToken = params["refresh_token"].orEmpty()
     val expiresIn = params["expires_in"]?.toLongOrNull() ?: 3600L
+    val isRecovery = params["type"].equals("recovery", ignoreCase = true)
     if (accessToken.isBlank()) return null
     return SupabaseAuthSession(
       accessToken = accessToken,
       refreshToken = refreshToken,
       expiresInSec = expiresIn,
       expiresAtEpochSec = (System.currentTimeMillis() / 1000L) + expiresIn,
-    )
+    ) to isRecovery
   }
 
   private fun fetchCurrentUser(accessToken: String): SupabaseUserDto? {
@@ -272,12 +276,32 @@ class SupabaseClient(
       val bodyObj = buildJsonObject { put("email", email.trim()) }
       val req =
         Request.Builder()
-          .url("${baseUrl()}/auth/v1/recover")
+          .url("${baseUrl()}/auth/v1/recover?redirect_to=$AUTH_CALLBACK_URI")
           .header("apikey", anonKey())
           .header("Content-Type", "application/json")
           .post(bodyObj.toString().toRequestBody(jsonMediaType))
           .build()
       executeSimpleRequest(req, "Password reset instructions sent to ${email.trim()}")
+    }
+
+  suspend fun updatePassword(accessToken: String, newPassword: String): SupabaseSimpleOutcome =
+    withContext(Dispatchers.IO) {
+      if (!isConfigured)
+        return@withContext SupabaseSimpleOutcome.Error("Supabase URL/Key not configured yet")
+      if (accessToken.isBlank())
+        return@withContext SupabaseSimpleOutcome.Error("Session expired — request a new reset link")
+      if (newPassword.length < 6)
+        return@withContext SupabaseSimpleOutcome.Error("Password must be at least 6 characters")
+      val bodyObj = buildJsonObject { put("password", newPassword) }
+      val req =
+        Request.Builder()
+          .url("${baseUrl()}/auth/v1/user")
+          .header("apikey", anonKey())
+          .header("Authorization", "Bearer $accessToken")
+          .header("Content-Type", "application/json")
+          .put(bodyObj.toString().toRequestBody(jsonMediaType))
+          .build()
+      executeSimpleRequest(req, "Password updated successfully")
     }
 
   suspend fun refreshSession(refreshToken: String): SupabaseAuthOutcome =

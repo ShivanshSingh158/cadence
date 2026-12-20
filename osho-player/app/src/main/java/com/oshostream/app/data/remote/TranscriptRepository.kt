@@ -9,7 +9,12 @@ import com.oshostream.app.data.model.SyncWord
 import com.oshostream.app.data.model.SyncedTranscript
 import com.oshostream.app.data.model.TranscriptProvenance
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -47,6 +52,7 @@ class TranscriptRepository(
     ignoreUnknownKeys = true
     coerceInputValues = true
   }
+  private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val memoryCacheLock = Any()
   private val memoryCache =
     object : LinkedHashMap<String, SyncedTranscript>(24, 0.75f, true) {
@@ -54,12 +60,35 @@ class TranscriptRepository(
         eldest: MutableMap.MutableEntry<String, SyncedTranscript>?
       ): Boolean = size > 24
     }
+  private val negativeCache =
+    object : LinkedHashMap<String, Long>(128, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+        size > 256
+    }
+  private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<SyncedTranscript?>>()
 
   private fun getCachedMemory(slug: String): SyncedTranscript? =
     synchronized(memoryCacheLock) { memoryCache[slug] }
 
   private fun putCachedMemory(slug: String, transcript: SyncedTranscript) {
-    synchronized(memoryCacheLock) { memoryCache[slug] = transcript }
+    synchronized(memoryCacheLock) {
+      negativeCache.remove(slug)
+      memoryCache[slug] = transcript
+    }
+  }
+
+  internal fun isNegativelyCached(slug: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+    synchronized(memoryCacheLock) {
+      val cachedAt = negativeCache[slug] ?: return false
+      if (nowMs - cachedAt >= NEGATIVE_CACHE_TTL_MS) {
+        negativeCache.remove(slug)
+        return false
+      }
+      true
+    }
+
+  internal fun putNegativeCache(slug: String, nowMs: Long = System.currentTimeMillis()) {
+    synchronized(memoryCacheLock) { negativeCache[slug] = nowMs }
   }
 
   suspend fun getTranscript(
@@ -70,94 +99,122 @@ class TranscriptRepository(
       getCachedMemory(episode.slug)?.let { cached ->
         if (cached.lines.isNotEmpty() && cached.provenance.isVerified) return@withContext cached
       }
-
-      dao?.getTranscriptCache(episode.slug)?.let { row ->
-        runCatching {
-          val origin =
-            runCatching { TranscriptProvenance.valueOf(row.sourceOrigin) }
-              .getOrElse {
-                when {
-                  row.isWordAligned -> TranscriptProvenance.WORD_ALIGNED
-                  YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) ->
-                    TranscriptProvenance.OFFICIAL_CAPTIONS
-                  else -> TranscriptProvenance.GENERATED_NOTES
-                }
-              }
-          if (!origin.isVerified) return@let
-          val lines: List<SyncLine> = json.decodeFromString(row.linesJson)
-          if (lines.isNotEmpty()) {
-            val t =
-              SyncedTranscript(
-                episodeSlug = row.episodeSlug,
-                isWordAligned = row.isWordAligned,
-                lines = lines,
-                provenance = origin,
-              )
-            putCachedMemory(episode.slug, t)
-            return@withContext t
-          }
-        }
+      if (isNegativelyCached(episode.slug)) {
+        return@withContext null
       }
 
-      // 1. Check exact RTX-4050 word-aligned .sync.json in external/internal transcripts folder
-      val extFile = File(context.getExternalFilesDir(null), "transcripts/${episode.slug}.sync.json")
-      val intFile = File(context.filesDir, "transcripts/${episode.slug}.sync.json")
-      val localFile =
-        when {
-          extFile.exists() -> extFile
-          intFile.exists() -> intFile
-          else -> null
-        }
-
-      if (localFile != null) {
-        parseSyncJson(localFile.readText(), episode.slug)?.let {
-          putCachedMemory(episode.slug, it)
-          return@withContext it
-        }
+      // Single-flight deduplication for concurrent transcript requests on the same episode.
+      val ownDeferred = CompletableDeferred<SyncedTranscript?>()
+      val existingFlight = inFlightRequests.putIfAbsent(episode.slug, ownDeferred)
+      if (existingFlight != null) {
+        return@withContext existingFlight.await()
       }
 
-      // 2. Check bundled assets/transcripts/<slug>.sync.json if present
-      val assetText =
-        runCatching {
-            context.assets.open("transcripts/${episode.slug}.sync.json").bufferedReader().use {
-              it.readText()
-            }
-          }
-          .getOrNull()
-      if (assetText != null) {
-        parseSyncJson(assetText, episode.slug)?.let {
-          putCachedMemory(episode.slug, it)
-          return@withContext it
+      try {
+        val result = loadTranscriptInternal(episode)
+        if (result == null) {
+          putNegativeCache(episode.slug)
         }
+        ownDeferred.complete(result)
+        result
+      } catch (e: Throwable) {
+        ownDeferred.completeExceptionally(e)
+        throw e
+      } finally {
+        inFlightRequests.remove(episode.slug, ownDeferred)
       }
-
-      // 3. YouTube WebVTT Closed Captions (podcasts, lectures & audiobooks)
-      val isYt =
-        YouTubeSpokenClient.isYouTubeSlug(episode.slug) || episode.audioUrl.startsWith("ytv:")
-      if (isYt && youtubeClient != null) {
-        val ytRef = episode.audioUrl.ifBlank { episode.slug }
-        val vttText = runCatching { youtubeClient.fetchBestSubtitleVtt(ytRef) }.getOrNull()
-        if (!vttText.isNullOrBlank()) {
-          val vttLines = parseWebVtt(vttText)
-          if (vttLines.isNotEmpty()) {
-            val synced =
-              SyncedTranscript(
-                episodeSlug = episode.slug,
-                isWordAligned = false,
-                lines = vttLines,
-                provenance = TranscriptProvenance.OFFICIAL_CAPTIONS,
-              )
-            putCachedMemory(episode.slug, synced)
-            persistTranscript(episode, synced)
-            return@withContext synced
-          }
-        }
-      }
-
-      // Description-only metadata belongs in About/notes and must never masquerade as timed
-      // transcript or captions.
-      null
     }
+
+  private suspend fun loadTranscriptInternal(episode: DiscourseEpisode): SyncedTranscript? {
+    dao?.getTranscriptCache(episode.slug)?.let { row ->
+      runCatching {
+        val origin =
+          runCatching { TranscriptProvenance.valueOf(row.sourceOrigin) }
+            .getOrElse {
+              when {
+                row.isWordAligned -> TranscriptProvenance.WORD_ALIGNED
+                YouTubeSpokenClient.isYouTubeSlug(row.episodeSlug) ->
+                  TranscriptProvenance.OFFICIAL_CAPTIONS
+                else -> TranscriptProvenance.GENERATED_NOTES
+              }
+            }
+        if (!origin.isVerified) return@let
+        val lines: List<SyncLine> = json.decodeFromString(row.linesJson)
+        if (lines.isNotEmpty()) {
+          val t =
+            SyncedTranscript(
+              episodeSlug = row.episodeSlug,
+              isWordAligned = row.isWordAligned,
+              lines = lines,
+              provenance = origin,
+            )
+          putCachedMemory(episode.slug, t)
+          return t
+        }
+      }
+    }
+
+    // 1. Check exact RTX-4050 word-aligned .sync.json in external/internal transcripts folder
+    val extFile = File(context.getExternalFilesDir(null), "transcripts/${episode.slug}.sync.json")
+    val intFile = File(context.filesDir, "transcripts/${episode.slug}.sync.json")
+    val localFile =
+      when {
+        extFile.exists() -> extFile
+        intFile.exists() -> intFile
+        else -> null
+      }
+
+    if (localFile != null) {
+      parseSyncJson(localFile.readText(), episode.slug)?.let {
+        putCachedMemory(episode.slug, it)
+        return it
+      }
+    }
+
+    // 2. Check bundled assets/transcripts/<slug>.sync.json if present
+    val assetText =
+      runCatching {
+          context.assets.open("transcripts/${episode.slug}.sync.json").bufferedReader().use {
+            it.readText()
+          }
+        }
+        .getOrNull()
+    if (assetText != null) {
+      parseSyncJson(assetText, episode.slug)?.let {
+        putCachedMemory(episode.slug, it)
+        return it
+      }
+    }
+
+    // 3. YouTube WebVTT Closed Captions (podcasts, lectures & audiobooks)
+    val isYt =
+      YouTubeSpokenClient.isYouTubeSlug(episode.slug) || episode.audioUrl.startsWith("ytv:")
+    val ytClient = youtubeClient
+    if (isYt && ytClient != null) {
+      val ytRef = episode.audioUrl.ifBlank { episode.slug }
+      val vttText = runCatching { ytClient.fetchBestSubtitleVtt(ytRef) }.getOrNull()
+      if (!vttText.isNullOrBlank()) {
+        val vttLines = parseWebVtt(vttText)
+        if (vttLines.isNotEmpty()) {
+          val synced =
+            SyncedTranscript(
+              episodeSlug = episode.slug,
+              isWordAligned = false,
+              lines = vttLines,
+              provenance = TranscriptProvenance.OFFICIAL_CAPTIONS,
+            )
+          putCachedMemory(episode.slug, synced)
+          // Persist off the UI return critical path.
+          bgScope.launch { persistTranscript(episode, synced) }
+          return synced
+        }
+      }
+    }
+
+    // Description-only metadata belongs in About/notes and must never masquerade as timed
+    // transcript or captions.
+    return null
+  }
 
   private suspend fun persistTranscript(episode: DiscourseEpisode, t: SyncedTranscript) {
     val d = dao ?: return
@@ -202,6 +259,20 @@ class TranscriptRepository(
       }
     val result = transcript.copy(lines = before + updatedTail)
     putCachedMemory(transcript.episodeSlug, result)
+    val d = dao
+    if (d != null) {
+      bgScope.launch {
+        runCatching {
+          val existing = d.getTranscriptCache(transcript.episodeSlug) ?: return@runCatching
+          d.upsertTranscriptCache(
+            existing.copy(
+              linesJson = json.encodeToString(result.lines),
+              cachedAt = System.currentTimeMillis(),
+            )
+          )
+        }
+      }
+    }
     return result
   }
 
@@ -232,12 +303,16 @@ class TranscriptRepository(
   }
 
   companion object {
+    const val NEGATIVE_CACHE_TTL_MS = 6L * 3600_000L
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val INLINE_VTT_TAG_REGEX = Regex("""<((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})>""")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val VTT_TIME_RANGE_REGEX =
       Regex("""(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}""")
     private val SENTENCE_SPLIT_REGEX = Regex("(?<=[।.!?])\\s+|\\n+")
+
+    private fun isClauseEndChar(c: Char?): Boolean =
+      c == '.' || c == '?' || c == '!' || c == '।' || c == ',' || c == ';' || c == ':'
 
     internal fun parseWebVtt(rawVtt: String): List<SyncLine> {
       data class RawVttCue(
@@ -362,8 +437,7 @@ class TranscriptRepository(
           var curLen = 0
           for (w in words) {
             val addLen = if (curWords.isEmpty()) w.text.length else w.text.length + 1
-            val curEndsClause =
-              curWords.lastOrNull()?.text?.lastOrNull() in setOf('.', '?', '!', '।', ',', ';', ':')
+            val curEndsClause = isClauseEndChar(curWords.lastOrNull()?.text?.lastOrNull())
             if (
               curWords.isNotEmpty() &&
                 (curLen + addLen > maxChars || (curLen >= 18 && curEndsClause))
@@ -403,7 +477,7 @@ class TranscriptRepository(
         for (tok in tokens) {
           val addLen = if (cur.isEmpty()) tok.length else tok.length + 1
           val curStr = cur.toString()
-          val endsClause = curStr.lastOrNull() in setOf('.', '?', '!', '।', ',', ';', ':')
+          val endsClause = isClauseEndChar(curStr.lastOrNull())
           if (
             cur.isNotEmpty() && (cur.length + addLen > maxChars || (cur.length >= 18 && endsClause))
           ) {
@@ -471,13 +545,17 @@ class TranscriptRepository(
           continue
         }
 
+        val novelCount = candidateWords.size - overlapCount
         val novelWordsText = candidateWords.drop(overlapCount).joinToString(" ")
         val novelWords =
-          if (overlapCount > 0 && cue.words.size >= candidateWords.size) {
-            cue.words.takeLast(candidateWords.size - overlapCount)
-          } else if (overlapCount == 0) {
-            cue.words
-          } else emptyList()
+          when {
+            overlapCount == 0 -> cue.words
+            novelCount > 0 && cue.words.size == candidateWords.size ->
+              cue.words.subList(overlapCount, cue.words.size).toList()
+            novelCount > 0 && cue.words.size >= candidateWords.size ->
+              cue.words.subList(cue.words.size - novelCount, cue.words.size).toList()
+            else -> emptyList()
+          }
 
         val effectiveStart =
           if (novelWords.isNotEmpty()) novelWords.first().startMs else cue.startMs

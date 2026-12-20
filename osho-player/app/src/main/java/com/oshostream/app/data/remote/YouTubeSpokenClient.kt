@@ -393,6 +393,60 @@ class YouTubeSpokenClient(
   private val lastStreamWinnerByVideoId = ConcurrentHashMap<String, String>()
 
   companion object {
+    /**
+     * Merges incoming series episodes with existing Room cache rows while preserving enriched
+     * fields (`heatMarkersJson`, `storyboardSpec`) and skipping unchanged rows to avoid firing
+     * `episode_cache_fts` DELETE+INSERT triggers on every re-sync.
+     */
+    internal fun mergeSeriesEpisodesForPersistence(
+      seriesSlug: String,
+      seriesTitle: String,
+      incoming: List<DiscourseEpisode>,
+      existingRows: Map<String, EpisodeCacheEntity>,
+      nowMs: Long,
+    ): List<EpisodeCacheEntity> {
+      if (incoming.isEmpty()) return emptyList()
+      val changed = ArrayList<EpisodeCacheEntity>(incoming.size)
+      incoming.forEachIndexed { idx, ep ->
+        val prev = existingRows[ep.slug]
+        val candidate =
+          EpisodeCacheEntity(
+            slug = ep.slug,
+            seriesSlug = seriesSlug,
+            seriesTitle = seriesTitle,
+            title = ep.title,
+            episodeIndex = ep.index.takeIf { it > 0 } ?: (idx + 1),
+            durationText = ep.durationText.ifBlank { prev?.durationText.orEmpty() },
+            durationMs = ep.durationMs.takeIf { it > 0L } ?: (prev?.durationMs ?: 0L),
+            audioUrl = ep.audioUrl,
+            imageUrl = ep.imageUrl ?: prev?.imageUrl,
+            description = ep.description.ifBlank { prev?.description.orEmpty() },
+            language = ep.language,
+            cachedAt = prev?.cachedAt ?: nowMs,
+            audioBitrateKbps = prev?.audioBitrateKbps ?: 0,
+            qualityScore = prev?.qualityScore ?: 0f,
+            primaryGenreId = ep.primaryGenreId.ifBlank { prev?.primaryGenreId.orEmpty() },
+            subGenresCsv =
+              ep.subGenres.joinToString(",").ifBlank { prev?.subGenresCsv.orEmpty() },
+            tagsCsv = ep.tags.joinToString(",").ifBlank { prev?.tagsCsv.orEmpty() },
+            youtubeCategory = ep.youtubeCategory.ifBlank { prev?.youtubeCategory.orEmpty() },
+            likeRatio = ep.likeRatio.takeIf { it > 0f } ?: (prev?.likeRatio ?: 0f),
+            spokenFormat = ep.spokenFormat.ifBlank { prev?.spokenFormat.orEmpty() },
+            sourceType = ep.sourceType.name,
+            publishedDate = ep.publishedDate.ifBlank { prev?.publishedDate.orEmpty() },
+            publishedEpochSec =
+              prev?.publishedEpochSec?.takeIf { it > 0L } ?: (nowMs / 1000L - idx * 60L),
+            channelAvatarUrl = ep.channelAvatarUrl ?: prev?.channelAvatarUrl,
+            heatMarkersJson = prev?.heatMarkersJson.orEmpty(),
+            storyboardSpec = prev?.storyboardSpec.orEmpty(),
+          )
+        if (prev == null || candidate != prev) {
+          changed.add(candidate.copy(cachedAt = nowMs))
+        }
+      }
+      return changed
+    }
+
     private const val MIN_SPOKEN_SECONDS = 360L // 6 minutes: minimum spoken segment
     private const val MIN_PODCAST_DISCOVERY_SECONDS =
       1200L // 20 minutes: long-form Trending & discovery filter
@@ -520,6 +574,33 @@ class YouTubeSpokenClient(
 
     private val EXPIRE_PARAM_REGEX = Regex("[?&]expire=(\\d{9,12})")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val NON_ALNUM_ASCII_REGEX = Regex("[^a-z0-9]")
+    private val NON_ALNUM_INDIC_REGEX = Regex("[^a-z0-9\\u0900-\\u097F]")
+    private val NON_ALNUM_INDIC_RUN_REGEX = Regex("[^a-z0-9\\u0900-\\u097f]+")
+    private val TRIPLE_NEWLINE_REGEX = Regex("\n{3,}")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val ISO_DATE_REGEX = Regex("\\d{4}-\\d{2}-\\d{2}")
+    private val RELATIVE_AGE_REGEX = Regex("(\\d+)\\s+(day|week|month|year)s?\\s+ago")
+    private val YT_VIDEO_ID_BARE_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
+    private val YT_VIDEO_ID_V_REGEX = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
+    private val YT_VIDEO_ID_SHORT_REGEX = Regex("youtu\\.be/([a-zA-Z0-9_-]{11})")
+    private val YT_VIDEO_ID_PATH_REGEX = Regex("/(?:shorts|live|embed)/([a-zA-Z0-9_-]{11})")
+    private val YT_PLAYLIST_ID_REGEX = Regex("[?&]list=([a-zA-Z0-9_-]+)")
+    private val YT_CHANNEL_HANDLE_REGEX = Regex("youtube\\.com/(@[a-zA-Z0-9._-]+)")
+    private val YT_CHANNEL_ID_REGEX = Regex("youtube\\.com/channel/([a-zA-Z0-9_-]+)")
+    private val YT_CHANNEL_CUSTOM_REGEX = Regex("youtube\\.com/c/([a-zA-Z0-9._-]+)")
+    private val XTAG_LANG_REGEX = Regex("lang(?:%3d|=)([a-z]{2,3})")
+    private val PAREN_SUFFIX_REGEX = Regex("\\s*\\(.*?\\)")
+    private val DIGITS_REGEX = Regex("(\\d+)")
+    private val EPISODE_TAG_REGEX =
+      Regex("""\b(?:ep(?:isode)?|e)\s*#?\d+\b""", RegexOption.IGNORE_CASE)
+    private val CAPTION_FMT_REGEX = Regex("fmt=[^&]+")
+    private val CHAPTER_LINE_REGEX =
+      Regex("""(?m)^\s*(?:[-•*\[]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*[-–—|:.]?\s*(.+?)\s*$""")
+    private val UPLOAD_DATE_FORMATTERS =
+      listOf("MMM d, yyyy", "MMMM d, yyyy", "d MMM yyyy", "d MMMM yyyy").map {
+        DateTimeFormatter.ofPattern(it, Locale.ENGLISH)
+      }
     private val BOOK_BY_REGEX = Regex("\\s+by\\s+.+$", RegexOption.IGNORE_CASE)
     private val BOOK_PAREN_REGEX =
       Regex("\\((?:hindi|english|unabridged|full)[^)]*\\)", RegexOption.IGNORE_CASE)
@@ -576,8 +657,8 @@ class YouTubeSpokenClient(
               continue
             }
             val vid =
-              Regex("[?&]v=([a-zA-Z0-9_-]{11})").find(item.url)?.groupValues?.get(1)
-                ?: Regex("youtu\\.be/([a-zA-Z0-9_-]{11})").find(item.url)?.groupValues?.get(1)
+              YT_VIDEO_ID_V_REGEX.find(item.url)?.groupValues?.get(1)
+                ?: YT_VIDEO_ID_SHORT_REGEX.find(item.url)?.groupValues?.get(1)
                 ?: continue
             if (vid == cleanSource || !seenTargets.add("ytv:$vid")) continue
             val thumb =
@@ -618,7 +699,7 @@ class YouTubeSpokenClient(
             val uploader = item.uploaderName?.trim().orEmpty()
             if (title.isBlank() || isSlopOrClickbait(title, uploader)) continue
             val plId =
-              Regex("[?&]list=([a-zA-Z0-9_-]+)").find(item.url)?.groupValues?.get(1) ?: continue
+              YT_PLAYLIST_ID_REGEX.find(item.url)?.groupValues?.get(1) ?: continue
             if (!seenTargets.add("ytp:$plId")) continue
             val chHandle = extractChannelHandleStatic(item.uploaderUrl)
             val thumb = selectCompactThumbnailUrl(item.thumbnails, 480)
@@ -694,13 +775,13 @@ class YouTubeSpokenClient(
 
     private fun extractChannelHandleStatic(url: String?): String? {
       if (url.isNullOrBlank()) return null
-      Regex("youtube\\.com/(@[a-zA-Z0-9._-]+)").find(url)?.let {
+      YT_CHANNEL_HANDLE_REGEX.find(url)?.let {
         return it.groupValues[1]
       }
-      Regex("youtube\\.com/channel/([a-zA-Z0-9_-]+)").find(url)?.let {
+      YT_CHANNEL_ID_REGEX.find(url)?.let {
         return it.groupValues[1]
       }
-      Regex("youtube\\.com/c/([a-zA-Z0-9._-]+)").find(url)?.let {
+      YT_CHANNEL_CUSTOM_REGEX.find(url)?.let {
         return "c/${it.groupValues[1]}"
       }
       return null
@@ -828,7 +909,7 @@ class YouTubeSpokenClient(
           val canon = ch.channelHandleOrId.lowercase()
           put(canon, canon)
           if (ch.channelId.isNotBlank()) put(ch.channelId.lowercase(), canon)
-          val normTitle = ch.title.lowercase().replace(Regex("[^a-z0-9\\u0900-\\u097F]"), "")
+          val normTitle = ch.title.lowercase().replace(NON_ALNUM_INDIC_REGEX, "")
           if (normTitle.length >= 4) put("name:$normTitle", canon)
         }
       }
@@ -848,7 +929,7 @@ class YouTubeSpokenClient(
       val cleanTitle =
         com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(title)
           .lowercase()
-          .replace(Regex("[^a-z0-9\\u0900-\\u097F]"), "")
+          .replace(NON_ALNUM_INDIC_REGEX, "")
       if (cleanTitle.length >= 4) {
         CURATED_CANONICAL_ALIAS_MAP["name:$cleanTitle"]?.let {
           return it
@@ -1006,7 +1087,7 @@ class YouTubeSpokenClient(
           !isExplicitOriginal &&
           (stream.audioTrackType == AudioTrackType.SECONDARY || trackIdSuffix == "1")
 
-      val xtagLang = Regex("lang(?:%3d|=)([a-z]{2,3})").find(urlLower)?.groupValues?.getOrNull(1)
+      val xtagLang = XTAG_LANG_REGEX.find(urlLower)?.groupValues?.getOrNull(1)
       val idLang =
         stream.audioTrackId
           ?.substringBefore('.')
@@ -1125,7 +1206,7 @@ class YouTubeSpokenClient(
                 ?.replaceFirstChar { it.uppercase() } ?: meta.languageCode.uppercase(Locale.ENGLISH)
             } else {
               chosen.audioTrackName
-                ?.replace(Regex("\\s*\\(.*?\\)"), "")
+                ?.replace(PAREN_SUFFIX_REGEX, "")
                 ?.replace("original", "", ignoreCase = true)
                 ?.trim()
                 ?.takeIf { it.isNotBlank() } ?: "Original"
@@ -1256,7 +1337,7 @@ class YouTubeSpokenClient(
       if (playable.isEmpty()) return emptyList()
       fun effectiveHeight(vs: org.schabi.newpipe.extractor.stream.VideoStream): Int =
         vs.height.takeIf { it > 0 }
-          ?: Regex("(\\d+)").find(vs.resolution.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+          ?: DIGITS_REGEX.find(vs.resolution.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
           ?: 0
       val chosen =
         if (dataSaver) {
@@ -1503,11 +1584,11 @@ class YouTubeSpokenClient(
     withContext(Dispatchers.IO) {
       val clean = creatorName.trim()
       if (clean.length < 2) return@withContext null
-      val normTarget = clean.lowercase().replace(Regex("[^a-z0-9]"), "")
+      val normTarget = clean.lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
       CURATED_CHANNELS.firstOrNull { cur ->
           val hNorm =
-            cur.channelHandleOrId.removePrefix("@").lowercase().replace(Regex("[^a-z0-9]"), "")
-          val tNorm = cur.title.lowercase().replace(Regex("[^a-z0-9]"), "")
+            cur.channelHandleOrId.removePrefix("@").lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
+          val tNorm = cur.title.lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
           hNorm == normTarget ||
             tNorm == normTarget ||
             tNorm.contains(normTarget) ||
@@ -1521,9 +1602,9 @@ class YouTubeSpokenClient(
           dao
             ?.searchDiscoveredChannels(clean, 5)
             ?.firstOrNull { dc ->
-              val dn = dc.channelName.lowercase().replace(Regex("[^a-z0-9]"), "")
+              val dn = dc.channelName.lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
               val hn =
-                dc.channelHandle.removePrefix("@").lowercase().replace(Regex("[^a-z0-9]"), "")
+                dc.channelHandle.removePrefix("@").lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
               dn == normTarget ||
                 hn == normTarget ||
                 dn.contains(normTarget) ||
@@ -1545,7 +1626,7 @@ class YouTubeSpokenClient(
               SearchInfo.getInfo(yt, qh).relatedItems.filterIsInstance<ChannelInfoItem>()
             val ch =
               chItems.firstOrNull { item ->
-                val itemNorm = item.name.orEmpty().lowercase().replace(Regex("[^a-z0-9]"), "")
+                val itemNorm = item.name.orEmpty().lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
                 itemNorm.isNotBlank() &&
                   (itemNorm == normTarget ||
                     itemNorm.contains(normTarget) ||
@@ -1566,9 +1647,9 @@ class YouTubeSpokenClient(
     withContext(Dispatchers.IO) {
       val clean = creatorName.trim()
       if (clean.length < 2) return@withContext emptyList()
-      val normTarget = clean.lowercase().replace(Regex("[^a-z0-9]"), "")
+      val normTarget = clean.lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
       val cleanHandle = channelHandle?.trim()?.removePrefix("ytch:")?.takeIf { it.isNotBlank() }
-      val handleNorm = cleanHandle?.removePrefix("@")?.lowercase()?.replace(Regex("[^a-z0-9]"), "")
+      val handleNorm = cleanHandle?.removePrefix("@")?.lowercase()?.replace(NON_ALNUM_ASCII_REGEX, "")
       networkGate.withPermit {
         runCatching {
             ensureInit()
@@ -1584,8 +1665,8 @@ class YouTubeSpokenClient(
                 if (looksLikeMusicPublic(title, uploader)) return@filter false
                 val itemHandle = extractChannelHandle(item.uploaderUrl)
                 val itemHandleNorm =
-                  itemHandle?.removePrefix("@")?.lowercase()?.replace(Regex("[^a-z0-9]"), "")
-                val uploaderNorm = uploader.lowercase().replace(Regex("[^a-z0-9]"), "")
+                  itemHandle?.removePrefix("@")?.lowercase()?.replace(NON_ALNUM_ASCII_REGEX, "")
+                val uploaderNorm = uploader.lowercase().replace(NON_ALNUM_ASCII_REGEX, "")
                 val matchesCreator =
                   (!handleNorm.isNullOrBlank() && itemHandleNorm == handleNorm) ||
                     (normTarget.length >= 4 &&
@@ -3381,7 +3462,7 @@ class YouTubeSpokenClient(
           ?.lowercase()
       val liveSearchHint = searchHints.firstOrNull { it.isNotBlank() }?.trim()
       val hintSlug =
-        liveSearchHint?.lowercase()?.replace(Regex("[^a-z0-9\\u0900-\\u097f]+"), "_")?.take(24)
+        liveSearchHint?.lowercase()?.replace(NON_ALNUM_INDIC_RUN_REGEX, "_")?.take(24)
           ?: "none"
       val cacheKey =
         "v5_${language.lowercase()}_${normTopic ?: "diverse"}_${secondary ?: "none"}_${hintSlug}_${variationSeed % 4}"
@@ -3777,7 +3858,7 @@ class YouTubeSpokenClient(
                   ?.jsonObject
                   ?.get("docs")
                   ?.jsonArray ?: return@use emptyList()
-              val epRegex = Regex("""\b(?:ep(?:isode)?|e)\s*#?\d+\b""", RegexOption.IGNORE_CASE)
+              val epRegex = EPISODE_TAG_REGEX
               docs
                 .mapNotNull { el ->
                   val obj = el.jsonObject
@@ -3875,7 +3956,7 @@ class YouTubeSpokenClient(
                   ?.jsonObject
                   ?.get("docs")
                   ?.jsonArray ?: return@use emptyList()
-              val epRegex = Regex("""\b(?:ep(?:isode)?|e)\s*#?\d+\b""", RegexOption.IGNORE_CASE)
+              val epRegex = EPISODE_TAG_REGEX
               docs
                 .mapNotNull { el ->
                   val obj = el.jsonObject
@@ -4261,7 +4342,7 @@ class YouTubeSpokenClient(
         }
       val officialChannelPlaylists =
         if (mode == YouTubeFilterMode.SPOKEN) {
-          val qTokens = q.lowercase().split(Regex("\\s+")).filter { it.length >= 3 }
+          val qTokens = q.lowercase().split(WHITESPACE_REGEX).filter { it.length >= 3 }
           val matchedCuratedHandle =
             CURATED_CHANNELS.firstOrNull { cur ->
                 val tLow = cur.title.lowercase()
@@ -4883,39 +4964,17 @@ class YouTubeSpokenClient(
       )
       if (detail.episodes.isNotEmpty()) {
         val existingRows = safeDao.getEpisodesForSeries(series.slug).associateBy { it.slug }
-        val entities =
-          detail.episodes.mapIndexed { idx, ep ->
-            val prev = existingRows[ep.slug]
-            EpisodeCacheEntity(
-              slug = ep.slug,
-              seriesSlug = series.slug,
-              seriesTitle = series.title,
-              title = ep.title,
-              episodeIndex = ep.index.takeIf { it > 0 } ?: (idx + 1),
-              durationText = ep.durationText.ifBlank { prev?.durationText.orEmpty() },
-              durationMs = ep.durationMs.takeIf { it > 0L } ?: (prev?.durationMs ?: 0L),
-              audioUrl = ep.audioUrl,
-              imageUrl = ep.imageUrl ?: prev?.imageUrl,
-              description = ep.description.ifBlank { prev?.description.orEmpty() },
-              language = ep.language,
-              cachedAt = now,
-              audioBitrateKbps = prev?.audioBitrateKbps ?: 0,
-              qualityScore = prev?.qualityScore ?: 0f,
-              primaryGenreId = ep.primaryGenreId.ifBlank { prev?.primaryGenreId.orEmpty() },
-              subGenresCsv =
-                ep.subGenres.joinToString(",").ifBlank { prev?.subGenresCsv.orEmpty() },
-              tagsCsv = ep.tags.joinToString(",").ifBlank { prev?.tagsCsv.orEmpty() },
-              youtubeCategory = ep.youtubeCategory.ifBlank { prev?.youtubeCategory.orEmpty() },
-              likeRatio = ep.likeRatio.takeIf { it > 0f } ?: (prev?.likeRatio ?: 0f),
-              spokenFormat = ep.spokenFormat.ifBlank { prev?.spokenFormat.orEmpty() },
-              sourceType = ep.sourceType.name,
-              publishedDate = ep.publishedDate.ifBlank { prev?.publishedDate.orEmpty() },
-              publishedEpochSec =
-                prev?.publishedEpochSec?.takeIf { it > 0L } ?: (now / 1000L - idx * 60L),
-              channelAvatarUrl = ep.channelAvatarUrl ?: prev?.channelAvatarUrl,
-            )
-          }
-        safeDao.upsertEpisodes(entities)
+        val changedEntities =
+          mergeSeriesEpisodesForPersistence(
+            seriesSlug = series.slug,
+            seriesTitle = series.title,
+            incoming = detail.episodes,
+            existingRows = existingRows,
+            nowMs = now,
+          )
+        if (changedEntities.isNotEmpty()) {
+          safeDao.upsertEpisodes(changedEntities)
+        }
       }
     }
 
@@ -6531,16 +6590,9 @@ class YouTubeSpokenClient(
       val hasUnthrottledDirect =
         sessionManager.isAccountLinked() || !sessionManager.getCachedPoToken(videoId).isNullOrBlank()
       if (forceRefresh) {
-        audioTracksCache.remove("${videoId}_tracks_hq")
-        audioTracksCache.remove("${videoId}_tracks_ds")
-        videoTracksCache.remove(videoId)
+        // Do NOT wipe memory/disk caches before fresh extraction succeeds — a transient network
+        // failure should not destroy valid cached streams. Fresh writes overwrite atomically.
         inFlightStreamInfo.remove(videoId)
-        diskCache?.let { dc ->
-          runCatching {
-            dc.remove("stream_bundle:${videoId}_hq")
-            dc.remove("stream_bundle:${videoId}_ds")
-          }
-        }
       } else {
         val cached = audioTracksCache[cacheKey]
         val validCached =
@@ -6729,16 +6781,9 @@ class YouTubeSpokenClient(
       val cacheKey = "${videoId}_tracks_$modeSuffix"
 
       if (forceRefresh) {
-        audioTracksCache.remove("${videoId}_tracks_hq")
-        audioTracksCache.remove("${videoId}_tracks_ds")
-        videoTracksCache.remove(videoId)
+        // Do NOT wipe memory/disk caches before fresh extraction succeeds — a transient network
+        // failure should not destroy valid cached streams. Fresh writes overwrite atomically.
         inFlightStreamInfo.remove(videoId)
-        diskCache?.let { dc ->
-          runCatching {
-            dc.remove("stream_bundle:${videoId}_hq")
-            dc.remove("stream_bundle:${videoId}_ds")
-          }
-        }
       } else {
         val memTracks = getCachedAudioTracks(videoId, dataSaver)
         val memVids = getCachedVideoTracks(videoId)
@@ -6804,8 +6849,10 @@ class YouTubeSpokenClient(
       val jobA =
         graphIoScope.launch {
           if (startNewPipeFirst) {
-            runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
-            val tracks = getCachedAudioTracks(videoId, dataSaver)
+            val npOk =
+              runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
+                .isSuccess
+            val tracks = if (npOk || !forceRefresh) getCachedAudioTracks(videoId, dataSaver) else emptyList()
             if (tracks.isNotEmpty()) {
               val picked =
                 preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
@@ -6892,8 +6939,10 @@ class YouTubeSpokenClient(
               }
             }
           } else {
-            runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
-            val tracks = getCachedAudioTracks(videoId, dataSaver)
+            val npOk =
+              runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
+                .isSuccess
+            val tracks = if (npOk || !forceRefresh) getCachedAudioTracks(videoId, dataSaver) else emptyList()
             if (tracks.isNotEmpty()) {
               val picked =
                 preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
@@ -7090,7 +7139,7 @@ class YouTubeSpokenClient(
       // without triggering a heavy NewPipe HTML/JS watch-page extraction.
       if (tracks.isNullOrEmpty() && !directCaptionUrl.isNullOrBlank()) {
         val fastUrl =
-          if (directCaptionUrl.contains("fmt=")) directCaptionUrl.replace(Regex("fmt=[^&]+"), "fmt=vtt")
+          if (directCaptionUrl.contains("fmt=")) directCaptionUrl.replace(CAPTION_FMT_REGEX, "fmt=vtt")
           else if (directCaptionUrl.contains("?")) "$directCaptionUrl&fmt=vtt"
           else "$directCaptionUrl?fmt=vtt"
         val fastVtt =
@@ -7137,13 +7186,13 @@ class YouTubeSpokenClient(
           runCatching {
               val base = p.content
               if (p.format == MediaFormat.VTT) base
-              else if (base.contains("fmt=")) base.replace(Regex("fmt=[^&]+"), "fmt=vtt")
+              else if (base.contains("fmt=")) base.replace(CAPTION_FMT_REGEX, "fmt=vtt")
               else if (base.contains("?")) "$base&fmt=vtt" else "$base?fmt=vtt"
             }
             .getOrNull()
         }
           ?: videoCaptionUrlCache[videoId]?.let { base ->
-            if (base.contains("fmt=")) base.replace(Regex("fmt=[^&]+"), "fmt=vtt")
+            if (base.contains("fmt=")) base.replace(CAPTION_FMT_REGEX, "fmt=vtt")
             else if (base.contains("?")) "$base&fmt=vtt" else "$base?fmt=vtt"
           }
           ?: return@withContext null
@@ -7174,8 +7223,7 @@ class YouTubeSpokenClient(
     totalDurationMs: Long,
   ): List<Triple<String, Long, Long>> {
     if (description.isBlank()) return emptyList()
-    val regex =
-      Regex("""(?m)^\s*(?:[-•*\[]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*[-–—|:.]?\s*(.+?)\s*$""")
+    val regex = CHAPTER_LINE_REGEX
     val raw = mutableListOf<Pair<String, Long>>()
     for (match in regex.findAll(description)) {
       val ts = parseTimestampMs(match.groupValues[1]) ?: continue
@@ -7205,16 +7253,16 @@ class YouTubeSpokenClient(
   private fun extractVideoId(url: String?): String? {
     if (url.isNullOrBlank()) return null
     val trimmed = url.trim()
-    Regex("^[a-zA-Z0-9_-]{11}$").find(trimmed)?.let {
+    YT_VIDEO_ID_BARE_REGEX.find(trimmed)?.let {
       return it.value
     }
-    Regex("[?&]v=([a-zA-Z0-9_-]{11})").find(trimmed)?.let {
+    YT_VIDEO_ID_V_REGEX.find(trimmed)?.let {
       return it.groupValues[1]
     }
-    Regex("youtu\\.be/([a-zA-Z0-9_-]{11})").find(trimmed)?.let {
+    YT_VIDEO_ID_SHORT_REGEX.find(trimmed)?.let {
       return it.groupValues[1]
     }
-    Regex("/(?:shorts|live|embed)/([a-zA-Z0-9_-]{11})").find(trimmed)?.let {
+    YT_VIDEO_ID_PATH_REGEX.find(trimmed)?.let {
       return it.groupValues[1]
     }
     return null
@@ -7222,22 +7270,10 @@ class YouTubeSpokenClient(
 
   private fun extractPlaylistId(url: String?): String? {
     if (url.isNullOrBlank()) return null
-    return Regex("[?&]list=([a-zA-Z0-9_-]+)").find(url)?.groupValues?.get(1)
+    return YT_PLAYLIST_ID_REGEX.find(url)?.groupValues?.get(1)
   }
 
-  private fun extractChannelHandle(url: String?): String? {
-    if (url.isNullOrBlank()) return null
-    Regex("youtube\\.com/(@[a-zA-Z0-9._-]+)").find(url)?.let {
-      return it.groupValues[1]
-    }
-    Regex("youtube\\.com/channel/([a-zA-Z0-9_-]+)").find(url)?.let {
-      return it.groupValues[1]
-    }
-    Regex("youtube\\.com/c/([a-zA-Z0-9._-]+)").find(url)?.let {
-      return "c/${it.groupValues[1]}"
-    }
-    return null
-  }
+  private fun extractChannelHandle(url: String?): String? = extractChannelHandleStatic(url)
 
   fun parseExternalTarget(rawInput: String): DiscourseSeries? {
     val text = rawInput.trim()
@@ -8281,10 +8317,10 @@ class YouTubeSpokenClient(
     return runCatching {
         android.text.Html.fromHtml(raw, android.text.Html.FROM_HTML_MODE_COMPACT)
           .toString()
-          .replace(Regex("\n{3,}"), "\n\n")
+          .replace(TRIPLE_NEWLINE_REGEX, "\n\n")
           .trim()
       }
-      .getOrDefault(raw.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim())
+      .getOrDefault(raw.replace(HTML_TAG_REGEX, " ").replace(WHITESPACE_REGEX, " ").trim())
   }
 
   private val shortDateFormatter: DateTimeFormatter =
@@ -8307,7 +8343,7 @@ class YouTubeSpokenClient(
     }
     val raw = textualDate?.trim()?.takeIf { it.isNotBlank() } ?: return null
     val isoPrefix = raw.take(10)
-    if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(isoPrefix)) {
+    if (ISO_DATE_REGEX.matches(isoPrefix)) {
       runCatching {
         return LocalDate.parse(isoPrefix)
       }
@@ -8318,9 +8354,8 @@ class YouTubeSpokenClient(
         .removePrefix("Premiered ")
         .removePrefix("Streamed ")
         .trim()
-    for (pattern in listOf("MMM d, yyyy", "MMMM d, yyyy", "d MMM yyyy", "d MMMM yyyy")) {
+    for (fmt in UPLOAD_DATE_FORMATTERS) {
       runCatching {
-        val fmt = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
         return LocalDate.parse(cleaned, fmt)
       }
     }
@@ -8338,7 +8373,7 @@ class YouTubeSpokenClient(
     if (lower.contains("yesterday")) {
       return today.minusDays(1)
     }
-    val match = Regex("(\\d+)\\s+(day|week|month|year)s?\\s+ago").find(lower)
+    val match = RELATIVE_AGE_REGEX.find(lower)
     if (match != null) {
       val amount = match.groupValues[1].toLongOrNull() ?: 0L
       return when (match.groupValues[2]) {

@@ -46,6 +46,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.oshostream.app.ui.design.CadenceTheme
 import kotlinx.coroutines.delay
 
@@ -86,9 +89,11 @@ private val LocalSkeletonPulseAlphaState = compositionLocalOf { StaticPulseAlpha
 @Composable
 fun ProvideSkeletonShimmerClock(content: @Composable () -> Unit) {
   val reducedMotion = com.oshostream.app.ui.design.LocalReducedMotion.current
+  val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+  val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
   val pulseAlphaState =
-    if (reducedMotion) {
-      ReducedPulseAlphaState
+    if (reducedMotion || !isResumed) {
+      if (reducedMotion) ReducedPulseAlphaState else StaticPulseAlphaState
     } else {
       val transition = rememberInfiniteTransition(label = "cadence_skeleton_shared_pulse")
       transition.animateFloat(

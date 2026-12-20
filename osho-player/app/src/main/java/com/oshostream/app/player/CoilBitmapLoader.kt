@@ -4,11 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.LruCache
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ErrorResult
 import coil.request.ImageRequest
@@ -25,8 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Echo-aligned session artwork loader:
- * - Caches decoded square artwork in a bounded 32 MB LruCache so track transitions publish
- *   already-completed Futures (preventing Android Auto / instrument cluster cover dropouts).
+ * - Reuses Coil's single shared MemoryCache/DiskCache with consistent 512px cache keys (no
+ *   duplicate 32 MB LruCache) so track transitions publish already-completed Futures when warm.
  * - Deduplicates concurrent fetches via [inFlight] and enforces a bounded 6s network timeout with
  *   disk-cache READ_ONLY fallback on transient errors.
  */
@@ -34,13 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class CoilBitmapLoader(private val context: Context, private val scope: CoroutineScope) :
   BitmapLoader {
 
-  private val targetSize = 1024
+  private val targetSize = 512
   private val timeoutMs = 6_000L
-
-  private val bitmapCache =
-    object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
-      override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
-    }
 
   private val inFlight = ConcurrentHashMap<String, ListenableFuture<Bitmap>>()
 
@@ -61,33 +56,42 @@ class CoilBitmapLoader(private val context: Context, private val scope: Coroutin
   }
 
   override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-    val key = uri.toString()
-    bitmapCache
-      .get(key)
-      ?.takeIf { !it.isRecycled }
+    val rawKey = uri.toString()
+    val cacheKey = "notification_art_${targetSize}_$rawKey"
+    val memKey = MemoryCache.Key(cacheKey)
+    context.imageLoader.memoryCache
+      ?.get(memKey)
+      ?.bitmap
+      ?.takeIf { !it.isRecycled && it.config != Bitmap.Config.HARDWARE }
       ?.let {
         return Futures.immediateFuture(it)
       }
-    inFlight[key]?.let {
+    inFlight[cacheKey]?.let {
       return it
     }
     val future = SettableFuture.create<Bitmap>()
-    val existing = inFlight.putIfAbsent(key, future)
+    val existing = inFlight.putIfAbsent(cacheKey, future)
     if (existing != null) return existing
 
     scope.launch(Dispatchers.IO) {
       try {
         val request =
-          ImageRequest.Builder(context).data(uri).size(targetSize).allowHardware(false).build()
+          ImageRequest.Builder(context)
+            .data(uri)
+            .size(targetSize)
+            .allowHardware(false)
+            .memoryCacheKey(cacheKey)
+            .diskCacheKey(cacheKey)
+            .build()
         var result = withTimeoutOrNull(timeoutMs) { context.imageLoader.execute(request) }
         if (result == null || result is ErrorResult) {
-          val cacheRequest = request.newBuilder().networkCachePolicy(CachePolicy.READ_ONLY).build()
+          val cacheRequest = request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build()
           result = withTimeoutOrNull(timeoutMs) { context.imageLoader.execute(cacheRequest) }
         }
         when (result) {
           is SuccessResult -> {
             val bmp = result.drawable.toBitmap().copySafeSoftware().squared()
-            bitmapCache.put(key, bmp)
+            context.imageLoader.memoryCache?.set(memKey, MemoryCache.Value(bmp))
             future.set(bmp)
           }
           is ErrorResult -> future.setException(result.throwable)
@@ -96,7 +100,7 @@ class CoilBitmapLoader(private val context: Context, private val scope: Coroutin
       } catch (t: Throwable) {
         future.setException(t)
       } finally {
-        inFlight.remove(key, future)
+        inFlight.remove(cacheKey, future)
       }
     }
     return future

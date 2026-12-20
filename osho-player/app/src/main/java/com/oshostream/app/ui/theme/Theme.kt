@@ -36,6 +36,10 @@ import com.oshostream.app.ui.design.DefaultCadenceSpacing
 import com.oshostream.app.ui.design.DefaultCadenceTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+private val inFlightPalettePrewarms = ConcurrentHashMap.newKeySet<String>()
+private val paletteProbeSizes = listOf(160, 240, 280, 320, 360, 720)
 
 // Cadence Quiet Premium Palette (#09090B canvas, #121214/#19191D/#202025 surfaces, #8DB7FF accent)
 val AppBlackBase = DarkCadenceColors.canvas
@@ -167,7 +171,7 @@ object OshoMotion {
   const val ColorMorphMs = CadenceMotion.StateMs
 }
 
-private val DefaultArtworkGradient = listOf(GlacierOcean, GlacierAbyss, AppBlackBase)
+internal val DefaultArtworkGradient = listOf(GlacierOcean, GlacierAbyss, AppBlackBase)
 
 private val artworkPaletteCache = object : LruCache<String, List<Color>>(120) {}
 
@@ -256,18 +260,22 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
       palette = it
       return@LaunchedEffect
     }
-    val bmp =
+    val bmpPair =
       withContext(Dispatchers.IO) {
         runCatching {
             val loader = Coil.imageLoader(context)
             // Fast-path: extract swatch from already-cached bitmap if possible (0 disk/network
             // work)
             val cachedMem =
-              listOf(160, 240, 320, 360, 720).firstNotNullOfOrNull { sz ->
+              paletteProbeSizes.firstNotNullOfOrNull { sz ->
                 loader.memoryCache?.get(MemoryCache.Key("${imageUrl}_$sz"))?.bitmap
               }
-            if (cachedMem != null && cachedMem.config != Bitmap.Config.HARDWARE) {
-              return@runCatching cachedMem
+            if (cachedMem != null) {
+              if (cachedMem.config != Bitmap.Config.HARDWARE) {
+                return@runCatching cachedMem to false
+              }
+              val softCopy = runCatching { cachedMem.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+              if (softCopy != null) return@runCatching softCopy to true
             }
             val req =
               ImageRequest.Builder(context)
@@ -279,14 +287,18 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
                 .allowHardware(false)
                 .build()
             val res = loader.execute(req) as? SuccessResult ?: return@runCatching null
-            (res.drawable as? BitmapDrawable)?.bitmap
+            (res.drawable as? BitmapDrawable)?.bitmap?.let { it to false }
           }
           .getOrNull()
       }
     val extracted =
-      bmp?.let {
+      bmpPair?.let { (bmp, isTempCopy) ->
         withContext(kotlinx.coroutines.Dispatchers.Default) {
-          runCatching { extractDarkSwatchColors(it) }.getOrNull()
+          try {
+            runCatching { extractDarkSwatchColors(bmp) }.getOrNull()
+          } finally {
+            if (isTempCopy) bmp.recycle()
+          }
         }
       }
     if (extracted != null) {
@@ -299,29 +311,43 @@ fun rememberDynamicArtworkColors(imageUrl: String?): List<Color> {
 
 suspend fun prewarmDynamicArtworkColors(context: android.content.Context, imageUrl: String?) {
   if (imageUrl.isNullOrBlank() || artworkPaletteCache.get(imageUrl) != null) return
-  withContext(Dispatchers.IO) {
-    runCatching {
-      val loader = Coil.imageLoader(context)
-      val cachedMem =
-        listOf(160, 240, 320, 360, 720).firstNotNullOfOrNull { sz ->
-          loader.memoryCache?.get(MemoryCache.Key("${imageUrl}_$sz"))?.bitmap
+  if (!inFlightPalettePrewarms.add(imageUrl)) return
+  try {
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val loader = Coil.imageLoader(context)
+        val cachedMem =
+          paletteProbeSizes.firstNotNullOfOrNull { sz ->
+            loader.memoryCache?.get(MemoryCache.Key("${imageUrl}_$sz"))?.bitmap
+          }
+        if (cachedMem != null) {
+          val softBmp =
+            if (cachedMem.config != Bitmap.Config.HARDWARE) cachedMem
+            else runCatching { cachedMem.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+          if (softBmp != null) {
+            try {
+              artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(softBmp))
+              return@runCatching
+            } finally {
+              if (softBmp !== cachedMem) softBmp.recycle()
+            }
+          }
         }
-      if (cachedMem != null && cachedMem.config != Bitmap.Config.HARDWARE) {
-        artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(cachedMem))
-        return@runCatching
+        val req =
+          ImageRequest.Builder(context)
+            .data(imageUrl)
+            .size(48)
+            .precision(Precision.INEXACT)
+            .memoryCacheKey("swatch_${imageUrl}_48")
+            .diskCacheKey(imageUrl)
+            .allowHardware(false)
+            .build()
+        val res = loader.execute(req) as? SuccessResult ?: return@runCatching
+        val bmp = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
+        artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(bmp))
       }
-      val req =
-        ImageRequest.Builder(context)
-          .data(imageUrl)
-          .size(48)
-          .precision(Precision.INEXACT)
-          .memoryCacheKey("swatch_${imageUrl}_48")
-          .diskCacheKey(imageUrl)
-          .allowHardware(false)
-          .build()
-      val res = loader.execute(req) as? SuccessResult ?: return@runCatching
-      val bmp = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
-      artworkPaletteCache.put(imageUrl, extractDarkSwatchColors(bmp))
     }
+  } finally {
+    inFlightPalettePrewarms.remove(imageUrl)
   }
 }

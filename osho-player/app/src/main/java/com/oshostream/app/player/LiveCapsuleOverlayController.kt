@@ -587,34 +587,40 @@ private fun CollapsedPunchHolePill(
 private fun CapsuleEqualizerBars(isPlaying: Boolean) {
   val barColor = if (isPlaying) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.55f)
   if (!isPlaying) {
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(2.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.height(12.dp),
-    ) {
-      repeat(3) {
-        Box(modifier = Modifier.width(2.2.dp).height(4.dp).clip(CircleShape).background(barColor))
+    androidx.compose.foundation.Canvas(modifier = Modifier.width(10.6.dp).height(12.dp)) {
+      val barW = 2.2.dp.toPx()
+      val gap = 2.dp.toPx()
+      val barH = 4.dp.toPx()
+      val y = (size.height - barH) * 0.5f
+      val corner = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f, barW * 0.5f)
+      for (i in 0 until 3) {
+        drawRoundRect(
+          color = barColor,
+          topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), y),
+          size = androidx.compose.ui.geometry.Size(barW, barH),
+          cornerRadius = corner,
+        )
       }
     }
     return
   }
 
   val inf = rememberInfiniteTransition(label = "capsule_eq")
-  val b1 by
+  val b1 =
     inf.animateFloat(
       initialValue = 0.35f,
       targetValue = 1.0f,
       animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
       label = "eq1",
     )
-  val b2 by
+  val b2 =
     inf.animateFloat(
       initialValue = 1.0f,
       targetValue = 0.30f,
       animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
       label = "eq2",
     )
-  val b3 by
+  val b3 =
     inf.animateFloat(
       initialValue = 0.45f,
       targetValue = 0.95f,
@@ -622,17 +628,32 @@ private fun CapsuleEqualizerBars(isPlaying: Boolean) {
       label = "eq3",
     )
 
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.height(12.dp),
-  ) {
-    listOf(b1, b2, b3).forEach { frac ->
-      Box(
-        modifier =
-          Modifier.width(2.2.dp).height((11f * frac).dp).clip(CircleShape).background(barColor)
-      )
-    }
+  androidx.compose.foundation.Canvas(modifier = Modifier.width(10.6.dp).height(12.dp)) {
+    val barW = 2.2.dp.toPx()
+    val gap = 2.dp.toPx()
+    val maxH = 11.dp.toPx()
+    val corner = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f, barW * 0.5f)
+    val h1 = (maxH * b1.value).coerceAtLeast(barW)
+    val h2 = (maxH * b2.value).coerceAtLeast(barW)
+    val h3 = (maxH * b3.value).coerceAtLeast(barW)
+    drawRoundRect(
+      color = barColor,
+      topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - h1) * 0.5f),
+      size = androidx.compose.ui.geometry.Size(barW, h1),
+      cornerRadius = corner,
+    )
+    drawRoundRect(
+      color = barColor,
+      topLeft = androidx.compose.ui.geometry.Offset(barW + gap, (size.height - h2) * 0.5f),
+      size = androidx.compose.ui.geometry.Size(barW, h2),
+      cornerRadius = corner,
+    )
+    drawRoundRect(
+      color = barColor,
+      topLeft = androidx.compose.ui.geometry.Offset((barW + gap) * 2f, (size.height - h3) * 0.5f),
+      size = androidx.compose.ui.geometry.Size(barW, h3),
+      cornerRadius = corner,
+    )
   }
 }
 

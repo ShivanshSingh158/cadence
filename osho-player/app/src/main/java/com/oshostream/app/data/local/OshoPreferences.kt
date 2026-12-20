@@ -8,6 +8,35 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
   private val prefs: SharedPreferences =
     context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
+  @Volatile private var cachedEqBandsDb: List<Float>? = null
+  @Volatile private var cachedEqBandsDb10: List<Float>? = null
+  @Volatile private var cachedSponsorBlockCategories: Set<String>? = null
+  @Volatile private var cachedPinnedSearchQueries: List<String>? = null
+  @Volatile private var cachedOnboardingThemes: Set<String>? = null
+  @Volatile private var cachedOnboardingFormats: Set<String>? = null
+  @Volatile private var cachedIgnoredSponsors: Map<String, Set<String>>? = null
+
+  /**
+   * Executes multiple preference mutations in a single [SharedPreferences.Editor.apply] call and
+   * invalidates derived in-memory caches so subsequent reads observe updated values immediately.
+   */
+  fun editBatch(block: SharedPreferences.Editor.() -> Unit) {
+    val editor = prefs.edit()
+    editor.block()
+    editor.apply()
+    invalidateParsedCaches()
+  }
+
+  private fun invalidateParsedCaches() {
+    cachedEqBandsDb = null
+    cachedEqBandsDb10 = null
+    cachedSponsorBlockCategories = null
+    cachedPinnedSearchQueries = null
+    cachedOnboardingThemes = null
+    cachedOnboardingFormats = null
+    cachedIgnoredSponsors = null
+  }
+
   var smartRewindEnabled: Boolean
     get() = prefs.getBoolean("smart_rewind", true)
     set(v) = prefs.edit().putBoolean("smart_rewind", v).apply()
@@ -110,29 +139,42 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
 
   var eqBandsDb: List<Float>
     get() {
+      cachedEqBandsDb?.let { return it }
       val raw = prefs.getString("eq_bands_csv", "0,0,0,0,0") ?: "0,0,0,0,0"
       val parsed = raw.split(",").mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
-      return if (parsed.size == 5) parsed else listOf(0f, 0f, 0f, 0f, 0f)
+      return (if (parsed.size == 5) parsed else listOf(0f, 0f, 0f, 0f, 0f)).also {
+        cachedEqBandsDb = it
+      }
     }
     set(v) {
-      val padded = (v + listOf(0f, 0f, 0f, 0f, 0f)).take(5).joinToString(",")
-      prefs.edit().putString("eq_bands_csv", padded).apply()
+      val normalized = (v + listOf(0f, 0f, 0f, 0f, 0f)).take(5).map { it.coerceIn(-12f, 12f) }
+      cachedEqBandsDb = normalized
+      prefs.edit().putString("eq_bands_csv", normalized.joinToString(",")).apply()
     }
 
   var eqBandsDb10: List<Float>
     get() {
+      cachedEqBandsDb10?.let { return it }
       val raw10 = prefs.getString("eq_bands_10_csv", null)
-      if (!raw10.isNullOrBlank()) {
-        val parsed = raw10.split(",").mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
-        if (parsed.size == 10) return parsed
-      }
-      return interpolate5To10Bands(eqBandsDb)
+      val resolved =
+        if (!raw10.isNullOrBlank()) {
+          val parsed = raw10.split(",").mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
+          if (parsed.size == 10) parsed else interpolate5To10Bands(eqBandsDb)
+        } else {
+          interpolate5To10Bands(eqBandsDb)
+        }
+      return resolved.also { cachedEqBandsDb10 = it }
     }
     set(v) {
       val padded = (v + List(10) { 0f }).take(10).map { it.coerceIn(-12f, 12f) }
-      prefs.edit().putString("eq_bands_10_csv", padded.joinToString(",")).apply()
-      // Keep legacy 5-band mirror in sync cleanly
-      eqBandsDb = listOf(padded[1], padded[3], padded[5], padded[7], padded[9])
+      val mirror5 = listOf(padded[1], padded[3], padded[5], padded[7], padded[9])
+      cachedEqBandsDb10 = padded
+      cachedEqBandsDb = mirror5
+      prefs
+        .edit()
+        .putString("eq_bands_10_csv", padded.joinToString(","))
+        .putString("eq_bands_csv", mirror5.joinToString(","))
+        .apply()
     }
 
   var autoEqDeviceName: String?
@@ -156,11 +198,17 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
 
   var sponsorBlockCategories: Set<String>
     get() {
+      cachedSponsorBlockCategories?.let { return it }
       val raw =
         prefs.getString("sponsor_block_categories", "sponsor,selfpromo") ?: "sponsor,selfpromo"
-      return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+      return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet().also {
+        cachedSponsorBlockCategories = it
+      }
     }
-    set(v) = prefs.edit().putString("sponsor_block_categories", v.joinToString(",")).apply()
+    set(v) {
+      cachedSponsorBlockCategories = v
+      prefs.edit().putString("sponsor_block_categories", v.joinToString(",")).apply()
+    }
 
   var deArrowEnabled: Boolean
     get() = prefs.getBoolean("dearrow_enabled", false)
@@ -238,13 +286,18 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
 
   var pinnedSearchQueries: List<String>
     get() {
+      cachedPinnedSearchQueries?.let { return it }
       val raw = prefs.getString("pinned_search_queries_v2", "") ?: ""
-      return raw.split("\u001F").map { it.trim() }.filter { it.isNotBlank() }
+      return raw.split("\u001F").map { it.trim() }.filter { it.isNotBlank() }.also {
+        cachedPinnedSearchQueries = it
+      }
     }
     set(v) {
+      val distinct = v.distinct()
+      cachedPinnedSearchQueries = distinct
       prefs
         .edit()
-        .putString("pinned_search_queries_v2", v.distinct().joinToString("\u001F"))
+        .putString("pinned_search_queries_v2", distinct.joinToString("\u001F"))
         .apply()
     }
 
@@ -302,8 +355,8 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
   }
 
   /**
-   * Advances the Sticky Impression session epoch once per real visit window (>= 30 minutes) or
-   * explicit pull-to-refresh, preventing tab switching from burning impression counts.
+   * Advances the Sticky Impression session epoch once per real visit window (default >= 5 minutes)
+   * or explicit pull-to-refresh, preventing tab switching from burning impression counts.
    */
   fun advanceSessionEpochIfNeeded(
     nowMs: Long = System.currentTimeMillis(),
@@ -330,7 +383,10 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
 
   var onboardingThemesCsv: String
     get() = prefs.getString("onboarding_themes_csv", "") ?: ""
-    set(v) = prefs.edit().putString("onboarding_themes_csv", v).apply()
+    set(v) {
+      cachedOnboardingThemes = null
+      prefs.edit().putString("onboarding_themes_csv", v).apply()
+    }
 
   var onboardingAttentionMs: Long
     get() = prefs.getLong("onboarding_attention_ms", 0L)
@@ -338,22 +394,35 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
 
   var onboardingFormatsCsv: String
     get() = prefs.getString("onboarding_formats_csv", "") ?: ""
-    set(v) = prefs.edit().putString("onboarding_formats_csv", v).apply()
+    set(v) {
+      cachedOnboardingFormats = null
+      prefs.edit().putString("onboarding_formats_csv", v).apply()
+    }
 
-  fun getOnboardingThemes(): Set<String> =
-    onboardingThemesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
-
-  fun setOnboardingThemes(themes: Set<String>) {
-    onboardingThemesCsv =
-      themes.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",")
+  fun getOnboardingThemes(): Set<String> {
+    cachedOnboardingThemes?.let { return it }
+    return onboardingThemesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet().also {
+      cachedOnboardingThemes = it
+    }
   }
 
-  fun getOnboardingFormats(): Set<String> =
-    onboardingFormatsCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+  fun setOnboardingThemes(themes: Set<String>) {
+    val clean = themes.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    cachedOnboardingThemes = clean
+    prefs.edit().putString("onboarding_themes_csv", clean.joinToString(",")).apply()
+  }
+
+  fun getOnboardingFormats(): Set<String> {
+    cachedOnboardingFormats?.let { return it }
+    return onboardingFormatsCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet().also {
+      cachedOnboardingFormats = it
+    }
+  }
 
   fun setOnboardingFormats(formats: Set<String>) {
-    onboardingFormatsCsv =
-      formats.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",")
+    val clean = formats.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    cachedOnboardingFormats = clean
+    prefs.edit().putString("onboarding_formats_csv", clean.joinToString(",")).apply()
   }
 
   var savedQueueJson: String
@@ -392,16 +461,26 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
     set(v) = prefs.edit().putString("auto_open_player_behavior", v).apply()
 
   fun getIgnoredSponsorUuids(episodeSlug: String): Set<String> {
-    val raw = prefs.getString("ignored_sponsor_uuids_v1", "") ?: ""
-    if (raw.isBlank()) return emptySet()
-    val prefix = "$episodeSlug|"
-    return raw
-      .split('\n')
-      .asSequence()
-      .filter { it.startsWith(prefix) }
-      .map { it.removePrefix(prefix) }
-      .filter { it.isNotBlank() }
-      .toSet()
+    val map =
+      cachedIgnoredSponsors
+        ?: run {
+          val raw = prefs.getString("ignored_sponsor_uuids_v1", "") ?: ""
+          val built = mutableMapOf<String, MutableSet<String>>()
+          if (raw.isNotBlank()) {
+            raw.split('\n').forEach { line ->
+              val sep = line.indexOf('|')
+              if (sep > 0 && sep < line.length - 1) {
+                val slug = line.substring(0, sep)
+                val uuid = line.substring(sep + 1)
+                if (uuid.isNotBlank()) {
+                  built.getOrPut(slug) { mutableSetOf() }.add(uuid)
+                }
+              }
+            }
+          }
+          built.also { cachedIgnoredSponsors = it }
+        }
+    return map[episodeSlug].orEmpty()
   }
 
   fun addIgnoredSponsorUuid(episodeSlug: String, uuid: String) {
@@ -412,6 +491,7 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
         .split('\n')
         .filter { it.isNotBlank() && it != entry }
         .takeLast(119)
+    cachedIgnoredSponsors = null
     prefs.edit().putString("ignored_sponsor_uuids_v1", (current + entry).joinToString("\n")).apply()
   }
 

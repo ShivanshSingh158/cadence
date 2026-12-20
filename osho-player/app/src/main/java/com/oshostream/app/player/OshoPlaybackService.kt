@@ -129,10 +129,20 @@ class OshoPlaybackService : MediaLibraryService() {
   private var perfCacheLabel: String = "NONE"
   private var perfResolverWinner: String = "local"
   private var perfSummaryLogged: Boolean = false
+  private var perfVidFrameLogged: Boolean = false
+  @Volatile private var cachedBrowseHomeKey: String? = null
+  @Volatile private var cachedBrowseHome: HomeRecommendations? = null
   private var lastLoadedMediaId: String? = null
   private var wifiLock: WifiManager.WifiLock? = null
   private var bitmapLoader: CoilBitmapLoader? = null
-  private val preResolvedStreamUrls = ConcurrentHashMap<String, String>()
+  private val preResolvedStreamUrls: MutableMap<String, Pair<String, Long>> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, Pair<String, Long>>(32, 0.75f, true) {
+        override fun removeEldestEntry(
+          eldest: MutableMap.MutableEntry<String, Pair<String, Long>>?
+        ): Boolean = size > 64
+      }
+    )
   private val inFlightPreRefreshes = ConcurrentHashMap.newKeySet<String>()
   private val failedVideoItagsByEpisode = ConcurrentHashMap<String, MutableSet<Int>>()
   private val failedVideoHeightsByEpisode = ConcurrentHashMap<String, MutableSet<Int>>()
@@ -173,6 +183,11 @@ class OshoPlaybackService : MediaLibraryService() {
       val mgr = activePreloadManager ?: return
       if (items.isEmpty()) return
       runCatching {
+        val activeId = activeExoPlayer?.currentMediaItem?.mediaId
+        if (!activeId.isNullOrBlank() && preloadedMediaItemById.containsKey(activeId)) {
+          // Do not reset while ExoPlayer holds an active preloaded MediaSource.
+          return
+        }
         preloadedMediaItemById.clear()
         mgr.reset()
         items.take(2).forEachIndexed { idx, (item, _) ->
@@ -263,6 +278,15 @@ class OshoPlaybackService : MediaLibraryService() {
     private val browseJson = Json { ignoreUnknownKeys = true }
   }
 
+  private fun lookupPreResolvedUrl(key: String, nowMs: Long = System.currentTimeMillis()): String? {
+    val entry = preResolvedStreamUrls[key] ?: return null
+    if (nowMs - entry.second > 600_000L) {
+      preResolvedStreamUrls.remove(key)
+      return null
+    }
+    return entry.first
+  }
+
   @OptIn(UnstableApi::class)
   override fun onCreate() {
     super.onCreate()
@@ -325,7 +349,8 @@ class OshoPlaybackService : MediaLibraryService() {
           trackGroups: TrackGroupArray,
           trackSelections: Array<out ExoTrackSelection?>,
         ) {
-          activeDelegate().onTracksSelected(parameters, trackGroups, trackSelections)
+          audioLoadControl.onTracksSelected(parameters, trackGroups, trackSelections)
+          videoLoadControl.onTracksSelected(parameters, trackGroups, trackSelections)
         }
 
         override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
@@ -392,7 +417,7 @@ class OshoPlaybackService : MediaLibraryService() {
           ) {
             val expSec = spec.uri.getQueryParameter("expire")?.toLongOrNull()
             if (expSec != null && nowSec >= expSec - 900L) {
-              val preResolved = preResolvedStreamUrls.remove(cacheKey)
+              val preResolved = lookupPreResolvedUrl(cacheKey)
               if (!preResolved.isNullOrBlank()) {
                 ExoCacheProvider.registerStreamCacheKey(preResolved, cacheKey)
                 return@buildDataSourceFactory spec
@@ -422,7 +447,7 @@ class OshoPlaybackService : MediaLibraryService() {
                         }
                         .getOrNull()
                     if (!fresh.isNullOrBlank()) {
-                      preResolvedStreamUrls[cacheKey] = fresh
+                      preResolvedStreamUrls[cacheKey] = fresh to System.currentTimeMillis()
                       ExoCacheProvider.registerStreamCacheKey(fresh, cacheKey)
                     }
                   } finally {
@@ -437,7 +462,7 @@ class OshoPlaybackService : MediaLibraryService() {
             if (expSec != null && nowSec >= expSec - 900L && !epSlug.isNullOrBlank()) {
               val reqItag = spec.uri.getQueryParameter("itag")?.toIntOrNull()
               val videoCacheKey = "vid:$epSlug:${reqItag ?: 0}"
-              val preResolved = preResolvedStreamUrls.remove(videoCacheKey)
+              val preResolved = lookupPreResolvedUrl(videoCacheKey)
               if (!preResolved.isNullOrBlank()) {
                 ExoCacheProvider.registerUncachedVideoUrl(preResolved)
                 ExoCacheProvider.registerVideoEpisodeKey(preResolved, epSlug)
@@ -458,7 +483,8 @@ class OshoPlaybackService : MediaLibraryService() {
                       freshVid?.firstOrNull { reqItag == null || it.itag == reqItag }
                         ?: freshVid?.firstOrNull()
                     if (picked != null && picked.streamUrl.isNotBlank()) {
-                      preResolvedStreamUrls[videoCacheKey] = picked.streamUrl
+                      preResolvedStreamUrls[videoCacheKey] =
+                        picked.streamUrl to System.currentTimeMillis()
                       ExoCacheProvider.registerUncachedVideoUrl(picked.streamUrl)
                       ExoCacheProvider.registerVideoEpisodeKey(picked.streamUrl, epSlug)
                     }
@@ -533,20 +559,22 @@ class OshoPlaybackService : MediaLibraryService() {
         val now = System.currentTimeMillis()
         if (now - lastEmaPersistAtMs >= 5_000L) {
           lastEmaPersistAtMs = now
-          val nc = detectNetworkClass()
-          activeNetClass = nc
-          if (nc == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
-            app.preferences.lastWifiBandwidthBps =
-              AdaptiveAbrPolicy.updateEmaBitrateBps(
-                app.preferences.lastWifiBandwidthBps,
-                bitrateEstimate,
-              )
-          } else if (nc != AdaptiveAbrPolicy.NetworkClass.DATA_SAVER) {
-            app.preferences.lastCellularBandwidthBps =
-              AdaptiveAbrPolicy.updateEmaBitrateBps(
-                app.preferences.lastCellularBandwidthBps,
-                bitrateEstimate,
-              )
+          serviceScope.launch(Dispatchers.IO) {
+            val nc = detectNetworkClass()
+            activeNetClass = nc
+            if (nc == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
+              app.preferences.lastWifiBandwidthBps =
+                AdaptiveAbrPolicy.updateEmaBitrateBps(
+                  app.preferences.lastWifiBandwidthBps,
+                  bitrateEstimate,
+                )
+            } else if (nc != AdaptiveAbrPolicy.NetworkClass.DATA_SAVER) {
+              app.preferences.lastCellularBandwidthBps =
+                AdaptiveAbrPolicy.updateEmaBitrateBps(
+                  app.preferences.lastCellularBandwidthBps,
+                  bitrateEstimate,
+                )
+            }
           }
         }
       }
@@ -793,12 +821,21 @@ class OshoPlaybackService : MediaLibraryService() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-          val activeHeight =
-            tracks.groups
-              .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
-              ?.getTrackFormat(0)
-              ?.height
-              ?.takeIf { it > 0 } ?: 0
+          var activeHeight = 0
+          for (group in tracks.groups) {
+            if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+              for (i in 0 until group.length) {
+                if (group.isTrackSelected(i)) {
+                  val h = group.getTrackFormat(i).height
+                  if (h > 0) {
+                    activeHeight = h
+                    break
+                  }
+                }
+              }
+              if (activeHeight > 0) break
+            }
+          }
           if (activeHeight != currentVideoHeight) {
             currentVideoHeight = if (isVideoModeActive) activeHeight else 0
             publishDspExtras()
@@ -815,9 +852,7 @@ class OshoPlaybackService : MediaLibraryService() {
             if (curId == perfMediaId && perfReadyMs < 0L && perfPlayIssuedElapsedMs > 0L) {
               perfReadyMs =
                 (android.os.SystemClock.elapsedRealtime() - perfPlayIssuedElapsedMs).coerceAtLeast(0L)
-              if (pendingAutoVideoMediaId != curId) {
-                logPerfSummaryIfReady("ready_audio")
-              }
+              logPerfSummaryIfReady("ready_audio")
             }
             // Buffer-gated audio ramp: unlock full HQ Opus/AAC ceiling once ahead buffer >= 2.5s
             // (with 3.5s safety cap) so slow links start immediately without stalling.
@@ -838,7 +873,10 @@ class OshoPlaybackService : MediaLibraryService() {
                     delay(120L)
                     waitedMs += 120L
                   }
-                  if (activeExoPlayer === player) {
+                  if (
+                    activeExoPlayer === player &&
+                      player.currentMediaItem?.mediaId == rampTarget
+                  ) {
                     player.trackSelectionParameters =
                       player.trackSelectionParameters
                         .buildUpon()
@@ -898,15 +936,29 @@ class OshoPlaybackService : MediaLibraryService() {
               ?: mediaItem?.localConfiguration?.customCacheKey
               ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
           val fastRungKey = extras?.getString(EXTRA_FAST_RUNG_CACHE_KEY)
-          isLocalOrCachedActive =
-            uriStr.startsWith("file:") ||
-              uriStr.startsWith("content:") ||
-              ExoCacheProvider.hasAnyHeadCached(
-                this@OshoPlaybackService,
-                baseCacheKey = baseCacheKey,
-                fastRungCacheKey = fastRungKey,
-              )
+          val isDirectLocal = uriStr.startsWith("file:") || uriStr.startsWith("content:")
+          isLocalOrCachedActive = isDirectLocal
           if (player.isPlaying && !isLocalOrCachedActive) acquireWifiLock() else releaseWifiLock()
+          if (!isDirectLocal && (!baseCacheKey.isNullOrBlank() || !fastRungKey.isNullOrBlank())) {
+            val expectedId = newId
+            serviceScope.launch(Dispatchers.IO) {
+              val cached =
+                ExoCacheProvider.hasAnyHeadCached(
+                  this@OshoPlaybackService,
+                  baseCacheKey = baseCacheKey,
+                  fastRungCacheKey = fastRungKey,
+                )
+              if (cached) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                  if (currentPlayingMediaId == expectedId) {
+                    isLocalOrCachedActive = true
+                    releaseWifiLock()
+                  }
+                }
+              }
+            }
+          }
+          runCatching { preloadManager?.setCurrentPlayingIndex(player.currentMediaItemIndex) }
           val nextIndex = player.currentMediaItemIndex + 1
           if (nextIndex in 0 until player.mediaItemCount) {
             bitmapLoader?.prefetch(player.getMediaItemAt(nextIndex).mediaMetadata.artworkUri)
@@ -953,6 +1005,9 @@ class OshoPlaybackService : MediaLibraryService() {
             return
           }
           val resumePos = player.currentPosition.coerceAtLeast(0L)
+          val wasPlayWhenReady = player.playWhenReady
+          val gen = perfGeneration
+          val curIdx = player.currentMediaItemIndex
           val attempt = ++retryCount
           lastRetryAtMs = System.currentTimeMillis()
           isRecoveringStream = true
@@ -962,14 +1017,18 @@ class OshoPlaybackService : MediaLibraryService() {
           retryJob =
             serviceScope.launch {
               if (attempt == 1) delay(120L) else delay(attempt * 350L)
-              if (player.currentMediaItem?.mediaId != mediaId) return@launch
+              if (gen != perfGeneration || player.currentMediaItem?.mediaId != mediaId) {
+                return@launch
+              }
               val curUri = curItem?.localConfiguration?.uri?.toString()
               val curCacheKey =
                 curItem?.mediaMetadata?.extras?.getString(EXTRA_AUDIO_CACHE_KEY)
                   ?: curItem?.localConfiguration?.customCacheKey
                   ?: curUri?.let { ExoCacheProvider.lookupStreamCacheKey(it) }
               if (attempt == 1) {
-                ExoCacheProvider.invalidateVideoHeadsForEpisode(mediaId)
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                  ExoCacheProvider.invalidateVideoHeadsForEpisode(mediaId)
+                }
               }
               val isHttpExpirationOrNetworkError =
                 generateSequence<Throwable>(error) { it.cause }
@@ -1009,7 +1068,9 @@ class OshoPlaybackService : MediaLibraryService() {
                     preferredTrackKey = curTrackKey,
                     preferWebCipher = (attempt % 2 == 1),
                   )
-                if (player.currentMediaItem?.mediaId != mediaId) return@launch
+                if (gen != perfGeneration || player.currentMediaItem?.mediaId != mediaId) {
+                  return@launch
+                }
 
                 val freshAudio = bundle.audioTrack
                 val ytId =
@@ -1143,9 +1204,14 @@ class OshoPlaybackService : MediaLibraryService() {
                           curItem.mediaMetadata.buildUpon().setExtras(cleanExtras).build()
                         )
                         .build()
-                    player.setMediaItem(refreshed, resumePos)
-                    player.prepare()
-                    player.play()
+                    replaceCurrentMediaItemPreservingQueue(
+                      player = player,
+                      curIdx = curIdx,
+                      expectedMediaId = mediaId,
+                      refreshed = refreshed,
+                      resumePos = resumePos,
+                      wasPlayWhenReady = wasPlayWhenReady,
+                    )
                     publishDspExtras()
                     return@launch
                   }
@@ -1181,9 +1247,14 @@ class OshoPlaybackService : MediaLibraryService() {
                           curItem.mediaMetadata.buildUpon().setExtras(cleanExtras).build()
                         )
                         .build()
-                    player.setMediaItem(refreshed, resumePos)
-                    player.prepare()
-                    player.play()
+                    replaceCurrentMediaItemPreservingQueue(
+                      player = player,
+                      curIdx = curIdx,
+                      expectedMediaId = mediaId,
+                      refreshed = refreshed,
+                      resumePos = resumePos,
+                      wasPlayWhenReady = wasPlayWhenReady,
+                    )
                     publishDspExtras()
                     return@launch
                   }
@@ -1195,13 +1266,19 @@ class OshoPlaybackService : MediaLibraryService() {
                   val muxedUrl =
                     runCatching { app.youtubeClient.resolveMuxedVideoStreamUrl(mediaId) }
                       .getOrNull()
-                  if (player.currentMediaItem?.mediaId != mediaId) return@launch
+                  if (gen != perfGeneration || player.currentMediaItem?.mediaId != mediaId) {
+                    return@launch
+                  }
                   if (!muxedUrl.isNullOrBlank()) {
                     ExoCacheProvider.registerUncachedVideoUrl(muxedUrl)
                     ExoCacheProvider.registerVideoEpisodeKey(muxedUrl, mediaId)
                     lastVideoErrorFallback = false
+                    val effMuxedDur =
+                      freshAudio.durationMs.takeIf { it > 0L }
+                        ?: player.duration.takeIf { it > 0L }
+                        ?: 0L
                     val audioUri =
-                      DashManifestBuilder.buildDataUri(freshAudio, freshAudio.durationMs)
+                      DashManifestBuilder.buildDataUri(freshAudio, effMuxedDur)
                         ?: Uri.parse(freshAudio.streamUrl)
                     val baseExtras = curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
                     baseExtras.remove(EXTRA_SEPARATE_VIDEO_MPD_URI)
@@ -1226,9 +1303,14 @@ class OshoPlaybackService : MediaLibraryService() {
                           curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build()
                         )
                         .build()
-                    player.setMediaItem(refreshed, resumePos)
-                    player.prepare()
-                    player.play()
+                    replaceCurrentMediaItemPreservingQueue(
+                      player = player,
+                      curIdx = curIdx,
+                      expectedMediaId = mediaId,
+                      refreshed = refreshed,
+                      resumePos = resumePos,
+                      wasPlayWhenReady = wasPlayWhenReady,
+                    )
                     publishDspExtras()
                     return@launch
                   }
@@ -1260,21 +1342,28 @@ class OshoPlaybackService : MediaLibraryService() {
                         curItem.mediaMetadata.buildUpon().setExtras(baseExtras).build()
                       )
                       .build()
-                  player.setMediaItem(refreshed, resumePos)
-                  player.prepare()
-                  player.play()
+                  replaceCurrentMediaItemPreservingQueue(
+                    player = player,
+                    curIdx = curIdx,
+                    expectedMediaId = mediaId,
+                    refreshed = refreshed,
+                    resumePos = resumePos,
+                    wasPlayWhenReady = wasPlayWhenReady,
+                  )
                   publishDspExtras()
                   return@launch
                 }
               }
-              if (player.currentMediaItem?.mediaId != mediaId) return@launch
+              if (gen != perfGeneration || player.currentMediaItem?.mediaId != mediaId) {
+                return@launch
+              }
               if (attempt >= 3) {
                 isRecoveringStream = false
                 publishDspExtras()
               }
               player.seekTo(resumePos)
               player.prepare()
-              player.play()
+              if (wasPlayWhenReady) player.play() else player.pause()
             }
         }
       }
@@ -1481,7 +1570,10 @@ class OshoPlaybackService : MediaLibraryService() {
                 audioCapReleaseJob =
                   serviceScope.launch {
                     delay(4_500L)
-                    if (activeExoPlayer === player) {
+                    if (
+                      activeExoPlayer === player &&
+                        player.currentMediaItem?.mediaId == mediaId
+                    ) {
                       pendingAudioRampMediaId = null
                       player.trackSelectionParameters =
                         player.trackSelectionParameters
@@ -1627,9 +1719,43 @@ class OshoPlaybackService : MediaLibraryService() {
     setupAudioRouteMonitoring(app, player)
     liveCapsuleController = LiveCapsuleOverlayController(this, serviceScope).also { it.start() }
     LiveCapsuleBridge.setSettingEnabled(app.preferences.liveCapsuleEnabled)
-    if (app.preferences.liveCapsuleEnabled) {
-      serviceScope.launch { app.playerController }
+    serviceScope.launch(Dispatchers.IO) { ExoCacheProvider.getCache(this@OshoPlaybackService) }
+  }
+
+  private suspend fun loadCachedBrowseHome(app: OshoStreamApp): HomeRecommendations? {
+    val cachedRow = app.database.oshoDao().getHomeFeedCache("home_all") ?: return null
+    val key = "${cachedRow.cachedAt}:${cachedRow.payloadJson.length}:${cachedRow.payloadJson.hashCode()}"
+    if (key == cachedBrowseHomeKey) {
+      return cachedBrowseHome
     }
+    val parsed =
+      runCatching { browseJson.decodeFromString<HomeRecommendations>(cachedRow.payloadJson) }
+        .getOrNull()
+    cachedBrowseHomeKey = key
+    cachedBrowseHome = parsed
+    return parsed
+  }
+
+  private fun replaceCurrentMediaItemPreservingQueue(
+    player: ExoPlayer,
+    curIdx: Int,
+    expectedMediaId: String,
+    refreshed: MediaItem,
+    resumePos: Long,
+    wasPlayWhenReady: Boolean,
+  ) {
+    if (
+      player.mediaItemCount > 1 &&
+        curIdx in 0 until player.mediaItemCount &&
+        player.getMediaItemAt(curIdx).mediaId == expectedMediaId
+    ) {
+      player.replaceMediaItem(curIdx, refreshed)
+      player.seekTo(curIdx, resumePos)
+    } else {
+      player.setMediaItem(refreshed, resumePos)
+    }
+    player.prepare()
+    if (wasPlayWhenReady) player.play() else player.pause()
   }
 
   private suspend fun loadBrowseChildren(app: OshoStreamApp, parentId: String): List<MediaItem> {
@@ -1665,12 +1791,7 @@ class OshoPlaybackService : MediaLibraryService() {
           folderItem(BROWSE_SAVED, "Saved Library", "Your saved series & books"),
         )
       parentId == BROWSE_RECOMMENDED -> {
-        val cachedRow = dao.getHomeFeedCache("home_all")
-        val homeRec =
-          cachedRow?.let {
-            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
-              .getOrNull()
-          }
+        val homeRec = loadCachedBrowseHome(app)
         val picks =
           ((homeRec?.trendingPodcasts.orEmpty() + homeRec?.standoutOshoEpisodes.orEmpty()))
             .distinctBy { it.slug }
@@ -1693,24 +1814,14 @@ class OshoPlaybackService : MediaLibraryService() {
         }
       }
       parentId == BROWSE_MIXES -> {
-        val cachedRow = dao.getHomeFeedCache("home_all")
-        val homeRec =
-          cachedRow?.let {
-            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
-              .getOrNull()
-          }
+        val homeRec = loadCachedBrowseHome(app)
         homeRec?.madeForYouMixes.orEmpty().map { mix ->
           folderItem("mix:${mix.id}", mix.title, mix.subtitle.ifBlank { mix.badge })
         }
       }
       parentId.startsWith("mix:") -> {
         val mixId = parentId.removePrefix("mix:")
-        val cachedRow = dao.getHomeFeedCache("home_all")
-        val homeRec =
-          cachedRow?.let {
-            runCatching { browseJson.decodeFromString<HomeRecommendations>(it.payloadJson) }
-              .getOrNull()
-          }
+        val homeRec = loadCachedBrowseHome(app)
         val mix = homeRec?.madeForYouMixes?.firstOrNull { it.id == mixId }
         mix?.seriesList.orEmpty().take(15).map { s ->
           folderItem("ser:${s.slug}", s.title, s.language)
@@ -1837,6 +1948,7 @@ class OshoPlaybackService : MediaLibraryService() {
         .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
         .filter { it.isNotBlank() }
         .joinToString(" ") { "${it}*" }
+    val dlIdSet = dlHits.mapTo(HashSet(dlHits.size)) { it.mediaId }
     val epHits =
       (if (ftsQuery.isNotBlank()) {
           runCatching { dao.searchCachedEpisodesForAutoFts(ftsQuery) }
@@ -1844,7 +1956,7 @@ class OshoPlaybackService : MediaLibraryService() {
         } else {
           dao.searchCachedEpisodesForAuto(q)
         })
-        .filter { ep -> dlHits.none { it.mediaId == ep.slug } }
+        .filter { ep -> ep.slug !in dlIdSet }
         .map { ep ->
           MediaItem.Builder()
             .setMediaId(ep.slug)
@@ -1900,6 +2012,10 @@ class OshoPlaybackService : MediaLibraryService() {
 
   private fun detectRouteKey(am: AudioManager?): String {
     val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return "speaker"
+    return detectRouteKey(outputs)
+  }
+
+  private fun detectRouteKey(outputs: Array<out AudioDeviceInfo>): String {
     return when {
       outputs.any {
         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -1916,6 +2032,13 @@ class OshoPlaybackService : MediaLibraryService() {
 
   private fun detectRouteDeviceName(am: AudioManager?, routeKey: String): String {
     val outputs = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return routeLabelFor(routeKey)
+    return detectRouteDeviceName(outputs, routeKey)
+  }
+
+  private fun detectRouteDeviceName(
+    outputs: Array<out AudioDeviceInfo>,
+    routeKey: String,
+  ): String {
     val matched =
       when (routeKey) {
         "car_bt" ->
@@ -2084,7 +2207,11 @@ class OshoPlaybackService : MediaLibraryService() {
           // Safety timeout only in case video surface is detached (e.g. minimized audio-first).
           // Keep generous (5s) so 720p renders frame 1 before upgrading to 1080p/1440p.
           delay(5_000L)
-          if (!curId.isNullOrBlank() && player.isPlaying) {
+          if (
+            !curId.isNullOrBlank() &&
+              player.isPlaying &&
+              activePlayerViewRef?.get()?.isShown == true
+          ) {
             unlockVideoCeilingIfPending(player, curId, trigger = "safety_timeout")
           }
         }
@@ -2139,6 +2266,7 @@ class OshoPlaybackService : MediaLibraryService() {
       perfCacheLabel = args.getString(ARG_PERF_CACHE_LABEL).orEmpty().ifBlank { "NONE" }
       perfResolverWinner = args.getString(ARG_PERF_WINNER).orEmpty().ifBlank { "local" }
       perfSummaryLogged = false
+      perfVidFrameLogged = false
     }
     lastLoadedMediaId = mediaId
     currentPlayingMediaId = mediaId
@@ -2179,7 +2307,10 @@ class OshoPlaybackService : MediaLibraryService() {
       audioCapReleaseJob =
         serviceScope.launch {
           delay(4_500L)
-          if (activeExoPlayer === player) {
+          if (
+            activeExoPlayer === player &&
+              player.currentMediaItem?.mediaId == mediaId
+          ) {
             pendingAudioRampMediaId = null
             player.trackSelectionParameters =
               player.trackSelectionParameters.buildUpon().setMaxAudioBitrate(Int.MAX_VALUE).build()
@@ -2232,7 +2363,17 @@ class OshoPlaybackService : MediaLibraryService() {
           else if (!baseCacheKey.isNullOrBlank()) setCustomCacheKey(baseCacheKey)
         }
         .build()
-    player.setMediaItem(item, startPosMs)
+    val curIdx = player.currentMediaItemIndex
+    if (
+      player.mediaItemCount > 1 &&
+        curIdx in 0 until player.mediaItemCount &&
+        player.getMediaItemAt(curIdx).mediaId == mediaId
+    ) {
+      player.replaceMediaItem(curIdx, item)
+      player.seekTo(curIdx, startPosMs)
+    } else {
+      player.setMediaItem(item, startPosMs)
+    }
     player.setPlaybackSpeed(speed)
     player.prepare()
     player.play()
@@ -2296,7 +2437,17 @@ class OshoPlaybackService : MediaLibraryService() {
   }
 
   private fun logPerfSummaryIfReady(trigger: String) {
-    if (perfSummaryLogged || perfMediaId.isBlank() || perfPlayIssuedElapsedMs <= 0L) return
+    if (perfMediaId.isBlank() || perfPlayIssuedElapsedMs <= 0L) return
+    if (trigger == "vid_frame1") {
+      if (perfVidFrameLogged) return
+      perfVidFrameLogged = true
+      android.util.Log.i(
+        "CadencePlayPerf",
+        "v2_vid gen=$perfGeneration slug=$perfMediaId trigger=vid_frame1 play->vidAttach=${perfVidAttachMs}ms play->vidFrame1=${perfVidFirstFrameMs}ms reloads=$perfReloadCount",
+      )
+      return
+    }
+    if (perfSummaryLogged) return
     perfSummaryLogged = true
     val tapToPlay =
       if (perfTapElapsedMs > 0L) (perfPlayIssuedElapsedMs - perfTapElapsedMs).coerceAtLeast(0L) else -1L
@@ -2413,8 +2564,9 @@ class OshoPlaybackService : MediaLibraryService() {
   private fun setupAudioRouteMonitoring(app: OshoStreamApp, player: ExoPlayer) {
     val am = audioManager ?: return
     val updateRoute = {
-      currentRouteKey = detectRouteKey(am)
-      currentDeviceName = detectRouteDeviceName(am, currentRouteKey)
+      val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+      currentRouteKey = detectRouteKey(outputs)
+      currentDeviceName = detectRouteDeviceName(outputs, currentRouteKey)
       if (app.preferences.outputAwareClarityEnabled) {
         val preset = app.preferences.getPresetForRoute(currentRouteKey)
         currentClarityPreset = preset

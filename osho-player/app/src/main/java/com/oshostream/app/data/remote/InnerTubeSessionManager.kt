@@ -486,11 +486,13 @@ class InnerTubeSessionManager(
       ?.apply()
   }
 
-  fun warmPoTokenInBackground(videoId: String? = null) {
+  fun warmPoTokenInBackground(videoId: String? = null, allowPoTokenMint: Boolean = true) {
+    if (!allowPoTokenMint) return
     if (appContext == null) return
+    if (videoId.isNullOrBlank() || videoId.length < 6) return
     if (getCachedPoToken(videoId) != null) return
     if (System.currentTimeMillis() < poTokenCooldownUntilMs) return
-    backgroundScope.launch { getOrMintPoToken(videoId) }
+    backgroundScope.launch { getOrMintPoToken(videoId, allowPoTokenMint = true) }
   }
 
   /**
@@ -498,14 +500,15 @@ class InnerTubeSessionManager(
    * `/youtubei/v1/player` JSON payloads while blocking all `googlevideo.com`/image bytes so
    * MediaCodec video hardware and audio threads experience zero contention.
    */
-  suspend fun getOrMintPoToken(videoId: String? = null): String? {
+  suspend fun getOrMintPoToken(videoId: String? = null, allowPoTokenMint: Boolean = true): String? {
     getCachedPoToken(videoId)?.let {
       return it
     }
+    if (!allowPoTokenMint) return null
     val ctx = appContext ?: return null
     val now = System.currentTimeMillis()
     if (now < poTokenCooldownUntilMs) return null
-    val safeVid = videoId?.takeIf { it.length >= 6 } ?: "dQw4w9WgXcQ"
+    val safeVid = videoId?.takeIf { it.length >= 6 } ?: return null
     return poTokenMutex.withLock {
       getCachedPoToken(videoId)?.let {
         return@withLock it

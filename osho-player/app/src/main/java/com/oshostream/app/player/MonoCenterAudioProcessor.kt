@@ -43,8 +43,14 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
     if (scratchShorts.size < count) scratchShorts = ShortArray(count)
   }
 
-  fun hasActiveEqOrLoudness(): Boolean =
-    loudnessMode != LoudnessMode.OFF || eqBandsDb.any { kotlin.math.abs(it) >= 0.1f }
+  fun hasActiveEqOrLoudness(): Boolean {
+    if (loudnessMode != LoudnessMode.OFF) return true
+    val bands = eqBandsDb
+    for (i in 0 until bands.size) {
+      if (kotlin.math.abs(bands[i]) >= 0.1f) return true
+    }
+    return false
+  }
 
   /**
    * True when no clarity preset, mono summing, EQ, or loudness normalization is active. In this
@@ -116,10 +122,17 @@ class MonoCenterAudioProcessor : BaseAudioProcessor() {
     val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
     val channels = inputAudioFormat.channelCount
     val needMono = monoEnabled && channels == 2
+    var hasActiveEq = false
+    for (i in 0 until activeEq.size) {
+      if (kotlin.math.abs(activeEq[i]) >= 0.1f) {
+        hasActiveEq = true
+        break
+      }
+    }
     val needDsp =
       activePreset != ClarityPreset.OFF ||
         activeLoudness != LoudnessMode.OFF ||
-        activeEq.any { kotlin.math.abs(it) >= 0.1f }
+        hasActiveEq
     val needFade = fadeSamplesElapsed < fadeSamplesTotal
 
     if (!needMono && !needDsp && !needFade) {

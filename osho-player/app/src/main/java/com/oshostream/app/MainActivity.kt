@@ -86,6 +86,7 @@ import com.oshostream.app.ui.screens.OnboardingScreen
 import com.oshostream.app.ui.screens.PlaylistDetailScreen
 import com.oshostream.app.ui.screens.SearchScreen
 import com.oshostream.app.ui.screens.SeriesDetailScreen
+import com.oshostream.app.ui.screens.SetNewPasswordSheet
 import com.oshostream.app.ui.theme.*
 import com.oshostream.app.ui.viewmodel.ExternalNavTarget
 import com.oshostream.app.ui.viewmodel.MainViewModel
@@ -97,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,15 +169,19 @@ class MainActivity : ComponentActivity() {
       ContextCompat.RECEIVER_NOT_EXPORTED,
     )
 
-    if (
-      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-          PackageManager.PERMISSION_GRANTED
-    ) {
-      notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
     setContent {
+      LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos {}
+        if (
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+              this@MainActivity,
+              Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+          notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+      }
       CadenceTheme {
         val extIntent by latestIntent.collectAsStateWithLifecycle()
         val isInPip by pipModeFlow.collectAsStateWithLifecycle()
@@ -337,12 +343,15 @@ fun CadenceRoot(
   onEnterPip: () -> Unit = {},
 ) {
   val pagerState = rememberPagerState(pageCount = { 3 })
+  val visitedTabs = remember { mutableStateMapOf(0 to true) }
+  LaunchedEffect(pagerState.currentPage) { visitedTabs[pagerState.currentPage] = true }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   val activity = context as? androidx.activity.ComponentActivity
   val showOnboarding by vm.showOnboarding.collectAsStateWithLifecycle()
   val authState by vm.authState.collectAsStateWithLifecycle()
   val showMergeLocalDataPrompt by vm.showMergeLocalDataPrompt.collectAsStateWithLifecycle()
+  val showPasswordResetDialog by vm.showPasswordResetDialog.collectAsStateWithLifecycle()
   val mergeLocalDataPending by vm.mergeLocalDataPending.collectAsStateWithLifecycle()
   val activeProfile by vm.activeProfile.collectAsStateWithLifecycle()
   val recreateForProfileSwitch =
@@ -372,6 +381,7 @@ fun CadenceRoot(
     }
   }
   fun switchMainTab(targetTab: Int) {
+    visitedTabs[targetTab] = true
     optimisticNavTab = targetTab
     val distance = abs(targetTab - pagerState.currentPage)
     scope.launch {
@@ -700,7 +710,7 @@ fun CadenceRoot(
               )
             HorizontalPager(
               state = pagerState,
-              beyondViewportPageCount = 0,
+              beyondViewportPageCount = 2,
               userScrollEnabled = false,
               modifier =
                 Modifier.fillMaxSize().graphicsLayer {
@@ -710,6 +720,7 @@ fun CadenceRoot(
                   }
                 },
             ) { tab ->
+              if (visitedTabs[tab] != true) return@HorizontalPager
               when (tab) {
                 0 ->
                   HomeTabRoute(
@@ -951,7 +962,10 @@ fun CadenceRoot(
               openTranscriptTargetSlug = openTranscriptTargetSlug,
               onOpenSeriesSlug = { slug ->
                 showNowPlaying = false
-                openSeriesCallback(slug)
+                scope.launch {
+                  delay(200L)
+                  openSeriesCallback(slug)
+                }
               },
               onExploreGenreOrEntity = { value, isGenre ->
                 showNowPlaying = false
@@ -1029,6 +1043,13 @@ fun CadenceRoot(
           onMergeLocalIntoCloud = { vm.resolvePostSignInMergeChoice(mergeLocalIntoCloud = true) },
           onReplaceWithCloud = { vm.resolvePostSignInMergeChoice(mergeLocalIntoCloud = false) },
           onDeferChoice = vm::deferPostSignInMergeChoice,
+        )
+      }
+
+      if (showPasswordResetDialog) {
+        SetNewPasswordSheet(
+          onUpdatePassword = vm::updatePassword,
+          onDismiss = vm::dismissPasswordResetDialog,
         )
       }
 
@@ -1350,21 +1371,79 @@ private fun SearchTabRoute(
   val pinnedSearches by vm.pinnedSearches.collectAsStateWithLifecycle()
   val pastedLinkTarget by vm.pastedLinkTarget.collectAsStateWithLifecycle()
   val recentSearchEntities by vm.recentSearchEntities.collectAsStateWithLifecycle()
-  val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+  val searchRecSlice by
+    remember(vm) {
+        vm.recommendations
+          .map { rec ->
+            val seriesBuckets =
+              listOf(
+                rec.ytmPodcastShows,
+                rec.audiobookPicks,
+                rec.deepDives,
+                rec.quickListens,
+                rec.becauseSeries,
+                rec.bestOshoCollections,
+              )
+            val mergedSeries =
+              buildList {
+                  val maxLen = seriesBuckets.maxOfOrNull { it.size } ?: 0
+                  for (i in 0 until maxLen) {
+                    for (b in seriesBuckets) {
+                      if (i < b.size) add(b[i])
+                    }
+                  }
+                }
+                .distinctBy { it.slug }
+            val previewBuckets =
+              listOf(
+                rec.personalYouTubeFeed,
+                rec.trendingPodcasts,
+                rec.channelEpisodes,
+                rec.previewCards.map { it.episode },
+                rec.standoutOshoEpisodes,
+              )
+            val mergedPreviews =
+              buildList {
+                  val maxLen = previewBuckets.maxOfOrNull { it.size } ?: 0
+                  for (i in 0 until maxLen) {
+                    for (b in previewBuckets) {
+                      if (i < b.size) add(b[i])
+                    }
+                  }
+                }
+                .distinctBy { it.slug }
+                .filter { !it.imageUrl.isNullOrBlank() }
+            Triple(rec.channelPicks, mergedSeries, mergedPreviews)
+          }
+          .distinctUntilChanged()
+          .flowOn(Dispatchers.Default)
+      }
+      .collectAsStateWithLifecycle(initialValue = Triple(emptyList(), emptyList(), emptyList()))
+  val searchProfileTasteSummary by vm.profileTasteSummary.collectAsStateWithLifecycle()
   val searchDislikedKeys by vm.dislikedKeys.collectAsStateWithLifecycle()
   val searchGenreWeights by vm.userGenreWeights.collectAsStateWithLifecycle()
   val searchCompletedCount by
     remember(vm) {
-        vm.allProgressMap.map { m -> m.values.count { it.isCompleted } }.distinctUntilChanged()
+        vm.allProgressMap
+          .map { m -> m.values.count { it.isCompleted } }
+          .distinctUntilChanged()
+          .flowOn(Dispatchers.Default)
       }
       .collectAsStateWithLifecycle(initialValue = 0)
   val searchPersonalizationCtx =
-    remember(recommendations, searchDislikedKeys, searchGenreWeights, searchCompletedCount) {
+    remember(
+      searchRecSlice,
+      searchProfileTasteSummary,
+      searchDislikedKeys,
+      searchGenreWeights,
+      searchCompletedCount,
+      followedChannelIds,
+    ) {
       vm.buildCurrentPersonalizationContext()
     }
   val channelPicks =
-    remember(recommendations.channelPicks, searchPersonalizationCtx) {
-      recommendations.channelPicks.filterNot {
+    remember(searchRecSlice.first, searchPersonalizationCtx) {
+      searchRecSlice.first.filterNot {
         com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
           it,
           searchPersonalizationCtx,
@@ -1373,26 +1452,8 @@ private fun SearchTabRoute(
       }
     }
   val recommendedSeries =
-    remember(recommendations, searchPersonalizationCtx) {
-      val buckets =
-        listOf(
-          recommendations.ytmPodcastShows,
-          recommendations.audiobookPicks,
-          recommendations.deepDives,
-          recommendations.quickListens,
-          recommendations.becauseSeries,
-          recommendations.bestOshoCollections,
-        )
-      val merged =
-        buildList {
-            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxLen) {
-              for (b in buckets) {
-                if (i < b.size) add(b[i])
-              }
-            }
-          }
-          .distinctBy { it.slug }
+    remember(searchRecSlice.second, searchPersonalizationCtx) {
+      val merged = searchRecSlice.second
       merged
         .filterNot {
           com.oshostream.app.data.local.HomeScoringRanker.isSeriesExcluded(
@@ -1412,26 +1473,8 @@ private fun SearchTabRoute(
         }
     }
   val previewCandidates =
-    remember(recommendations, searchPersonalizationCtx) {
-      val buckets =
-        listOf(
-          recommendations.personalYouTubeFeed,
-          recommendations.trendingPodcasts,
-          recommendations.channelEpisodes,
-          recommendations.previewCards.map { it.episode },
-          recommendations.standoutOshoEpisodes,
-        )
-      val merged =
-        buildList {
-            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxLen) {
-              for (b in buckets) {
-                if (i < b.size) add(b[i])
-              }
-            }
-          }
-          .distinctBy { it.slug }
-          .filter { !it.imageUrl.isNullOrBlank() }
+    remember(searchRecSlice.third, searchPersonalizationCtx) {
+      val merged = searchRecSlice.third
       merged
         .filterNot {
           com.oshostream.app.data.local.HomeScoringRanker.isEpisodeExcluded(
@@ -1722,14 +1765,19 @@ private fun SeriesDetailRoute(
       .collectAsStateWithLifecycle(initialValue = false)
   val appSettings by vm.settings.collectAsStateWithLifecycle()
   val prefsMap by vm.seriesPlaybackPrefsMap.collectAsStateWithLifecycle()
-  val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+  val relatedRecKeys by
+    remember(vm) {
+        vm.recommendations
+          .map { Triple(it.channelPicks, it.bestOshoCollections, it.audiobookPicks) }
+          .distinctUntilChanged()
+          .flowOn(Dispatchers.Default)
+      }
+      .collectAsStateWithLifecycle(initialValue = Triple(emptyList(), emptyList(), emptyList()))
   val relatedSeries by
     produceState<List<DiscourseSeries>>(
       initialValue = emptyList(),
       seriesDetail?.series?.slug,
-      recommendations.channelPicks,
-      recommendations.bestOshoCollections,
-      recommendations.audiobookPicks,
+      relatedRecKeys,
     ) {
       val target = seriesDetail?.series
       value =
@@ -1863,7 +1911,14 @@ private fun PlaylistDetailRoute(
   val pinnedItemKeys by vm.pinnedItemKeys.collectAsStateWithLifecycle()
   val allProgressMap by vm.allProgressMap.collectAsStateWithLifecycle()
   val downloadsMap by vm.downloadsMap.collectAsStateWithLifecycle()
-  val recommendations by vm.recommendations.collectAsStateWithLifecycle()
+  val standoutOshoEpisodes by
+    remember(vm) {
+        vm.recommendations
+          .map { it.standoutOshoEpisodes.take(24) }
+          .distinctUntilChanged()
+          .flowOn(Dispatchers.Default)
+      }
+      .collectAsStateWithLifecycle(initialValue = emptyList())
   val continueListening by vm.continueListening.collectAsStateWithLifecycle()
   val downloads by vm.allDownloads.collectAsStateWithLifecycle()
   val listenLaterTracks by vm.listenLaterTracks.collectAsStateWithLifecycle()
@@ -1896,7 +1951,7 @@ private fun PlaylistDetailRoute(
     produceState(
       initialValue = emptyList<com.oshostream.app.data.model.DiscourseEpisode>(),
       orderedTracks,
-      recommendations,
+      standoutOshoEpisodes,
     ) {
       value =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -1970,8 +2025,7 @@ private fun PlaylistDetailRoute(
           }
         }
     }
-  val oshoArchiveEpisodes =
-    remember(recommendations) { recommendations.standoutOshoEpisodes.take(24) }
+  val oshoArchiveEpisodes = standoutOshoEpisodes
 
   PlaylistDetailScreen(
     playlist = playlist,
@@ -2140,18 +2194,62 @@ private fun NowPlayingSheetRoute(
     }
   }
   val currentBookmarks by
-    remember(ep.slug) { vm.observeBookmarksForEpisode(ep.slug) }
+    remember(ep.slug, isSheetVisible) {
+        if (isSheetVisible) vm.observeBookmarksForEpisode(ep.slug)
+        else kotlinx.coroutines.flow.flowOf(emptyList())
+      }
       .collectAsStateWithLifecycle(initialValue = emptyList())
-  val currentTranscript by vm.currentTranscript.collectAsStateWithLifecycle()
-  val isLoadingTranscript by vm.isLoadingTranscript.collectAsStateWithLifecycle()
-  val transcriptError by vm.transcriptError.collectAsStateWithLifecycle()
-  val episodeAbout by vm.episodeAbout.collectAsStateWithLifecycle()
-  val downloadsMap by vm.downloadsMap.collectAsStateWithLifecycle()
-  val downloadProgress by vm.downloadHelper.downloadProgress.collectAsStateWithLifecycle()
-  val savedSlugs by vm.savedSeriesSlugs.collectAsStateWithLifecycle()
-  val followedChannelIds by vm.followedChannelIds.collectAsStateWithLifecycle()
-  val customPlaylists by vm.customPlaylists.collectAsStateWithLifecycle()
-  val allPlaylistTracks by vm.allPlaylistTracks.collectAsStateWithLifecycle()
+  val currentTranscript by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.currentTranscript else kotlinx.coroutines.flow.flowOf(null)
+      }
+      .collectAsStateWithLifecycle(initialValue = null)
+  val isLoadingTranscript by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.isLoadingTranscript else kotlinx.coroutines.flow.flowOf(false)
+      }
+      .collectAsStateWithLifecycle(initialValue = false)
+  val transcriptError by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.transcriptError else kotlinx.coroutines.flow.flowOf(null)
+      }
+      .collectAsStateWithLifecycle(initialValue = null)
+  val episodeAbout by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.episodeAbout else kotlinx.coroutines.flow.flowOf(null)
+      }
+      .collectAsStateWithLifecycle(initialValue = null)
+  val downloadsMap by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.downloadsMap else kotlinx.coroutines.flow.flowOf(emptyMap())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptyMap())
+  val downloadProgress by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.downloadHelper.downloadProgress
+        else kotlinx.coroutines.flow.flowOf(emptyMap())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptyMap())
+  val savedSlugs by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.savedSeriesSlugs else kotlinx.coroutines.flow.flowOf(emptySet())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptySet())
+  val followedChannelIds by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.followedChannelIds else kotlinx.coroutines.flow.flowOf(emptySet())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptySet())
+  val customPlaylists by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.customPlaylists else kotlinx.coroutines.flow.flowOf(emptyList())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptyList())
+  val allPlaylistTracks by
+    remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.allPlaylistTracks else kotlinx.coroutines.flow.flowOf(emptyList())
+      }
+      .collectAsStateWithLifecycle(initialValue = emptyList())
   val existingPlaylistIdsForEp =
     remember(allPlaylistTracks, ep.slug) {
       allPlaylistTracks.filter { it.episodeSlug == ep.slug }.map { it.playlistId }.toSet()
@@ -2310,7 +2408,11 @@ private fun NowPlayingSheetRoute(
       vm.resolveCreatorSlug(ep, slug) { resolvedSlug -> onOpenSeriesSlug(resolvedSlug) }
     },
     onCalibrateTranscriptLine = vm::calibrateTranscriptAtLine,
-    playbackTicks = vm.playerController.playbackTicks,
+    playbackTicks =
+      remember(vm, isSheetVisible) {
+        if (isSheetVisible) vm.playerController.playbackTicks
+        else kotlinx.coroutines.flow.MutableStateFlow(vm.playerController.playbackTicks.value)
+      },
     dspTelemetry = vm.playerController.dspTelemetry,
     onRefreshDspTelemetry = vm.playerController::refreshDspTelemetry,
     onExploreGenreOrEntity = onExploreGenreOrEntity,

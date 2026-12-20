@@ -20,7 +20,6 @@ import androidx.work.WorkerParameters
 import com.oshostream.app.MainActivity
 import com.oshostream.app.OshoStreamApp
 import com.oshostream.app.R
-import com.oshostream.app.data.remote.PodcastRssClient
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
@@ -31,6 +30,14 @@ class ChannelSyncWorker(appContext: Context, params: WorkerParameters) :
     val app = applicationContext as OshoStreamApp
     val dao = app.database.oshoDao()
     if (app.preferences.offlineModeEnabled) return Result.success()
+    val activeExo = com.oshostream.app.player.OshoPlaybackService.activeExoPlayer
+    if (
+      activeExo != null &&
+        activeExo.playWhenReady &&
+        (activeExo.isPlaying || activeExo.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
+    ) {
+      return Result.retry()
+    }
 
     val followed = runCatching { dao.getFollowedChannelsList() }.getOrDefault(emptyList())
     val existingIds =
@@ -75,7 +82,7 @@ class ChannelSyncWorker(appContext: Context, params: WorkerParameters) :
         }
       }
       if (rssFollowed.isNotEmpty()) {
-        val rssClient = PodcastRssClient(app.oshoClient.httpClient)
+        val rssClient = app.podcastRssClient
         for (ch in rssFollowed.take(10)) {
           val feedDetail =
             runCatching { rssClient.fetchPodcastFeed(ch.channelUrl) }.getOrNull() ?: continue
@@ -217,7 +224,7 @@ class ChannelSyncWorker(appContext: Context, params: WorkerParameters) :
       }
       // Pillar 11: Pre-hydrate clean Open Podcast RSS & LibriVox Classics feeds
       runCatching {
-        val rssClient = PodcastRssClient(app.oshoClient.httpClient)
+        val rssClient = app.podcastRssClient
         rssClient.fetchCuratedPodcastDrops(perFeedLimit = 3)
         rssClient.fetchLibriVoxClassics(limit = 10)
       }

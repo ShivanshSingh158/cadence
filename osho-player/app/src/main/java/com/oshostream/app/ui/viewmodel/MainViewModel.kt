@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import androidx.media3.common.util.UnstableApi
 import com.oshostream.app.OshoStreamApp
 import com.oshostream.app.data.local.AuthSessionManager
@@ -97,6 +98,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -235,6 +237,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _showMergeLocalDataPrompt = MutableStateFlow(false)
   val showMergeLocalDataPrompt: StateFlow<Boolean> = _showMergeLocalDataPrompt.asStateFlow()
 
+  private val _showPasswordResetDialog = MutableStateFlow(false)
+  val showPasswordResetDialog: StateFlow<Boolean> = _showPasswordResetDialog.asStateFlow()
+
   private val _mergeLocalDataPending = MutableStateFlow(false)
   val mergeLocalDataPending: StateFlow<Boolean> = _mergeLocalDataPending.asStateFlow()
 
@@ -303,18 +308,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _quoteResults = MutableStateFlow<List<QuoteSearchHit>>(emptyList())
   val quoteResults: StateFlow<List<QuoteSearchHit>> = _quoteResults.asStateFlow()
 
-  private val searchRssClient by lazy {
-    com.oshostream.app.data.remote.PodcastRssClient(client.httpClient)
-  }
+  private val searchRssClient
+    get() = app.podcastRssClient
 
-  private val _recentSearchEntities =
-    MutableStateFlow(
-      runCatching {
-          val raw = prefs.recentSearchEntitiesJson
-          if (raw.isBlank()) emptyList() else quoteJson.decodeFromString<List<DiscourseSeries>>(raw)
-        }
-        .getOrDefault(emptyList())
-    )
+  private val _recentSearchEntities = MutableStateFlow<List<DiscourseSeries>>(emptyList())
   val recentSearchEntities: StateFlow<List<DiscourseSeries>> = _recentSearchEntities.asStateFlow()
 
   private val _isSearching = MutableStateFlow(false)
@@ -331,11 +328,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _seededSeries = MutableStateFlow<DiscourseSeries?>(null)
   val seededSeries: StateFlow<DiscourseSeries?> = _seededSeries.asStateFlow()
 
-  private val seriesDetailCache =
-    object : LinkedHashMap<String, SeriesDetailResult>(12, 0.75f, true) {
-      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SeriesDetailResult>?) =
-        size > 12
-    }
+  private val seriesDetailCache: MutableMap<String, SeriesDetailResult> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, SeriesDetailResult>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SeriesDetailResult>?) =
+          size > 12
+      }
+    )
 
   private val _isLoadingSeries = MutableStateFlow(false)
   val isLoadingSeries: StateFlow<Boolean> = _isLoadingSeries.asStateFlow()
@@ -492,8 +491,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         liveCapsuleEnabled = prefs.liveCapsuleEnabled,
         autoOpenPlayerBehavior = prefs.autoOpenPlayerBehavior,
         wifiGenreSweepsEnabled = prefs.wifiGenreSweepsEnabled,
-        youtubeAccountLinked = youtubeClient.sessionManager.isAccountLinked(),
-        youtubeAccountLabel = youtubeClient.sessionManager.getLinkedAccountLabel(),
+        youtubeAccountLinked = false,
+        youtubeAccountLabel = "",
         youtubeSyncReadEnabled = prefs.youtubeSyncReadEnabled,
         youtubeSyncWriteEnabled = prefs.youtubeSyncWriteEnabled,
         youtubeLastSyncAtMs = prefs.youtubeLastSyncAtMs,
@@ -502,7 +501,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val settings: StateFlow<AppSettingsState> = _settings.asStateFlow()
 
   val continueListening: StateFlow<List<PlaybackProgressEntity>> =
-    dao.observeContinueListening().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    dao
+      .observeContinueListening()
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   val allProgressMap: StateFlow<Map<String, PlaybackProgressEntity>> =
     dao
@@ -526,13 +527,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     dao.observeAllBookmarks().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
   val savedSeries: StateFlow<List<SavedSeriesEntity>> =
-    dao.observeSavedSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    dao
+      .observeSavedSeries()
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   val savedSeriesSlugs: StateFlow<Set<String>> =
     savedSeries
       .map { list -> list.map { it.seriesSlug }.toSet() }
       .distinctUntilChanged()
-      .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
   val searchHistory: StateFlow<List<SearchHistoryEntity>> =
     dao.observeSearchHistory().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -541,13 +544,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     dao.observeListeningEvents().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
   val followedChannels: StateFlow<List<FollowedChannelEntity>> =
-    dao.observeFollowedChannels().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    dao
+      .observeFollowedChannels()
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   val followedChannelIds: StateFlow<Set<String>> =
     followedChannels
       .map { list -> list.map { it.channelId }.toSet() }
       .distinctUntilChanged()
-      .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
   val customPlaylists: StateFlow<List<CustomPlaylistEntity>> =
     dao.observePlaylists().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -558,13 +563,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val listenLaterTracks: StateFlow<List<PlaylistTrackEntity>> =
     dao
       .observeTracksForPlaylist(LISTEN_LATER_PLAYLIST_ID)
-      .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   val listenLaterSlugs: StateFlow<Set<String>> =
     listenLaterTracks
       .map { list -> list.map { it.episodeSlug }.toSet() }
       .distinctUntilChanged()
-      .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
   val pinnedLibraryItems: StateFlow<List<PinnedLibraryItemEntity>> =
     dao.observePinnedItems().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -662,6 +667,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   suspend fun sendPasswordReset(email: String): SupabaseSimpleOutcome =
     authSessionManager.sendPasswordReset(email)
+
+  suspend fun updatePassword(newPassword: String): SupabaseSimpleOutcome {
+    val outcome = authSessionManager.updatePassword(newPassword)
+    if (outcome is SupabaseSimpleOutcome.Success) {
+      _showPasswordResetDialog.value = false
+      showMessage("Password updated")
+    }
+    return outcome
+  }
+
+  fun dismissPasswordResetDialog() {
+    _showPasswordResetDialog.value = false
+  }
 
   fun continueAsGuest() {
     authSessionManager.continueAsGuest()
@@ -839,12 +857,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         liveCapsuleEnabled = prefs.liveCapsuleEnabled,
         autoOpenPlayerBehavior = prefs.autoOpenPlayerBehavior,
         wifiGenreSweepsEnabled = prefs.wifiGenreSweepsEnabled,
-        youtubeAccountLinked = youtubeClient.sessionManager.isAccountLinked(),
-        youtubeAccountLabel = youtubeClient.sessionManager.getLinkedAccountLabel(),
+        youtubeAccountLinked = _settings.value.youtubeAccountLinked,
+        youtubeAccountLabel = _settings.value.youtubeAccountLabel,
         youtubeSyncReadEnabled = prefs.youtubeSyncReadEnabled,
         youtubeSyncWriteEnabled = prefs.youtubeSyncWriteEnabled,
         youtubeLastSyncAtMs = prefs.youtubeLastSyncAtMs,
       )
+    viewModelScope.launch(Dispatchers.IO) {
+      val linked = youtubeClient.sessionManager.isAccountLinked()
+      val label = if (linked) youtubeClient.sessionManager.getLinkedAccountLabel() else ""
+      _settings.update {
+        it.copy(youtubeAccountLinked = linked, youtubeAccountLabel = label)
+      }
+    }
   }
 
   private var searchJob: Job? = null
@@ -868,6 +893,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val nonPhoneticRegex = Regex("[^a-z0-9\\u0900-\\u097F]")
   private val whitespaceSplitRegex = Regex("\\s+")
   private val nonAlphaNumFtsRegex = Regex("[^\\p{L}\\p{N}]")
+  private val ftsSearchCleanRegex = Regex("[^a-z0-9\\u0900-\\u097f\\s]")
+  private val emailRegex = Regex("""\S+@\S+\.\S+""")
+  private val urlRegex = Regex("""https?://\S+|www\.\S+""")
+  private val multiSpaceRegex = Regex("""\s{2,}""")
+  private val multiNewlineRegex = Regex("""\n{2,}""")
 
   @Volatile private var cachedLocalSearchIndex: Pair<String, List<LocalSearchIndexEntry>>? = null
 
@@ -974,10 +1004,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     youtubeClient.warmupInBackground()
     refreshCacheSize()
     viewModelScope.launch(Dispatchers.IO) {
+      // Load Keystore-backed session status and recent search JSON off the Main thread.
+      val linked = youtubeClient.sessionManager.isAccountLinked()
+      val label = if (linked) youtubeClient.sessionManager.getLinkedAccountLabel() else ""
+      _settings.update {
+        it.copy(youtubeAccountLinked = linked, youtubeAccountLabel = label)
+      }
+      val recentDecoded =
+        runCatching {
+            val raw = prefs.recentSearchEntitiesJson
+            if (raw.isBlank()) emptyList()
+            else quoteJson.decodeFromString<List<DiscourseSeries>>(raw)
+          }
+          .getOrDefault(emptyList())
+      if (recentDecoded.isNotEmpty()) {
+        _recentSearchEntities.value = recentDecoded
+      }
       runCatching { dao.pruneShortSearchHistory() }
       if (
         !prefs.offlineModeEnabled &&
-          youtubeClient.sessionManager.isAccountLinked() &&
+          linked &&
           prefs.youtubeSyncReadEnabled &&
           (System.currentTimeMillis() - prefs.youtubeLastSyncAtMs > 30L * 60_000L)
       ) {
@@ -988,11 +1034,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       }
       delay(6_000L)
       youtubeClient.cleanupStaleChannelCaches()
-      if (!prefs.offlineModeEnabled && !playerController.isPlaybackStartingOrPlaying) {
+      if (
+        !prefs.offlineModeEnabled &&
+          app.isUnmetered &&
+          !playerController.isPlaybackStartingOrPlaying
+      ) {
         val activeSlug = playerController.uiState.value.currentEpisode?.slug
         val topResume =
           dao
-            .getAllProgressList()
+            .getRecentProgress(6)
             .filter { !it.isCompleted && it.positionMs > 0L && it.episodeSlug != activeSlug }
             .take(2)
             .map { p ->
@@ -1019,7 +1069,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       if (!prefs.hasCompletedOnboarding) {
         val hasExistingHistory =
           withContext(Dispatchers.IO) {
-            dao.getListeningEvents().isNotEmpty() || dao.getAllProgressList().isNotEmpty()
+            dao.hasAnyListeningEvent() || dao.hasAnyProgress()
           }
         if (hasExistingHistory) {
           prefs.hasCompletedOnboarding = true
@@ -1029,10 +1079,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       }
       refreshProfileTasteSummary()
     }
-    viewModelScope.launch { runCatching { client.getSitemapSlugs() } }
-    playerController.attachCloudMutationHook { entityType, entityKey, isDeleted ->
-      enqueueCloudSyncMutation(entityType, entityKey, isDeleted)
-    }
+    // Eager getSitemapSlugs() removed from cold start; fetched lazily on first Osho search/browse.
+    playerController.attachCloudMutationHook(
+      onMutation = { entityType, entityKey, isDeleted ->
+        enqueueCloudSyncMutation(entityType, entityKey, isDeleted)
+      },
+      onFlushPendingProgress = {
+        runCatching { cloudSyncEngine.flushPendingProgressIfSignedIn() }
+      },
+    )
     viewModelScope.launch {
       cloudSyncEngine.syncEvents.collect { recChanged ->
         reloadPreferencesIntoState()
@@ -1643,7 +1698,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               )
             }
             .getOrNull()
-        val labelTokens = target.label.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
+        val labelTokens = target.label.lowercase().split(whitespaceSplitRegex).filter { it.length >= 2 }
         val recSnapshot = _recommendations.value
         val rawShows =
           (rawHub?.shows.orEmpty() + recSnapshot.ytmPodcastShows + recSnapshot.discoveredShows)
@@ -1916,46 +1971,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val followed = dao.getFollowedChannelsList()
       val followedShows = dao.getSavedSeriesList().filter { it.seriesSlug.startsWith("ytp:") }
       if (followed.isEmpty() && followedShows.isEmpty()) return@withContext
-      val items = coroutineScope {
-        val channelJobs =
-          followed.take(10).map { ch ->
-            async {
-              val eps =
-                runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(2_500L) {
-                      youtubeClient
-                        .fetchDetail("ytch:${ch.channelId}", forceRefresh = forceRefresh)
-                        .episodes
-                    }
-                  }
-                  .getOrNull()
-                  .orEmpty()
-              mapEpisodesToFeedEntities(eps, ch.channelId, ch.channelName, ch.avatarUrl)
+      val topChannels = followed.take(6)
+      val rssItems =
+        if (topChannels.isNotEmpty()) {
+          runCatching {
+              kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                youtubeClient.fetchChannelFeedViaRss(
+                  topChannels.map { it.channelId },
+                  perChannel = 5,
+                )
+              }
             }
-          }
-        val showJobs =
-          followedShows.take(10).map { show ->
-            async {
-              val eps =
-                runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(2_500L) {
-                      youtubeClient
-                        .fetchDetail(show.seriesSlug, forceRefresh = forceRefresh)
-                        .episodes
-                    }
+            .getOrNull()
+            .orEmpty()
+        } else {
+          emptyList()
+        }
+      val channelById = topChannels.associateBy { it.channelId }
+      val channelByNormName = topChannels.associateBy { it.channelName.lowercase().trim() }
+      val rssFeedEntities =
+        rssItems.mapNotNull { ep ->
+          val ch =
+            channelById[ep.creatorHandle]
+              ?: channelByNormName[ep.seriesTitle.lowercase().trim()]
+              ?: topChannels.firstOrNull {
+                ep.creatorHandle.isNotBlank() &&
+                  it.channelId.equals(ep.creatorHandle, ignoreCase = true)
+              }
+          val chId = ch?.channelId ?: ep.creatorHandle.ifBlank { return@mapNotNull null }
+          val chName = ch?.channelName ?: ep.seriesTitle.ifBlank { chId }
+          val rawVid = ep.slug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
+          if (rawVid.isBlank()) null
+          else
+            ChannelFeedItemEntity(
+              videoId = rawVid,
+              channelId = chId,
+              channelName = chName,
+              channelAvatarUrl = ch?.avatarUrl ?: ep.channelAvatarUrl ?: ep.imageUrl,
+              title = ep.title,
+              durationText = ep.durationText,
+              durationMs = ep.durationMs,
+              thumbnailUrl = ep.imageUrl,
+              publishedLabel = ep.publishedDate,
+            )
+        }
+      val coveredChannelIds = rssFeedEntities.map { it.channelId }.toHashSet()
+      val missingChannels = topChannels.filter { it.channelId !in coveredChannelIds }
+      val gate = kotlinx.coroutines.sync.Semaphore(3)
+      val fallbackItems =
+        if (!forceRefresh || missingChannels.isNotEmpty() || followedShows.isNotEmpty()) {
+          coroutineScope {
+            val channelJobs =
+              missingChannels.map { ch ->
+                async {
+                  gate.withPermit {
+                    val eps =
+                      runCatching {
+                          kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                            youtubeClient
+                              .fetchDetail("ytch:${ch.channelId}", forceRefresh = false)
+                              .episodes
+                          }
+                        }
+                        .getOrNull()
+                        .orEmpty()
+                    mapEpisodesToFeedEntities(eps, ch.channelId, ch.channelName, ch.avatarUrl)
                   }
-                  .getOrNull()
-                  .orEmpty()
-              mapEpisodesToFeedEntities(eps, show.seriesSlug, show.title, show.imageUrl)
-            }
+                }
+              }
+            val showJobs =
+              (if (forceRefresh) emptyList() else followedShows.take(6)).map { show ->
+                async {
+                  gate.withPermit {
+                    val eps =
+                      runCatching {
+                          kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                            youtubeClient
+                              .fetchDetail(show.seriesSlug, forceRefresh = false)
+                              .episodes
+                          }
+                        }
+                        .getOrNull()
+                        .orEmpty()
+                    mapEpisodesToFeedEntities(eps, show.seriesSlug, show.title, show.imageUrl)
+                  }
+                }
+              }
+            channelJobs.awaitAll().flatten() + showJobs.awaitAll().flatten()
           }
-        (channelJobs.awaitAll().flatten() + showJobs.awaitAll().flatten()).distinctBy { it.videoId }
-      }
+        } else {
+          emptyList()
+        }
+      val items = (rssFeedEntities + fallbackItems).distinctBy { it.videoId }
       if (items.isNotEmpty()) {
         dao.insertChannelFeedItems(items)
       }
       if (!silent) {
-        showMessage("Feed synced for ${followed.size + followedShows.size} channels & shows")
+        showMessage("Feed synced for ${topChannels.size + followedShows.size} channels & shows")
       }
     }
 
@@ -2058,10 +2170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           youtubeClient.enqueueAndFlushTier4Action("DISLIKE", vid, "dislike")
         }
       }
-      prefs.markRecommendationsDirty()
-      homeRecCache.clear()
-      youtubeClient.clearRecommendationCaches()
-      dao.clearHomeFeedCache()
+      // Patch live Home shelves in place instead of wiping Room cache & forcing a full reload
       // Immediately remove from live UI shelves before reloading replacement candidates
       _recommendations.update { cur ->
         cur.copy(
@@ -2305,7 +2414,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     loadMoreSearchJob?.cancel()
     val gen = ++activeSearchGeneration
     val trimmed = q.trim()
-    _pastedLinkTarget.value = youtubeClient.parseExternalTarget(trimmed)
+    if (trimmed.contains(':') || trimmed.contains('.') || trimmed.contains('/') || trimmed.startsWith("@")) {
+      viewModelScope.launch {
+        val parsed = withContext(Dispatchers.Default) { youtubeClient.parseExternalTarget(trimmed) }
+        if (gen == activeSearchGeneration) _pastedLinkTarget.value = parsed
+      }
+    } else {
+      _pastedLinkTarget.value = null
+    }
     _isLoadingMoreSearch.value = false
     if (trimmed.isBlank()) {
       _searchResults.value = emptyList()
@@ -2376,15 +2492,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
     }
-    // Fast unfiltered YouTube autocomplete suggestions + local quote preview (130ms debounce)
+    // Fast unfiltered YouTube autocomplete suggestions (quote transcript search deferred until submit/chip tap)
     if (trimmed.length >= 2) {
       quoteDebounceJob =
         viewModelScope.launch {
           delay(130L)
-          val quotesDeferred =
-            async(Dispatchers.IO) {
-              runCatching { searchQuotesInTranscripts(trimmed).take(6) }.getOrDefault(emptyList())
-            }
           val suggestDeferred =
             async(Dispatchers.IO) {
               if (
@@ -2398,13 +2510,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                   .getOrDefault(emptyList())
               } else emptyList()
             }
-          val hits = quotesDeferred.await()
           val suggestions = suggestDeferred.await()
           if (gen == activeSearchGeneration) {
             _searchSuggestions.value = suggestions
-            if (hits.isNotEmpty() || _searchLanguage.value == "quotes") {
-              _quoteResults.value = hits
-            }
           }
         }
     } else {
@@ -2417,7 +2525,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tokens =
       query
         .lowercase()
-        .split(Regex("\\s+"))
+        .split(whitespaceSplitRegex)
         .map { it.trim() }
         .filter { it.length >= 2 }
     if (tokens.isEmpty()) return false
@@ -2429,21 +2537,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun setSearchDownloadedOnly(enabled: Boolean) {
     _searchDownloadedOnly.value = enabled
     val q = _searchQuery.value.trim()
+    val lang = _searchLanguage.value
     if (q.isNotBlank()) {
-      _searchResults.value = computeInstantLocalResults(q, _searchLanguage.value)
+      viewModelScope.launch {
+        val computed = withContext(Dispatchers.Default) { computeInstantLocalResults(q, lang) }
+        if (_searchQuery.value.trim() == q && _searchDownloadedOnly.value == enabled) {
+          _searchResults.value = computed
+        }
+      }
     }
   }
 
   fun setSearchLengthFilter(filter: String) {
     _searchLengthFilter.value = filter
     val q = _searchQuery.value.trim()
+    val lang = _searchLanguage.value
+    val raw = _rawSearchResults.value
     if (q.isNotBlank()) {
-      val raw = _rawSearchResults.value
-      if (raw.isNotEmpty() && !prefs.offlineModeEnabled && !_searchDownloadedOnly.value) {
-        _searchResults.value =
-          rankSearchResults(q, raw.filter { matchesSearchLengthFilter(it.episodeCount, filter) })
-      } else {
-        _searchResults.value = computeInstantLocalResults(q, _searchLanguage.value)
+      viewModelScope.launch {
+        val computed =
+          withContext(Dispatchers.Default) {
+            if (raw.isNotEmpty() && !prefs.offlineModeEnabled && !_searchDownloadedOnly.value) {
+              rankSearchResults(q, raw.filter { matchesSearchLengthFilter(it.episodeCount, filter) })
+            } else {
+              computeInstantLocalResults(q, lang)
+            }
+          }
+        if (_searchQuery.value.trim() == q && _searchLengthFilter.value == filter) {
+          _searchResults.value = computed
+        }
       }
     }
   }
@@ -2521,15 +2643,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updated =
       (listOf(item) + _recentSearchEntities.value.filterNot { it.slug == item.slug }).take(12)
     _recentSearchEntities.value = updated
-    runCatching {
-      prefs.recentSearchEntitiesJson =
-        quoteJson.encodeToString(
-          kotlinx.serialization.builtins.ListSerializer(DiscourseSeries.serializer()),
-          updated,
-        )
-    }
     val cleanQ = _searchQuery.value.trim()
     viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        prefs.recentSearchEntitiesJson =
+          quoteJson.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(DiscourseSeries.serializer()),
+            updated,
+          )
+      }
       runCatching {
         if (cleanQ.length >= 3) {
           dao.upsertSearchHistory(SearchHistoryEntity(cleanQ))
@@ -2567,12 +2689,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun removeRecentSearchEntity(slug: String) {
     val updated = _recentSearchEntities.value.filterNot { it.slug == slug }
     _recentSearchEntities.value = updated
-    runCatching {
-      prefs.recentSearchEntitiesJson =
-        quoteJson.encodeToString(
-          kotlinx.serialization.builtins.ListSerializer(DiscourseSeries.serializer()),
-          updated,
-        )
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        prefs.recentSearchEntitiesJson =
+          quoteJson.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(DiscourseSeries.serializer()),
+            updated,
+          )
+      }
     }
   }
 
@@ -2860,7 +2984,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   ): List<DiscourseSeries> {
     if (items.isEmpty()) return emptyList()
     val qLow = query.trim().lowercase()
-    val qTokens = qLow.split(Regex("\\s+")).filter { it.length >= 2 }
+    val qTokens = qLow.split(whitespaceSplitRegex).filter { it.length >= 2 }
     val followedIds = followedChannelIds.value
     val savedSet = savedSeriesSlugs.value
     val pCtx = buildCurrentPersonalizationContext()
@@ -2972,7 +3096,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       }
       val lang = _searchLanguage.value
       val lenFilter = _searchLengthFilter.value
-      val qTokens = trimmed.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
+      val qTokens = trimmed.lowercase().split(whitespaceSplitRegex).filter { it.length >= 2 }
       val dbShows =
         runCatching {
             val exactDb = dao.searchDiscoveredShows(trimmed, 12)
@@ -3208,8 +3332,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private suspend fun searchQuotesInTranscripts(keyword: String): List<QuoteSearchHit> {
     val ftsTokens =
       keyword
-        .split(Regex("\\s+"))
-        .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
+        .split(whitespaceSplitRegex)
+        .map { it.replace(nonAlphaNumFtsRegex, "") }
         .filter { it.isNotBlank() }
     val rows =
       if (ftsTokens.isNotEmpty()) {
@@ -3470,8 +3594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: series.channelId?.takeIf { it.startsWith("http", true) }
                     ?: com.oshostream.app.data.remote.PodcastRssParser.resolveFeedUrl(series.slug)
                     ?: ""
-                com.oshostream.app.data.remote
-                  .PodcastRssClient(client.httpClient)
+                app.podcastRssClient
                   .fetchPodcastFeed(feedUrl)
               }
               YouTubeSpokenClient.isYouTubeSlug(series.slug) ||
@@ -3682,8 +3805,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: resolvedSeed?.channelId?.takeIf { it.startsWith("http", true) }
                     ?: com.oshostream.app.data.remote.PodcastRssParser.resolveFeedUrl(seriesSlug)
                     ?: ""
-                com.oshostream.app.data.remote
-                  .PodcastRssClient(client.httpClient)
+                app.podcastRssClient
                   .fetchPodcastFeed(feedUrl)
               }
               YouTubeSpokenClient.isYouTubeSlug(seriesSlug) -> youtubeClient.fetchDetail(seriesSlug)
@@ -3839,8 +3961,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Phase 1: Instant SQLite FTS4 query across persisted channel episodes (<5ms)
         val ftsTokens =
           clean
-            .split(Regex("\\s+"))
-            .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .split(whitespaceSplitRegex)
+            .map { it.replace(nonAlphaNumFtsRegex, "") }
             .filter { it.isNotBlank() }
         if (ftsTokens.isNotEmpty()) {
           val ftsQuery = ftsTokens.joinToString(" ") { "${it}*" }
@@ -3904,38 +4026,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun prewarmEpisodeOnPressDown(episode: DiscourseEpisode) {
-    if (prefs.offlineModeEnabled || !playerController.canRunSpeculativePrewarm()) return
+    if (
+      prefs.offlineModeEnabled ||
+        !app.isUnmetered ||
+        !playerController.canRunSpeculativePrewarm()
+    ) {
+      return
+    }
     playerController.prewarmEpisodesBatch(listOf(episode), maxCount = 1)
   }
 
+  /**
+   * Aggressive 3-card feed scroll prewarming is disabled per performance policy.
+   * Prewarming is restricted to press-down, active resume, and queue-next (Wi-Fi only).
+   */
+  @Suppress("UNUSED_PARAMETER")
   fun prewarmVisibleEpisodes(episodes: List<DiscourseEpisode>) {
-    if (prefs.offlineModeEnabled || episodes.isEmpty() || !playerController.canRunSpeculativePrewarm()) return
-    playerController.prewarmEpisodesBatch(episodes, maxCount = 3)
+    // Intentionally no-op.
   }
 
+  @Suppress("UNUSED_PARAMETER")
   fun prewarmSearchSeries(results: List<DiscourseSeries>) {
-    if (prefs.offlineModeEnabled || results.isEmpty() || !playerController.canRunSpeculativePrewarm()) return
-    val playableEps =
-      results
-        .filter { it.slug.startsWith("ytv:") }
-        .take(3)
-        .map { s ->
-          DiscourseEpisode(
-            slug = s.slug,
-            seriesSlug = s.slug,
-            seriesTitle = s.channelName ?: s.title,
-            title = s.title,
-            index = 1,
-            durationText = "",
-            durationMs = 0L,
-            audioUrl = s.slug,
-            imageUrl = s.imageUrl,
-            sourceType = s.sourceType,
-          )
-        }
-    if (playableEps.isNotEmpty()) {
-      playerController.prewarmEpisodesBatch(playableEps, maxCount = 3)
-    }
+    // Intentionally no-op; tap/press-down triggers targeted prewarm on Wi-Fi.
   }
 
   private suspend fun buildOfflineSeriesDetail(
@@ -4011,7 +4123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
     viewModelScope.launch {
-      val rssClient = com.oshostream.app.data.remote.PodcastRssClient(client.httpClient)
+      val rssClient = app.podcastRssClient
       if (
         clean.contains("<opml", ignoreCase = true) || clean.contains("<outline", ignoreCase = true)
       ) {
@@ -4130,9 +4242,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dao.deleteFeedForChannel(channelId)
         enqueueCloudSyncMutation(CloudSyncEngine.TYPE_FOLLOWED_CHANNEL, channelId, true)
         youtubeClient.enqueueAndFlushTier4Action("SUBSCRIBE", channelId, "false")
-        dao.clearHomeFeedCache()
         patchHomeRecommendationsForUnfollow(channelId)
-        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
         showMessage(
           message = "Unfollowed \"$channelName\"",
           actionLabel = "UNDO",
@@ -4141,8 +4251,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               dao.followChannel(existing)
               enqueueCloudSyncMutation(CloudSyncEngine.TYPE_FOLLOWED_CHANNEL, channelId, false)
               youtubeClient.enqueueAndFlushTier4Action("SUBSCRIBE", channelId, "true")
-              dao.clearHomeFeedCache()
-              scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
+              scheduleRecommendationRecompute(delayMs = 500L, forceRefresh = false)
             }
           },
         )
@@ -4210,12 +4319,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channelName = channelName,
             recommendationReason = "Following",
           )
-        dao.clearHomeFeedCache()
         patchHomeRecommendationsForFollow(
           addedEpisodes = taggedSyncEps,
           addedChannel = followedChannelSeries,
         )
-        scheduleRecommendationRecompute(delayMs = 150L, forceRefresh = true)
         showMessage("Following \"$channelName\" — Home sections updated")
       }
     }
@@ -4735,8 +4842,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           updatedAt = now,
         )
       )
-      preview.tracks.forEachIndexed { idx, ep ->
-        dao.insertPlaylistTrack(
+      val tracksToInsert =
+        preview.tracks.mapIndexed { idx, ep ->
           PlaylistTrackEntity(
             playlistId = pid,
             episodeSlug = ep.slug,
@@ -4755,7 +4862,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             creatorName = ep.seriesTitle,
             positionOrder = idx,
           )
-        )
+        }
+      if (tracksToInsert.isNotEmpty()) {
+        dao.insertPlaylistTracks(tracksToInsert)
       }
       enqueueCloudSyncMutation(CloudSyncEngine.TYPE_PLAYLIST, pid, false)
       withContext(Dispatchers.Main) {
@@ -5225,7 +5334,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           val cr = ep.seriesTitle.lowercase()
           seedCreators.any { sc -> cr.contains(sc) || sc.contains(cr) }
         }
-      val rest = candidates.filterNot { it in matchingCreator }
+      val matchingSlugs = matchingCreator.mapTo(HashSet(matchingCreator.size)) { it.slug }
+      val rest = candidates.filterNot { it.slug in matchingSlugs }
       (matchingCreator.take(4) + rest).distinctBy { it.slug }.take(8)
     }
   }
@@ -5252,9 +5362,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val ftsTokens =
         clean
           .lowercase()
-          .replace(Regex("[^a-z0-9\\u0900-\\u097f\\s]"), " ")
+          .replace(ftsSearchCleanRegex, " ")
           .trim()
-          .split(Regex("\\s+"))
+          .split(whitespaceSplitRegex)
           .filter { it.length >= 2 }
           .joinToString(" ") { "$it*" }
 
@@ -5412,8 +5522,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         (uriStr.startsWith("oshostream://auth-callback") || uriStr.contains("access_token=")) -> {
         viewModelScope.launch {
           when (val outcome = verifyAuthLink(uriStr)) {
-            is SupabaseAuthOutcome.Authenticated ->
-              showMessage("Signed in & syncing across devices")
+            is SupabaseAuthOutcome.Authenticated -> {
+              if (outcome.isRecovery) {
+                _showPasswordResetDialog.value = true
+                showMessage("Link verified — set your new password")
+              } else {
+                showMessage("Signed in & syncing across devices")
+              }
+            }
             is SupabaseAuthOutcome.Error -> showMessage(outcome.message)
             is SupabaseAuthOutcome.VerificationSent -> showMessage(outcome.message)
           }
@@ -5579,9 +5695,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openMixDetail(resolvedMix)
         _externalNavEvents.trySend(ExternalNavTarget.OpenMix)
       }
-      is CadenceDeepLink.ResolveShortCode -> {
-        showMessage("Short link (${link.shortCode}) could not be resolved")
-      }
     }
   }
 
@@ -5742,67 +5855,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hasMoreEpisodes = hasMore,
           )
         seriesDetailCache[current.series.slug] = updated
-        _seriesDetail.value = updated
+        if (_seriesDetail.value?.series?.slug == current.series.slug) {
+          _seriesDetail.value = updated
+        }
       } catch (_: Exception) {} finally {
         _isLoadingMoreEpisodes.value = false
       }
     }
   }
 
-  private fun launchAutoPaginateDetailIfNeeded(seriesSlug: String, initialDetail: SeriesDetailResult) {
-    val maxTotal =
-      when {
-        seriesSlug.startsWith("ytp:") -> 1000
-        seriesSlug.startsWith("ytch:") -> 180
-        else -> return
-      }
-    if (!initialDetail.hasMoreEpisodes || initialDetail.episodes.size >= maxTotal) return
-    if (autoPaginateDetailJob?.isActive == true) return
-    autoPaginateDetailJob =
-      viewModelScope.launch {
-        try {
-          var detail = initialDetail
-          while (
-            detail.hasMoreEpisodes &&
-              detail.episodes.size < maxTotal &&
-              _seriesDetail.value?.series?.slug == seriesSlug
-          ) {
-            if (_isLoadingMoreEpisodes.value) {
-              kotlinx.coroutines.delay(250L)
-              detail = _seriesDetail.value ?: break
-              continue
-            }
-            val (newEpisodes, hasMore) = youtubeClient.loadMoreDetailEpisodes(seriesSlug)
-            val cur = _seriesDetail.value?.takeIf { it.series.slug == seriesSlug } ?: break
-            val existingSlugs = cur.episodes.map { it.slug }.toHashSet()
-            val appended = newEpisodes.filter { existingSlugs.add(it.slug) }
-            if (appended.isEmpty()) {
-              detail = cur.copy(hasMoreEpisodes = false)
-              seriesDetailCache[seriesSlug] = detail
-              if (_seriesDetail.value?.series?.slug == seriesSlug) {
-                _seriesDetail.value = detail
-              }
-              break
-            }
-            val merged = cur.episodes + appended
-            val keptTotal =
-              maxOf(cur.series.totalCatalogCount, cur.series.episodeCount, merged.size)
-            detail =
-              cur.copy(
-                series = cur.series.copy(episodeCount = keptTotal, totalCatalogCount = keptTotal),
-                episodes = merged,
-                hasMoreEpisodes = hasMore,
-              )
-            seriesDetailCache[seriesSlug] = detail
-            if (_seriesDetail.value?.series?.slug == seriesSlug) {
-              _seriesDetail.value = detail
-            }
-            if (!hasMore) break
-          }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-          throw e
-        } catch (_: Exception) {}
-      }
+  @Suppress("UNUSED_PARAMETER")
+  private fun launchAutoPaginateDetailIfNeeded(
+    seriesSlug: String,
+    initialDetail: SeriesDetailResult,
+  ) {
+    // Auto-pagination loop (180–1,000 eps) on channel open is disabled.
+    // Episodes paginate strictly on user scroll, channel search, or explicit load-all action.
   }
 
   fun loadAllSeriesEpisodes(maxTotal: Int = 1000) {
@@ -5812,13 +5880,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       _isLoadingMoreEpisodes.value = true
       try {
         var detail = _seriesDetail.value ?: return@launch
+        val initialSlug = detail.series.slug
         while (detail.hasMoreEpisodes && detail.episodes.size < maxTotal) {
+          if (_seriesDetail.value?.series?.slug != initialSlug) break
           val (newEpisodes, hasMore) = youtubeClient.loadMoreDetailEpisodes(detail.series.slug)
           val existingSlugs = detail.episodes.map { it.slug }.toHashSet()
           val appended = newEpisodes.filter { existingSlugs.add(it.slug) }
           if (appended.isEmpty()) {
             detail = detail.copy(hasMoreEpisodes = false)
-            _seriesDetail.value = detail
+            seriesDetailCache[detail.series.slug] = detail
+            if (_seriesDetail.value?.series?.slug == initialSlug) {
+              _seriesDetail.value = detail
+            }
             break
           }
           val merged = detail.episodes + appended
@@ -5831,7 +5904,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               hasMoreEpisodes = hasMore,
             )
           seriesDetailCache[detail.series.slug] = detail
-          _seriesDetail.value = detail
+          if (_seriesDetail.value?.series?.slug == initialSlug) {
+            _seriesDetail.value = detail
+          }
           if (!hasMore) break
         }
       } catch (_: Exception) {} finally {
@@ -6058,13 +6133,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               low.contains("follow us on") ||
               low.contains("subscribe to") ||
               low.contains("join our telegram") ||
-              Regex("""\S+@\S+\.\S+""").containsMatchIn(segment) ||
-              Regex("""https?://\S+|www\.\S+""").containsMatchIn(segment)
+              emailRegex.containsMatchIn(segment) ||
+              urlRegex.containsMatchIn(segment)
           !isSpam
         }
     return lines
       .joinToString(" • ")
-      .replace(Regex("""\s{2,}"""), " ")
+      .replace(multiSpaceRegex, " ")
       .trim(' ', '•', '-', '|')
       .takeIf { it.length >= 8 }
       .orEmpty()
@@ -6085,7 +6160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           low.startsWith("follow us on")
       }
       .joinToString("\n")
-      .replace(Regex("""\n{2,}"""), "\n")
+      .replace(multiNewlineRegex, "\n")
       .trim()
   }
 
@@ -6199,9 +6274,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   @OptIn(UnstableApi::class)
   fun refreshCacheSize() {
     viewModelScope.launch(Dispatchers.IO) {
-      val cacheDir = File(app.cacheDir, "exo_audio_cache")
-      val total = cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-      _streamCacheBytes.value = total
+      val playerCacheDir = File(app.filesDir, "player_cache")
+      val videoHeadCacheDir = File(app.cacheDir, "video_head_cache")
+      val playerBytes =
+        if (playerCacheDir.exists()) {
+          playerCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else 0L
+      val videoHeadBytes =
+        if (videoHeadCacheDir.exists()) {
+          videoHeadCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else 0L
+      _streamCacheBytes.value = playerBytes + videoHeadBytes
     }
   }
 
@@ -6212,64 +6295,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cache = ExoCacheProvider.getCache(app)
         cache.keys.toList().forEach { key -> cache.removeResource(key) }
       }
+      runCatching {
+        File(app.cacheDir, "video_head_cache").deleteRecursively()
+      }
       refreshCacheSize()
     }
   }
 
   fun updateSetting(transform: (AppSettingsState) -> AppSettingsState) {
-    val next = transform(_settings.value)
+    val prev = _settings.value
+    val next = transform(prev)
     _settings.value = next
-    prefs.smartRewindEnabled = next.smartRewind
-    prefs.shakeToExtendSleepEnabled = next.shakeSleep
-    prefs.outputAwareClarityEnabled = next.outputAwareClarity
-    prefs.wifiAutoDownloadNext2 = next.wifiAutoDlNext2
-    prefs.autoCleanupCompletedDownloads = next.autoCleanupCompleted
-    prefs.sleepChimeEnabled = next.sleepChime
-    prefs.streamQualityMode = next.streamQualityMode
-    prefs.continuousPlayEnabled = next.continuousPlay
-    prefs.skipBackSec = next.skipBackSec
-    prefs.skipForwardSec = next.skipForwardSec
+    val offlineChanged = next.offlineMode != _offlineMode.value
+    val loudnessChanged = next.loudnessMode != prev.loudnessMode
+    val crossfadeChanged = next.crossfadeSeconds != prev.crossfadeSeconds
+    val sleepFadeChanged = next.sleepFadeOutSeconds != prev.sleepFadeOutSeconds
+    val speedChanged = next.defaultSpeed != prev.defaultSpeed
+    prefs.editBatch {
+      putBoolean("smart_rewind", next.smartRewind)
+      putBoolean("shake_sleep", next.shakeSleep)
+      putBoolean("output_aware_clarity", next.outputAwareClarity)
+      putBoolean("wifi_auto_dl_next2", next.wifiAutoDlNext2)
+      putBoolean("auto_cleanup_dl", next.autoCleanupCompleted)
+      putBoolean("sleep_chime", next.sleepChime)
+      putString("stream_quality", next.streamQualityMode)
+      putBoolean("continuous_play", next.continuousPlay)
+      putInt("skip_back_sec", next.skipBackSec)
+      putInt("skip_forward_sec", next.skipForwardSec)
+      putBoolean("remember_per_series_speed", next.rememberPerSeriesSpeed)
+      putString("download_quality_mode", next.downloadQualityMode)
+      putBoolean("sponsor_block_enabled", next.sponsorBlockEnabled)
+      putBoolean("dearrow_enabled", next.deArrowEnabled)
+      putBoolean("waveform_scrubber_enabled", next.waveformScrubberEnabled)
+      putBoolean("video_subtitles_enabled", next.videoSubtitlesEnabled)
+      putFloat("subtitle_text_size_sp", next.subtitleTextSizeSp.coerceIn(12f, 28f))
+      putBoolean("larger_mini_player_video", next.largerMiniPlayerVideo)
+      putBoolean("pip_enabled", next.pipEnabled)
+      putBoolean("live_capsule_enabled", next.liveCapsuleEnabled)
+      putString("auto_open_player_behavior", next.autoOpenPlayerBehavior)
+      putBoolean("wifi_genre_sweeps_enabled", next.wifiGenreSweepsEnabled)
+      putBoolean("yt_sync_read_enabled", next.youtubeSyncReadEnabled)
+      putBoolean("yt_sync_write_enabled", next.youtubeSyncWriteEnabled)
+      if (offlineChanged) putBoolean("offline_mode", next.offlineMode)
+      if (loudnessChanged) putString("loudness_mode", next.loudnessMode)
+      if (crossfadeChanged) putInt("crossfade_sec", next.crossfadeSeconds.coerceIn(0, 8))
+      if (sleepFadeChanged) putInt("sleep_fade_out_sec", next.sleepFadeOutSeconds.coerceIn(0, 30))
+      if (speedChanged) putFloat("default_speed", next.defaultSpeed)
+    }
     playerController.syncSkipIntervals(next.skipBackSec, next.skipForwardSec)
-    prefs.rememberPerSeriesSpeed = next.rememberPerSeriesSpeed
-    prefs.downloadQualityMode = next.downloadQualityMode
-    prefs.sponsorBlockEnabled = next.sponsorBlockEnabled
-    prefs.deArrowEnabled = next.deArrowEnabled
-    prefs.waveformScrubberEnabled = next.waveformScrubberEnabled
-    prefs.videoSubtitlesEnabled = next.videoSubtitlesEnabled
-    prefs.subtitleTextSizeSp = next.subtitleTextSizeSp
-    prefs.largerMiniPlayerVideo = next.largerMiniPlayerVideo
-    prefs.pipEnabled = next.pipEnabled
-    prefs.liveCapsuleEnabled = next.liveCapsuleEnabled
     com.oshostream.app.player.LiveCapsuleBridge.setSettingEnabled(next.liveCapsuleEnabled)
-    prefs.autoOpenPlayerBehavior = next.autoOpenPlayerBehavior
-    prefs.wifiGenreSweepsEnabled = next.wifiGenreSweepsEnabled
-    prefs.youtubeSyncReadEnabled = next.youtubeSyncReadEnabled
-    prefs.youtubeSyncWriteEnabled = next.youtubeSyncWriteEnabled
     youtubeClient.sessionManager.setReadSyncEnabled(next.youtubeSyncReadEnabled)
     youtubeClient.sessionManager.setWriteSyncEnabled(next.youtubeSyncWriteEnabled)
-    prefs.downloadQualityMode =
-      when (next.streamQualityMode) {
-        "high" -> "high"
-        else -> "standard"
-      }
-    if (next.offlineMode != _offlineMode.value) {
+    if (offlineChanged) {
       _offlineMode.value = next.offlineMode
-      prefs.offlineModeEnabled = next.offlineMode
     }
-    if (next.loudnessMode != prefs.loudnessMode) {
+    if (loudnessChanged) {
       val mode =
         runCatching { LoudnessMode.valueOf(next.loudnessMode.uppercase()) }
           .getOrDefault(LoudnessMode.OFF)
       playerController.setLoudnessMode(mode)
     }
-    if (next.crossfadeSeconds != prefs.crossfadeSeconds) {
+    if (crossfadeChanged) {
       playerController.setCrossfadeSeconds(next.crossfadeSeconds)
     }
-    if (next.sleepFadeOutSeconds != prefs.sleepFadeOutSeconds) {
+    if (sleepFadeChanged) {
       playerController.setSleepFadeOutSeconds(next.sleepFadeOutSeconds)
     }
-    if (next.defaultSpeed != prefs.defaultPlaybackSpeed) {
-      prefs.defaultPlaybackSpeed = next.defaultSpeed
+    if (speedChanged) {
       playerController.setPlaybackSpeed(next.defaultSpeed)
     }
     enqueueCloudSyncMutation(CloudSyncEngine.TYPE_SETTINGS, "global", false)
@@ -6279,8 +6371,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     youtubeClient.sessionManager.saveLinkedAccountCookies(cookieHeader, accountLabel)
     _settings.update {
       it.copy(
-        youtubeAccountLinked = youtubeClient.sessionManager.isAccountLinked(),
-        youtubeAccountLabel = youtubeClient.sessionManager.getLinkedAccountLabel(),
+        youtubeAccountLinked = false,
+        youtubeAccountLabel = "",
       )
     }
     if (youtubeClient.sessionManager.isAccountLinked()) {
@@ -6310,109 +6402,125 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     showMessage("YouTube account disconnected & cookies wiped")
   }
 
+  private val isSyncingYouTubeLibrary = java.util.concurrent.atomic.AtomicBoolean(false)
+
   fun syncYouTubeLibraryNow(silent: Boolean = false) {
-    if (!youtubeClient.sessionManager.isAccountLinked()) return
+    if (!isSyncingYouTubeLibrary.compareAndSet(false, true)) return
     viewModelScope.launch(Dispatchers.IO) {
-      val (subs, historyEps, playlists) = youtubeClient.fetchPersonalizedLibrarySnapshot()
-      var importedCount = 0
-      subs.forEach { ch ->
-        val cid = ch.channelId ?: ch.slug.removePrefix("ytch:")
-        if (cid.isNotBlank() && dao.getFollowedChannel(cid) == null) {
-          dao.followChannel(
-            FollowedChannelEntity(
-              channelId = cid,
-              channelName = ch.title,
-              channelUrl = "https://www.youtube.com/channel/$cid",
-              avatarUrl = ch.imageUrl,
+      try {
+        if (!youtubeClient.sessionManager.isAccountLinked()) return@launch
+        val (subs, historyEps, playlists) = youtubeClient.fetchPersonalizedLibrarySnapshot()
+        var importedCount = 0
+        app.database.withTransaction {
+          subs.forEach { ch ->
+            val cid = ch.channelId ?: ch.slug.removePrefix("ytch:")
+            if (cid.isNotBlank() && dao.getFollowedChannel(cid) == null) {
+              dao.followChannel(
+                FollowedChannelEntity(
+                  channelId = cid,
+                  channelName = ch.title,
+                  channelUrl = "https://www.youtube.com/channel/$cid",
+                  avatarUrl = ch.imageUrl,
+                )
+              )
+              importedCount++
+            }
+          }
+          historyEps.take(60).forEach { ep ->
+            if (dao.getProgress(ep.slug) == null) {
+              dao.upsertProgress(
+                PlaybackProgressEntity(
+                  episodeSlug = ep.slug,
+                  seriesSlug = ep.seriesSlug,
+                  seriesTitle = ep.seriesTitle,
+                  episodeTitle = ep.title,
+                  imageUrl = ep.imageUrl,
+                  audioUrl = ep.audioUrl,
+                  positionMs = ep.durationMs,
+                  durationMs = ep.durationMs,
+                  isCompleted = true,
+                )
+              )
+              importedCount++
+            }
+          }
+          playlists.take(20).forEach { pl ->
+            dao.saveSeries(
+              SavedSeriesEntity(
+                seriesSlug = pl.slug,
+                title = pl.title,
+                language = pl.language,
+                episodeCount = pl.episodeCount,
+                imageUrl = pl.imageUrl,
+              )
             )
-          )
-          importedCount++
+          }
         }
-      }
-      historyEps.take(60).forEach { ep ->
-        if (dao.getProgress(ep.slug) == null) {
-          dao.upsertProgress(
-            PlaybackProgressEntity(
-              episodeSlug = ep.slug,
-              seriesSlug = ep.seriesSlug,
-              seriesTitle = ep.seriesTitle,
-              episodeTitle = ep.title,
-              imageUrl = ep.imageUrl,
-              audioUrl = ep.audioUrl,
-              positionMs = ep.durationMs,
-              durationMs = ep.durationMs,
-              isCompleted = true,
-            )
-          )
-          importedCount++
+        val nowMs = System.currentTimeMillis()
+        prefs.youtubeLastSyncAtMs = nowMs
+        _settings.update { it.copy(youtubeLastSyncAtMs = nowMs) }
+        youtubeClient.flushPendingFeedbackQueue()
+        if (!silent || importedCount > 0) {
+          prefs.markRecommendationsDirty()
+          homeRecCache.clear()
+          refreshHome()
         }
-      }
-      playlists.take(20).forEach { pl ->
-        dao.saveSeries(
-          SavedSeriesEntity(
-            seriesSlug = pl.slug,
-            title = pl.title,
-            language = pl.language,
-            episodeCount = pl.episodeCount,
-            imageUrl = pl.imageUrl,
+        if (!silent) {
+          showMessage(
+            if (importedCount > 0) "Synced $importedCount items from YouTube"
+            else "YouTube library up to date"
           )
-        )
-      }
-      val nowMs = System.currentTimeMillis()
-      prefs.youtubeLastSyncAtMs = nowMs
-      _settings.update { it.copy(youtubeLastSyncAtMs = nowMs) }
-      youtubeClient.flushPendingFeedbackQueue()
-      if (!silent || importedCount > 0) {
-        prefs.markRecommendationsDirty()
-        homeRecCache.clear()
-        refreshHome()
-      }
-      if (!silent) {
-        showMessage(
-          if (importedCount > 0) "Synced $importedCount items from YouTube"
-          else "YouTube library up to date"
-        )
+        }
+      } finally {
+        isSyncingYouTubeLibrary.set(false)
       }
     }
   }
 
   fun exportBookmarksAndProgress() {
-    viewModelScope.launch(Dispatchers.IO) {
-      val bookmarks = dao.getAllBookmarksList()
-      val progress = dao.getAllProgressList()
-      val md = buildString {
-        appendLine("# Cadence Notes & Progress Backup")
-        appendLine()
-        appendLine("## Bookmarks (${bookmarks.size})")
-        bookmarks.forEach { b ->
-          val min = b.timestampMs / 60_000L
-          val sec = (b.timestampMs / 1000L) % 60L
-          appendLine("- **${b.episodeTitle}** (${min}:%02d) — ${b.note}".format(sec))
-        }
-        appendLine()
-        appendLine("## Listening Progress (${progress.size})")
-        progress.forEach { p ->
-          val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs) else 0
-          appendLine("- **${p.episodeTitle}** (${p.seriesTitle}): $pct%")
-        }
+    viewModelScope.launch {
+      runCatching {
+        val (md, uri) =
+          withContext(Dispatchers.IO) {
+            val bookmarks = dao.getAllBookmarksList()
+            val progress = dao.getAllProgressList()
+            val text = buildString {
+              appendLine("# Cadence Notes & Progress Backup")
+              appendLine()
+              appendLine("## Bookmarks (${bookmarks.size})")
+              bookmarks.forEach { b ->
+                val min = b.timestampMs / 60_000L
+                val sec = (b.timestampMs / 1000L) % 60L
+                appendLine("- **${b.episodeTitle}** (${min}:%02d) — ${b.note}".format(sec))
+              }
+              appendLine()
+              appendLine("## Listening Progress (${progress.size})")
+              progress.forEach { p ->
+                val pct = if (p.durationMs > 0) (p.positionMs * 100 / p.durationMs) else 0
+                appendLine("- **${p.episodeTitle}** (${p.seriesTitle}): $pct%")
+              }
+            }
+            val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+            val file = File(dir, "cadence_notes.md")
+            file.writeText(text)
+            text to FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+          }
+        val intent =
+          Intent(Intent.ACTION_SEND).apply {
+            type = "text/markdown"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, md)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        val chooser =
+          Intent.createChooser(intent, "Export Cadence Notes").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        app.startActivity(chooser)
+      }.onFailure { err ->
+        showMessage("Export failed: ${err.message ?: "error"}")
       }
-      val dir = File(app.cacheDir, "exports").apply { mkdirs() }
-      val file = File(dir, "cadence_notes.md")
-      file.writeText(md)
-      val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = "text/markdown"
-          putExtra(Intent.EXTRA_STREAM, uri)
-          putExtra(Intent.EXTRA_TEXT, md)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      val chooser =
-        Intent.createChooser(intent, "Export Cadence Notes").apply {
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      app.startActivity(chooser)
     }
   }
 
@@ -6554,31 +6662,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun exportTasteSnapshot() {
     val profile = activeProfile.value
     viewModelScope.launch {
-      val snapshotJson =
-        runCatching {
-            withContext(Dispatchers.IO) {
-              recommendationEngine.buildUserTasteSnapshotJson(profile.id, profile.name)
-            }
+      runCatching {
+        val (snapshotJson, uri) =
+          withContext(Dispatchers.IO) {
+            val json = recommendationEngine.buildUserTasteSnapshotJson(profile.id, profile.name)
+            val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+            val file = File(dir, "cadence_taste_${profile.id}.json")
+            file.writeText(json)
+            json to FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
           }
-          .getOrNull() ?: return@launch
-
-      val dir = File(app.cacheDir, "exports").apply { mkdirs() }
-      val file = File(dir, "cadence_taste_${profile.id}.json")
-      withContext(Dispatchers.IO) { file.writeText(snapshotJson) }
-      val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-      val intent =
-        Intent(Intent.ACTION_SEND).apply {
-          type = "application/json"
-          putExtra(Intent.EXTRA_STREAM, uri)
-          putExtra(Intent.EXTRA_TEXT, snapshotJson)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      val chooser =
-        Intent.createChooser(intent, "Export Taste Snapshot").apply {
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      app.startActivity(chooser)
+        val intent =
+          Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, snapshotJson)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        val chooser =
+          Intent.createChooser(intent, "Export Taste Snapshot").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        app.startActivity(chooser)
+      }.onFailure { err ->
+        showMessage("Export failed: ${err.message ?: "error"}")
+      }
     }
   }
 
@@ -6663,8 +6771,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
           val encoded = quoteJson.encodeToString(OshoFullBackupDto.serializer(), payload)
-          app.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(encoded.toByteArray(Charsets.UTF_8))
+          app.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+            writer.write(encoded)
           }
         }
         .onSuccess { showMessage("Full Library backup saved") }
@@ -6690,80 +6798,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return@runCatching 0
           }
           val backup = quoteJson.decodeFromString(OshoFullBackupDto.serializer(), raw)
-          backup.progress.forEach { p ->
-            dao.upsertProgress(
-              PlaybackProgressEntity(
-                episodeSlug = p.episodeSlug,
-                seriesSlug = p.seriesSlug,
-                seriesTitle = p.seriesTitle,
-                episodeTitle = p.episodeTitle,
-                imageUrl = p.imageUrl,
-                audioUrl = p.audioUrl,
-                positionMs = p.positionMs,
-                durationMs = p.durationMs,
-                playbackSpeed = p.playbackSpeed,
-                lastPlayedAt = p.lastPlayedAt,
-                isCompleted = p.isCompleted,
-              )
-            )
-          }
-          backup.bookmarks.forEach { b ->
-            dao.insertBookmark(
-              BookmarkEntity(
-                episodeSlug = b.episodeSlug,
-                episodeTitle = b.episodeTitle,
-                seriesTitle = b.seriesTitle,
-                timestampMs = b.timestampMs,
-                note = b.note,
-                createdAt = b.createdAt,
-              )
-            )
-          }
-          backup.savedSeries.forEach { s ->
-            dao.saveSeries(
-              SavedSeriesEntity(
-                s.seriesSlug,
-                s.title,
-                s.language,
-                s.episodeCount,
-                s.imageUrl,
-                s.savedAt,
-              )
-            )
-          }
-          backup.followedChannels.forEach { c ->
-            dao.followChannel(
-              FollowedChannelEntity(
-                c.channelId,
-                c.channelName,
-                c.channelUrl,
-                c.avatarUrl,
-                c.followedAt,
-              )
-            )
-          }
-          backup.playlists.forEach { pl ->
-            dao.upsertPlaylist(
-              CustomPlaylistEntity(pl.playlistId, pl.name, pl.description, pl.coverImageUrl)
-            )
-            dao.insertPlaylistTracks(
-              pl.tracks.map { t ->
-                PlaylistTrackEntity(
-                  playlistId = pl.playlistId,
-                  episodeSlug = t.episodeSlug,
-                  seriesSlug = t.seriesSlug,
-                  seriesTitle = t.seriesTitle,
-                  episodeTitle = t.title,
-                  durationText = "",
-                  durationMs = t.durationMs,
-                  audioUrl = t.audioUrl,
-                  imageUrl = t.imageUrl,
-                  language = t.language,
-                  sourceType = t.sourceType,
-                  positionOrder = t.positionOrder,
+          app.database.withTransaction {
+            backup.progress.forEach { p ->
+              dao.upsertProgress(
+                PlaybackProgressEntity(
+                  episodeSlug = p.episodeSlug,
+                  seriesSlug = p.seriesSlug,
+                  seriesTitle = p.seriesTitle,
+                  episodeTitle = p.episodeTitle,
+                  imageUrl = p.imageUrl,
+                  audioUrl = p.audioUrl,
+                  positionMs = p.positionMs,
+                  durationMs = p.durationMs,
+                  playbackSpeed = p.playbackSpeed,
+                  lastPlayedAt = p.lastPlayedAt,
+                  isCompleted = p.isCompleted,
                 )
-              }
-            )
+              )
+            }
+            backup.bookmarks.forEach { b ->
+              dao.insertBookmark(
+                BookmarkEntity(
+                  episodeSlug = b.episodeSlug,
+                  episodeTitle = b.episodeTitle,
+                  seriesTitle = b.seriesTitle,
+                  timestampMs = b.timestampMs,
+                  note = b.note,
+                  createdAt = b.createdAt,
+                )
+              )
+            }
+            backup.savedSeries.forEach { s ->
+              dao.saveSeries(
+                SavedSeriesEntity(
+                  s.seriesSlug,
+                  s.title,
+                  s.language,
+                  s.episodeCount,
+                  s.imageUrl,
+                  s.savedAt,
+                )
+              )
+            }
+            backup.followedChannels.forEach { c ->
+              dao.followChannel(
+                FollowedChannelEntity(
+                  c.channelId,
+                  c.channelName,
+                  c.channelUrl,
+                  c.avatarUrl,
+                  c.followedAt,
+                )
+              )
+            }
+            backup.playlists.forEach { pl ->
+              dao.upsertPlaylist(
+                CustomPlaylistEntity(pl.playlistId, pl.name, pl.description, pl.coverImageUrl)
+              )
+              dao.insertPlaylistTracks(
+                pl.tracks.map { t ->
+                  PlaylistTrackEntity(
+                    playlistId = pl.playlistId,
+                    episodeSlug = t.episodeSlug,
+                    seriesSlug = t.seriesSlug,
+                    seriesTitle = t.seriesTitle,
+                    episodeTitle = t.title,
+                    durationText = "",
+                    durationMs = t.durationMs,
+                    audioUrl = t.audioUrl,
+                    imageUrl = t.imageUrl,
+                    language = t.language,
+                    sourceType = t.sourceType,
+                    positionOrder = t.positionOrder,
+                  )
+                }
+              )
+            }
           }
           backup.progress.size +
             backup.bookmarks.size +

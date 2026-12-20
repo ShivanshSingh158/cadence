@@ -279,6 +279,13 @@ fun SeriesDetailScreen(
   LaunchedEffect(chapterFilter, detail?.series?.slug) { onChannelSearchQuery(chapterFilter) }
   val completedSlugs = remember(progressMap) { progressMap.filterValues { it.isCompleted }.keys }
   val downloadedSlugs = remember(downloadsMap) { downloadsMap.keys }
+  val episodeProgressKey: Any =
+    when {
+      chapterMode == 1 -> completedSlugs
+      sortOrder == SeriesSortOrder.IN_PROGRESS_FIRST -> progressMap
+      else -> Unit
+    }
+  val episodeDownloadsKey: Any = if (chapterMode == 2) downloadedSlugs else Unit
   val initialDisplayed = remember(detail?.series?.slug) { detail?.episodes.orEmpty() }
   val displayedEpisodes by
     produceState(
@@ -288,8 +295,8 @@ fun SeriesDetailScreen(
       chapterMode,
       q,
       sortOrder,
-      progressMap,
-      downloadsMap,
+      episodeProgressKey,
+      episodeDownloadsKey,
     ) {
       val base = detail?.episodes.orEmpty()
       val raw =
@@ -314,14 +321,13 @@ fun SeriesDetailScreen(
         } else {
           withContext(Dispatchers.Default) {
             filterAndSortEpisodes(
-                episodes = raw,
-                chapterMode = chapterMode,
-                query = q,
-                sortOrder = sortOrder,
-                progressMap = progressMap,
-                downloadsMap = downloadsMap,
-              )
-              .distinctBy { it.slug }
+              episodes = raw,
+              chapterMode = chapterMode,
+              query = q,
+              sortOrder = sortOrder,
+              progressMap = progressMap,
+              downloadsMap = downloadsMap,
+            )
           }
         }
     }
@@ -353,10 +359,8 @@ fun SeriesDetailScreen(
         it.sourceType != ContentSource.YOUTUBE_PLAYLIST
     } ?: true
 
-  val artUrl = detail?.series?.imageUrl?.takeIf { it.isNotBlank() }
-  val paletteColors = rememberDynamicArtworkColors(artUrl)
-  val headerTop by
-    animateColorAsState(paletteColors[0], animationSpec = tween(240), label = "series_header")
+  val paletteColors = com.oshostream.app.ui.theme.DefaultArtworkGradient
+  val headerTop = paletteColors[0]
 
   var heroHeightPx by remember { mutableIntStateOf(0) }
   val density = LocalDensity.current
@@ -421,7 +425,7 @@ fun SeriesDetailScreen(
           val seedIsBook =
             seedSeries.sourceType == ContentSource.YOUTUBE_VIDEO ||
               seedSeries.slug.startsWith("yts:")
-          val seedPalette = rememberDynamicArtworkColors(seedSeries.imageUrl)
+          val seedPalette = com.oshostream.app.ui.theme.DefaultArtworkGradient
           Column(modifier = Modifier.fillMaxSize()) {
             Column(
               modifier =
@@ -1605,7 +1609,11 @@ fun SeriesDetailScreen(
                       )
                     }
                   }
-                  detail.relatedPlaylists.distinctBy { it.slug }.take(3).forEach { pl ->
+                  val sidebarPlaylists =
+                    remember(detail.relatedPlaylists) {
+                      detail.relatedPlaylists.distinctBy { it.slug }.take(3)
+                    }
+                  sidebarPlaylists.forEach { pl ->
                     Row(
                       modifier =
                         Modifier.fillMaxWidth()
@@ -1655,6 +1663,13 @@ fun SeriesDetailScreen(
               }
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+              val showsCols = if (windowMetrics.useTwoPane) 2 else windowMetrics.showGridColumns
+              val showChunks =
+                remember(detail.relatedPlaylists, showsCols) {
+                  detail.relatedPlaylists.distinctBy { it.slug }.chunked(showsCols)
+                }
+              val uniqueCommunityPosts =
+                remember(detail.communityPosts) { detail.communityPosts.distinctBy { it.postId } }
               LazyColumn(
               state = listState,
               contentPadding =
@@ -1691,11 +1706,10 @@ fun SeriesDetailScreen(
                     OshoSectionHeader("Shows & Playlists (${detail.relatedPlaylists.size})")
                   }
                 }
-                val uniqueShows = detail.relatedPlaylists.distinctBy { it.slug }
-                val showsCols = if (windowMetrics.useTwoPane) 2 else windowMetrics.showGridColumns
                 items(
-                  uniqueShows.chunked(showsCols),
+                  showChunks,
                   key = { pair -> "shows_row_${pair.joinToString("_") { it.slug }}" },
+                  contentType = { "shows_grid_row" },
                 ) { pair ->
                   Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1720,8 +1734,11 @@ fun SeriesDetailScreen(
                   }
                 }
               } else if (activeTabTitle == "Updates") {
-                val uniqueCommunityPosts = detail.communityPosts.distinctBy { it.postId }
-                items(uniqueCommunityPosts, key = { "comm_${it.postId}" }) { post ->
+                items(
+                  uniqueCommunityPosts,
+                  key = { "comm_${it.postId}" },
+                  contentType = { "community_post_card" },
+                ) { post ->
                   Surface(
                     color = OshoColors.SurfaceCardL1,
                     shape = RoundedCornerShape(14.dp),
@@ -2071,7 +2088,11 @@ fun SeriesDetailScreen(
                           contentPadding = PaddingValues(horizontal = 16.dp),
                           horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                          items(detail.relatedPlaylists, key = { it.slug }) { pl ->
+                          items(
+                            detail.relatedPlaylists,
+                            key = { it.slug },
+                            contentType = { "related_playlist_card" },
+                          ) { pl ->
                             OshoSeriesCoverCard(
                               series = pl,
                               subtitle = "${pl.episodeCount} episodes",
@@ -3018,7 +3039,11 @@ fun SeriesDetailScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                       ) {
-                        items(relatedSeries.take(10), key = { "rel_ep_${it.slug}" }) { rel ->
+                        items(
+                          relatedSeries.take(10),
+                          key = { "rel_ep_${it.slug}" },
+                          contentType = { "related_series_card" },
+                        ) { rel ->
                           OshoSeriesCoverCard(
                             series = rel,
                             subtitle = relatedSeriesSubtitle(rel),

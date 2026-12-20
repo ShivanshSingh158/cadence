@@ -55,6 +55,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -1278,7 +1279,11 @@ fun HomeScreen(
       runCatching { listState.animateScrollToItem(0) }
     }
   }
-  LaunchedEffect(listState.isScrollInProgress, combinedFeedEntries.size) {
+  val feedEpByKey =
+    remember(combinedFeedEntries) {
+      combinedFeedEntries.filterIsInstance<HomeFeedEntry.EpisodeItem>().associateBy { it.key }
+    }
+  LaunchedEffect(listState.isScrollInProgress, combinedFeedEntries.size, feedEpByKey) {
     if (!listState.isScrollInProgress && combinedFeedEntries.isNotEmpty()) {
       val aheadUrls =
         combinedFeedEntries
@@ -1287,11 +1292,9 @@ fun HomeScreen(
           .map { it.imageUrl }
       ThumbnailPrefetcher.prefetch(context, aheadUrls, targetSizePx = 160, maxCount = 12)
       kotlinx.coroutines.delay(350L)
-      val epByKey =
-        combinedFeedEntries.filterIsInstance<HomeFeedEntry.EpisodeItem>().associateBy { it.key }
       val visibleEps =
         listState.layoutInfo.visibleItemsInfo
-          .mapNotNull { info -> epByKey[info.key]?.episode }
+          .mapNotNull { info -> feedEpByKey[info.key]?.episode }
           .take(3)
       if (visibleEps.isNotEmpty()) {
         onPrewarmEpisodes(visibleEps)
@@ -2491,7 +2494,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalPodcastDrops, key = { "journal_pod_drop_${it.slug}" }) { ep ->
+                    items(
+        journalPodcastDrops,
+        key = { "journal_pod_drop_${it.slug}" },
+        contentType = { "journal_pod_drop" },
+      ) { ep ->
                       val isCurrent = ep.slug == activeEpisodeSlug
                       HomePodcastDropCard(
                         episode = ep,
@@ -2946,7 +2953,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalVideos, key = { "journal_video_${it.slug}" }) { episode ->
+                    items(
+        journalVideos,
+        key = { "journal_video_${it.slug}" },
+        contentType = { "journal_video" },
+      ) { episode ->
                       val isCurrent = episode.slug == activeEpisodeSlug
                       HomeJournalVideoCard(
                         title = episode.title,
@@ -2984,7 +2995,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                   ) {
-                    items(journalSeries, key = { "journal_series_${it.slug}" }) { series ->
+                    items(
+        journalSeries,
+        key = { "journal_series_${it.slug}" },
+        contentType = { "journal_series" },
+      ) { series ->
                       val isCurrent =
                         isSeriesMatchActive(series, activeEpisodeSlug, activeSeriesSlug)
                       CadenceShelfCard(
@@ -3020,7 +3035,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalYouTubeDiscourses, key = { "journal_yt_disc_${it.slug}" }) {
+                    items(
+        journalYouTubeDiscourses,
+        key = { "journal_yt_disc_${it.slug}" },
+        contentType = { "journal_yt_disc" },
+      ) {
                       episode ->
                       val isCurrent = episode.slug == activeEpisodeSlug
                       HomeDiscourseTalkCard(
@@ -3052,7 +3071,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                   ) {
-                    items(journalPaths, key = { "journal_path_${it.id}" }) { mix ->
+                    items(
+        journalPaths,
+        key = { "journal_path_${it.id}" },
+        contentType = { "journal_path" },
+      ) { mix ->
                       val lead =
                         mix.seriesList.firstOrNull { !it.imageUrl.isNullOrBlank() }
                           ?: mix.seriesList.firstOrNull()
@@ -3092,7 +3115,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalBooks, key = { "journal_book_${it.slug}" }) { book ->
+                    items(
+        journalBooks,
+        key = { "journal_book_${it.slug}" },
+        contentType = { "journal_book" },
+      ) { book ->
                       val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
                       HomeBookCoverCard(
                         book = book,
@@ -3123,7 +3150,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalHindiBooks, key = { "journal_hi_book_${it.slug}" }) { book ->
+                    items(
+        journalHindiBooks,
+        key = { "journal_hi_book_${it.slug}" },
+        contentType = { "journal_hi_book" },
+      ) { book ->
                       val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
                       HomeBookCoverCard(
                         book = book,
@@ -3156,7 +3187,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalEnglishBooks, key = { "journal_en_book_${it.slug}" }) { book ->
+                    items(
+        journalEnglishBooks,
+        key = { "journal_en_book_${it.slug}" },
+        contentType = { "journal_en_book" },
+      ) { book ->
                       val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
                       HomeBookCoverCard(
                         book = book,
@@ -3189,7 +3224,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
-                    items(journalBookPlaylists, key = { "journal_pl_book_${it.slug}" }) { book ->
+                    items(
+        journalBookPlaylists,
+        key = { "journal_pl_book_${it.slug}" },
+        contentType = { "journal_pl_book" },
+      ) { book ->
                       val isCurrent = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
                       HomeBookCoverCard(
                         book = book,
@@ -3224,7 +3263,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                   ) {
-                    items(journalShows, key = { "journal_show_${it.slug}" }) { show ->
+                    items(
+        journalShows,
+        key = { "journal_show_${it.slug}" },
+        contentType = { "journal_show" },
+      ) { show ->
                       val isCurrent = isSeriesMatchActive(show, activeEpisodeSlug, activeSeriesSlug)
                       val showMeta =
                         listOfNotNull(
@@ -3294,6 +3337,7 @@ fun HomeScreen(
                       items(
                         items = shelf.episodes,
                         key = { ep -> "ytm_shelf_${shelf.title}_ep_${ep.slug}" },
+                        contentType = { "ytm_shelf_ep" },
                       ) { episode ->
                         val isCurrent = episode.slug == activeEpisodeSlug
                         HomeJournalVideoCard(
@@ -3313,6 +3357,7 @@ fun HomeScreen(
                       items(
                         items = shelf.shows,
                         key = { show -> "ytm_shelf_${shelf.title}_show_${show.slug}" },
+                        contentType = { "ytm_shelf_show" },
                       ) { show ->
                         val isCurrent =
                           isSeriesMatchActive(show, activeEpisodeSlug, activeSeriesSlug)
@@ -3364,7 +3409,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                   ) {
-                    items(journalChannels, key = { "journal_channel_${it.slug}" }) { channel ->
+                    items(
+        journalChannels,
+        key = { "journal_channel_${it.slug}" },
+        contentType = { "journal_channel" },
+      ) { channel ->
                       val channelId = channel.channelId ?: channel.slug.removePrefix("ytch:")
                       CadenceChannelCard(
                         name = channel.title,
@@ -3472,9 +3521,10 @@ fun HomeScreen(
 
               val endlessChunks = freshEndlessEpisodes.chunked(3)
               endlessChunks.forEachIndexed { chunkIdx, chunk ->
+                val chunkKey = chunk.firstOrNull()?.slug ?: "c$chunkIdx"
                 items(
                   chunk,
-                  key = { "endless_ep_${chunkIdx}_${it.slug}" },
+                  key = { "endless_ep_${chunkKey}_${it.slug}" },
                   contentType = { "endless_ep" },
                 ) { ep ->
                   val epSrc = resolveEpisodeFrameSource(ep)
@@ -3590,7 +3640,11 @@ fun HomeScreen(
                           contentPadding = PaddingValues(horizontal = screenMargin),
                           horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                          items(showPair, key = { "endless_show_${chunkIdx}_${it.slug}" }) { show ->
+                          items(
+        showPair,
+        key = { "endless_show_${chunkIdx}_${it.slug}" },
+        contentType = { "endless_show" },
+      ) { show ->
                             val isCur =
                               isSeriesMatchActive(show, activeEpisodeSlug, activeSeriesSlug)
                             CadenceShelfCard(
@@ -3934,6 +3988,7 @@ fun HomeScreen(
           items(
             listOf("osho" to "Discourses", "channels" to "Podcasts", "books" to "Books"),
             key = { "hdr_${it.first}" },
+            contentType = { "home_format_chip" },
           ) { (key, label) ->
             CadenceFilterChip(
               label = label,
@@ -3989,7 +4044,11 @@ fun HomeScreen(
                 )
               }
             }
-            items(recommendations.podcastCategories.take(12), key = { "ytm_cat_${it.id}" }) { cat ->
+            items(
+        recommendations.podcastCategories.take(12),
+        key = { "ytm_cat_${it.id}" },
+        contentType = { "ytm_podcast_cat" },
+      ) { cat ->
               val isSelected = selectedPodcastCategory?.id == cat.id
               Surface(
                 color = if (isSelected) OshoColors.TextPrimary else OshoColors.SurfaceCardL1,
@@ -4124,7 +4183,7 @@ fun HomeScreen(
                     )
                   }
                 } else {
-                  items(filteredLl, key = { "sheet_ll_${it.slug}" }) { ep ->
+                  items(filteredLl, key = { "sheet_ll_${it.slug}" }, contentType = { "sheet_ll_row" }) { ep ->
                     val isCur = ep.slug == activeEpisodeSlug
                     val isPlayingCur = isCur && isPlayerPlaying
                     OshoUnifiedMediaRow(
@@ -4265,7 +4324,7 @@ fun HomeScreen(
                     )
                   }
                 } else {
-                  items(sheetVideos, key = { "sheet_vid_${it.slug}" }) { ep ->
+                  items(sheetVideos, key = { "sheet_vid_${it.slug}" }, contentType = { "sheet_vid_row" }) { ep ->
                     val isCur = ep.slug == activeEpisodeSlug
                     val durBadge =
                       formatMediaDuration(ep.durationText, ep.durationMs).ifBlank { null }
@@ -4380,7 +4439,7 @@ fun HomeScreen(
                     CadenceSkeletonMediaList(count = 5, variant = SkeletonMediaVariant.TALK)
                   }
                 } else {
-                  items(discItems, key = { "sheet_ytdisc_${it.slug}" }) { ep ->
+                  items(discItems, key = { "sheet_ytdisc_${it.slug}" }, contentType = { "sheet_ytdisc_row" }) { ep ->
                     val isCur = ep.slug == activeEpisodeSlug
                     OshoUnifiedMediaRow(
                       title = ep.title,
@@ -4477,7 +4536,11 @@ fun HomeScreen(
                     )
                   }
                 } else {
-                  items(seriesRows, key = { row -> "ser_row_${row.first().slug}" }) { pair ->
+                  items(
+        seriesRows,
+        key = { row -> "ser_row_${row.first().slug}" },
+        contentType = { "sheet_series_row" },
+      ) { pair ->
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -4540,6 +4603,10 @@ fun HomeScreen(
               }
             }
             "paths" -> {
+              val uniqueMixes =
+                remember(recommendations.madeForYouMixes) {
+                  recommendations.madeForYouMixes.distinctBy { it.id }.take(16)
+                }
               SeeAllMinimalContainer(
                 title = sheetTitle,
                 kindKey = kind,
@@ -4548,8 +4615,11 @@ fun HomeScreen(
                 listContentPadding =
                   PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPad),
               ) {
-                val uniqueMixes = recommendations.madeForYouMixes.distinctBy { it.id }.take(16)
-                items(uniqueMixes, key = { "sheet_path_${it.id}" }) { mix ->
+                items(
+                  uniqueMixes,
+                  key = { "sheet_path_${it.id}" },
+                  contentType = { "sheet_path_row" },
+                ) { mix ->
                   val lead =
                     mix.seriesList.firstOrNull { !it.imageUrl.isNullOrBlank() }
                       ?: mix.seriesList.firstOrNull()
@@ -4720,7 +4790,11 @@ fun HomeScreen(
                         letterSpacing = 0.8.sp,
                       )
                     }
-                    items(portraitRows, key = { r -> "pbook_row_${r.first().slug}" }) { rowBooks ->
+                    items(
+        portraitRows,
+        key = { r -> "pbook_row_${r.first().slug}" },
+        contentType = { "sheet_pbook_row" },
+      ) { rowBooks ->
                       Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -4796,7 +4870,11 @@ fun HomeScreen(
                         )
                       }
                     }
-                    items(wideBookSeries, key = { "wbook_${it.slug}" }) { book ->
+                    items(
+        wideBookSeries,
+        key = { "wbook_${it.slug}" },
+        contentType = { "sheet_wbook_row" },
+      ) { book ->
                       val isCur = isSeriesMatchActive(book, activeEpisodeSlug, activeSeriesSlug)
                       val isSaved = savedSlugs.contains(book.slug)
                       val meta =
@@ -4958,7 +5036,11 @@ fun HomeScreen(
                     )
                   }
                 } else {
-                  items(filteredSheetShows, key = { "sheet_show_${it.slug}" }) { show ->
+                  items(
+        filteredSheetShows,
+        key = { "sheet_show_${it.slug}" },
+        contentType = { "sheet_show_row" },
+      ) { show ->
                     val isCur = isSeriesMatchActive(show, activeEpisodeSlug, activeSeriesSlug)
                     val isSaved = savedSlugs.contains(show.slug)
                     val creatorLabel =
@@ -5143,7 +5225,11 @@ fun HomeScreen(
                     )
                   }
                 } else {
-                  items(sheetChannels, key = { "sheet_ch_${it.slug}" }) { channel ->
+                  items(
+        sheetChannels,
+        key = { "sheet_ch_${it.slug}" },
+        contentType = { "sheet_ch_row" },
+      ) { channel ->
                     val channelId = channel.channelId ?: channel.slug.removePrefix("ytch:")
                     val isFollowed = followedChannelIds.contains(channelId)
                     val isCur = isSeriesMatchActive(channel, activeEpisodeSlug, activeSeriesSlug)
@@ -5226,7 +5312,12 @@ fun HomeScreen(
           fadeOut(tween(150)),
     ) {
       val discoverFallbackEps =
-        recommendations.channelEpisodes.ifEmpty { recommendations.trendingPodcasts }.take(20)
+        remember(recommendations.channelEpisodes, recommendations.trendingPodcasts) {
+          recommendations.channelEpisodes
+            .ifEmpty { recommendations.trendingPodcasts }
+            .distinctBy { it.slug }
+            .take(20)
+        }
       var syncSpinning by remember { mutableStateOf(false) }
       LaunchedEffect(syncSpinning) {
         if (syncSpinning) {
@@ -5303,167 +5394,179 @@ fun HomeScreen(
           var inboxFilter by remember { mutableStateOf("all") }
           val filteredInboxItems =
             remember(channelFeedItems, inboxFilter) {
-              if (inboxFilter == "unread") channelFeedItems.filter { !it.isSeen }
-              else channelFeedItems
+              val base =
+                if (inboxFilter == "unread") channelFeedItems.filter { !it.isSeen }
+                else channelFeedItems
+              base.distinctBy { it.videoId }
             }
-          val unreadCount = channelFeedItems.count { !it.isSeen }
-          Column(
-            modifier =
-              Modifier.fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .animateContentSize()
-                .padding(
-                  start = 16.dp,
-                  end = 16.dp,
-                  top = 12.dp,
-                  bottom = LocalBottomDockInset.current + 24.dp,
-                ),
+          val unreadCount =
+            remember(channelFeedItems) { channelFeedItems.count { !it.isSeen } }
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding =
+              PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = LocalBottomDockInset.current + 24.dp,
+              ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              if (channelFeedItems.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  CadenceFilterChip(
-                    label = "All (${channelFeedItems.size})",
-                    selected = inboxFilter == "all",
-                    onClick = { inboxFilter = "all" },
-                  )
-                  CadenceFilterChip(
-                    label = "Unread ($unreadCount)",
-                    selected = inboxFilter == "unread",
-                    onClick = { inboxFilter = "unread" },
-                  )
-                }
-              } else {
-                Spacer(modifier = Modifier.width(1.dp))
-              }
-              Surface(
-                color = CadenceTheme.colors.surface2,
-                shape = CadenceTheme.shapes.pill,
-                border =
-                  androidx.compose.foundation.BorderStroke(0.75.dp, CadenceTheme.colors.divider),
-                modifier =
-                  Modifier.defaultMinSize(minHeight = 40.dp)
-                    .clip(CadenceTheme.shapes.pill)
-                    .clickable {
-                      syncSpinning = true
-                      onRefreshChannelFeed()
-                    },
+            item(key = "wn_header", contentType = "wn_header") {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Sync Now",
-                    tint = CadenceTheme.colors.accent,
-                    modifier =
-                      Modifier.size(16.dp).graphicsLayer {
-                        rotationZ = if (syncSpinning) spinDeg else 0f
-                      },
-                  )
-                  Text(
-                    text = if (syncSpinning) "Syncing…" else "Sync",
-                    style = CadenceTheme.typography.chipLabel,
-                    color = CadenceTheme.colors.textPrimary,
-                  )
+                if (channelFeedItems.isNotEmpty()) {
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CadenceFilterChip(
+                      label = "All (${channelFeedItems.size})",
+                      selected = inboxFilter == "all",
+                      onClick = { inboxFilter = "all" },
+                    )
+                    CadenceFilterChip(
+                      label = "Unread ($unreadCount)",
+                      selected = inboxFilter == "unread",
+                      onClick = { inboxFilter = "unread" },
+                    )
+                  }
+                } else {
+                  Spacer(modifier = Modifier.width(1.dp))
                 }
-              }
-            }
-            if (filteredInboxItems.isEmpty() && discoverFallbackEps.isEmpty()) {
-              OshoGroupedContainer {
-                Column(
-                  modifier = Modifier.fillMaxWidth().padding(18.dp),
-                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                  color = CadenceTheme.colors.surface2,
+                  shape = CadenceTheme.shapes.pill,
+                  border =
+                    androidx.compose.foundation.BorderStroke(0.75.dp, CadenceTheme.colors.divider),
+                  modifier =
+                    Modifier.defaultMinSize(minHeight = 40.dp)
+                      .clip(CadenceTheme.shapes.pill)
+                      .clickable {
+                        syncSpinning = true
+                        onRefreshChannelFeed()
+                      },
                 ) {
-                  Text(
-                    "Your channel feed is caught up",
-                    style = OshoTypography.rowTitle,
-                    color = Color.White,
-                  )
-                  Text(
-                    "Follow any podcast, show, or YouTube channel in Home or Search to see new uploads here.",
-                    style = OshoTypography.meta,
-                  )
-                }
-              }
-            } else if (filteredInboxItems.isEmpty() && channelFeedItems.isEmpty()) {
-              OshoGroupedContainer {
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                  discoverFallbackEps.forEachIndexed { idx, ep ->
-                    if (idx > 0)
-                      HorizontalDivider(
-                        color = CadenceTheme.colors.divider,
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                      )
-                    val chId =
-                      ep.seriesSlug.removePrefix("ytch:").takeIf { it.isNotBlank() } ?: ep.language
-                    val isFollowed = chId.isNotBlank() && followedChannelIds.contains(chId)
-                    val cleanMeta =
-                      listOf(
-                          com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(
-                            ep.seriesTitle
-                          ),
-                          formatSmartEpisodeDate(ep.publishedDate),
-                          formatMediaDuration(ep.durationText, ep.durationMs),
-                        )
-                        .filter { it.isNotBlank() }
-                        .joinToString("  ·  ")
-                    OshoUnifiedMediaRow(
-                      title =
-                        com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(ep.title),
-                      subtitle = cleanMeta,
-                      imageUrl = ep.imageUrl,
-                      sourceType = ep.sourceType,
-                      isCurrent = ep.slug == activeEpisodeSlug,
-                      isPlaying = ep.slug == activeEpisodeSlug && isPlayerPlaying,
-                      preserveArtworkAspect = true,
-                      artworkSlug = ep.slug,
-                      onClick = {
-                        showWhatsNewSheet = false
-                        onPlayEpisodeDirect(ep)
-                      },
-                      trailingContent = {
-                        if (chId.isNotBlank()) {
-                          OshoFollowPill(
-                            isFollowed = isFollowed,
-                            onClick = {
-                              onToggleFollowChannel(
-                                chId,
-                                ep.seriesTitle,
-                                ep.channelAvatarUrl ?: ep.imageUrl,
-                              )
-                            },
-                          )
-                        }
-                      },
+                  Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Refresh,
+                      contentDescription = "Sync Now",
+                      tint = CadenceTheme.colors.accent,
+                      modifier =
+                        Modifier.size(16.dp).graphicsLayer {
+                          rotationZ = if (syncSpinning) spinDeg else 0f
+                        },
+                    )
+                    Text(
+                      text = if (syncSpinning) "Syncing…" else "Sync",
+                      style = CadenceTheme.typography.chipLabel,
+                      color = CadenceTheme.colors.textPrimary,
                     )
                   }
                 }
               }
-            } else if (filteredInboxItems.isEmpty()) {
-              OshoGroupedContainer {
-                Column(
-                  modifier = Modifier.fillMaxWidth().padding(18.dp),
-                  verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Text("All caught up", style = OshoTypography.rowTitle, color = Color.White)
-                  Text(
-                    "Switch to All to revisit recent episodes from your followed channels and shows.",
-                    style = OshoTypography.meta,
+            }
+            if (filteredInboxItems.isEmpty() && discoverFallbackEps.isEmpty()) {
+              item(key = "wn_empty", contentType = "wn_empty") {
+                OshoGroupedContainer {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(
+                      "Your channel feed is caught up",
+                      style = OshoTypography.rowTitle,
+                      color = Color.White,
+                    )
+                    Text(
+                      "Follow any podcast, show, or YouTube channel in Home or Search to see new uploads here.",
+                      style = OshoTypography.meta,
+                    )
+                  }
+                }
+              }
+            } else if (filteredInboxItems.isEmpty() && channelFeedItems.isEmpty()) {
+              itemsIndexed(
+                items = discoverFallbackEps,
+                key = { _, ep -> "wn_fb_${ep.slug}" },
+                contentType = { _, _ -> "wn_fallback_row" },
+              ) { idx, ep ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                  if (idx > 0)
+                    HorizontalDivider(
+                      color = CadenceTheme.colors.divider,
+                      modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                  val chId =
+                    ep.seriesSlug.removePrefix("ytch:").takeIf { it.isNotBlank() } ?: ep.language
+                  val isFollowed = chId.isNotBlank() && followedChannelIds.contains(chId)
+                  val cleanMeta =
+                    listOf(
+                        com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(
+                          ep.seriesTitle
+                        ),
+                        formatSmartEpisodeDate(ep.publishedDate),
+                        formatMediaDuration(ep.durationText, ep.durationMs),
+                      )
+                      .filter { it.isNotBlank() }
+                      .joinToString("  ·  ")
+                  OshoUnifiedMediaRow(
+                    title =
+                      com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(ep.title),
+                    subtitle = cleanMeta,
+                    imageUrl = ep.imageUrl,
+                    sourceType = ep.sourceType,
+                    isCurrent = ep.slug == activeEpisodeSlug,
+                    isPlaying = ep.slug == activeEpisodeSlug && isPlayerPlaying,
+                    preserveArtworkAspect = true,
+                    artworkSlug = ep.slug,
+                    onClick = {
+                      showWhatsNewSheet = false
+                      onPlayEpisodeDirect(ep)
+                    },
+                    trailingContent = {
+                      if (chId.isNotBlank()) {
+                        OshoFollowPill(
+                          isFollowed = isFollowed,
+                          onClick = {
+                            onToggleFollowChannel(
+                              chId,
+                              ep.seriesTitle,
+                              ep.channelAvatarUrl ?: ep.imageUrl,
+                            )
+                          },
+                        )
+                      }
+                    },
                   )
                 }
               }
+            } else if (filteredInboxItems.isEmpty()) {
+              item(key = "wn_caught_up", contentType = "wn_empty") {
+                OshoGroupedContainer {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text("All caught up", style = OshoTypography.rowTitle, color = Color.White)
+                    Text(
+                      "Switch to All to revisit recent episodes from your followed channels and shows.",
+                      style = OshoTypography.meta,
+                    )
+                  }
+                }
+              }
             } else {
-              Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                filteredInboxItems.take(80).forEachIndexed { idx, feedItem ->
+              itemsIndexed(
+                items = filteredInboxItems.take(80),
+                key = { _, feedItem -> "wn_feed_${feedItem.videoId}" },
+                contentType = { _, _ -> "wn_feed_row" },
+              ) { idx, feedItem ->
+                Column(modifier = Modifier.fillMaxWidth()) {
                   if (idx > 0)
                     HorizontalDivider(
                       color = CadenceTheme.colors.divider,
@@ -5514,7 +5617,9 @@ fun HomeScreen(
                 }
               }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            item(key = "wn_footer_spacer", contentType = "wn_spacer") {
+              Spacer(modifier = Modifier.height(12.dp))
+            }
           }
         }
       }

@@ -360,6 +360,7 @@ class PlayerController(
     null
   private var onDismissRecommendedTrigger: ((DiscourseEpisode) -> Unit)? = null
   private var onCloudMutationTrigger: ((String, String, Boolean) -> Unit)? = null
+  private var onFlushCloudProgressTrigger: (() -> Unit)? = null
   private var isFetchingMoreQueue = false
 
   private var sensorManager: SensorManager? = null
@@ -949,6 +950,7 @@ class PlayerController(
               lastPausedAtMs = System.currentTimeMillis()
               recordListeningDelta(completed = false)
               saveCurrentProgress()
+              onFlushCloudProgressTrigger?.invoke()
             }
           }
           OshoWidgetProvider.requestUpdate(context)
@@ -1210,9 +1212,11 @@ class PlayerController(
   }
 
   fun attachCloudMutationHook(
-    onMutation: (entityType: String, entityKey: String, isDeleted: Boolean) -> Unit
+    onMutation: (entityType: String, entityKey: String, isDeleted: Boolean) -> Unit,
+    onFlushPendingProgress: (() -> Unit)? = null,
   ) {
     onCloudMutationTrigger = onMutation
+    onFlushCloudProgressTrigger = onFlushPendingProgress
   }
 
   fun refreshRestoredStateFromPrefs() {
@@ -1446,7 +1450,7 @@ class PlayerController(
               lastUrlRefreshCheckAtMs = now
               proactivelyRefreshExpiringUrlIfNeeded(curEp)
             }
-            if (mc.isPlaying && now - lastSaveTimeMs > 12_000L) {
+            if (mc.isPlaying && now - lastSaveTimeMs > 30_000L) {
               lastSaveTimeMs = now
               saveCurrentProgress()
             }
@@ -4920,7 +4924,9 @@ class PlayerController(
     }
     dualMpdLoadedSlugs.remove(ep.slug)
 
-    _uiState.update { it.copy(isVideoMode = true, isBuffering = false) }
+    // Do not optimistically flip isVideoMode before a video track is confirmed ready
+    // (prevents premature requestedOrientation changes in MainActivity).
+    _uiState.update { it.copy(isBuffering = false) }
     if (controller?.isPlaying != true) {
       scheduleDelayedBuffering(250L)
     }
@@ -4970,16 +4976,7 @@ class PlayerController(
           val cachedVid =
             if (videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) null
             else videoTracksByEpisode[ep.slug]?.takeIf { it.isNotEmpty() }
-          var vidTracks =
-            cachedVid
-              ?: withContext(Dispatchers.IO) {
-                youtubeClient.resolveVideoTracks(
-                  ytRef,
-                  forceRefresh = videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl,
-                  preferLegacyFallbackFirst = hasPoTokenRestrictedCachedUrl,
-                )
-              }
-          if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+          var vidTracks = cachedVid.orEmpty()
           var audioTrack =
             if (videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) null
             else activeTrackByEpisode[ep.slug]
@@ -4991,12 +4988,21 @@ class PlayerController(
           ) {
             val freshBundle =
               withContext(Dispatchers.IO) {
-                youtubeClient.resolveFreshPlaybackBundle(
-                  videoIdOrSlug = ytRef,
-                  dataSaver = shouldUseDataSaver(),
-                  preferredTrackKey = activeTrackByEpisode[ep.slug]?.trackKey,
-                  preferWebCipher = true,
-                )
+                if (videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) {
+                  youtubeClient.resolveFreshPlaybackBundle(
+                    videoIdOrSlug = ytRef,
+                    dataSaver = shouldUseDataSaver(),
+                    preferredTrackKey = activeTrackByEpisode[ep.slug]?.trackKey,
+                    preferWebCipher = true,
+                  )
+                } else {
+                  youtubeClient.resolvePlaybackBundleHedged(
+                    videoIdOrSlug = ytRef,
+                    dataSaver = shouldUseDataSaver(),
+                    preferredTrackKey = activeTrackByEpisode[ep.slug]?.trackKey,
+                    forceRefresh = false,
+                  )
+                }
               }
             if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
             if (freshBundle.videoTracks.isNotEmpty()) {
@@ -5203,11 +5209,57 @@ class PlayerController(
                   .build()
               }
             }
-          applyVideoModeCommandSync(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
-          mc.setMediaItem(videoItem, resumePos)
-          mc.prepare()
-          mc.playWhenReady = wasPlaying
-          if (wasPlaying) mc.play() else mc.pause()
+          val sentAtomically =
+            if (wasPlaying) {
+              val uriStr = videoItem.localConfiguration?.uri?.toString().orEmpty()
+              val itemExtras = videoItem.mediaMetadata.extras
+              val startArgs =
+                Bundle().apply {
+                  putString(OshoPlaybackService.ARG_MEDIA_ID, ep.slug)
+                  putString(OshoPlaybackService.ARG_MEDIA_URI, uriStr)
+                  videoItem.localConfiguration?.mimeType?.let {
+                    putString(OshoPlaybackService.ARG_MEDIA_MIME_TYPE, it)
+                  }
+                  if (!resolvedCacheKey.isNullOrBlank()) {
+                    putString(OshoPlaybackService.ARG_MEDIA_CACHE_KEY, resolvedCacheKey)
+                  }
+                  putString(OshoPlaybackService.ARG_MEDIA_TITLE, ep.title)
+                  putString(OshoPlaybackService.ARG_MEDIA_ARTIST, ep.seriesTitle)
+                  putString(OshoPlaybackService.ARG_MEDIA_ALBUM, ep.seriesTitle)
+                  meta.artworkUri?.toString()?.let {
+                    putString(OshoPlaybackService.ARG_MEDIA_ARTWORK_URI, it)
+                  }
+                  itemExtras?.getString(OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI)?.let {
+                    putString(OshoPlaybackService.ARG_SEPARATE_VIDEO_MPD_URI, it)
+                  }
+                  itemExtras?.getString(OshoPlaybackService.EXTRA_MUXED_VIDEO_FALLBACK_URL)?.let {
+                    putString(OshoPlaybackService.ARG_MUXED_VIDEO_FALLBACK_URL, it)
+                  }
+                  putLong(OshoPlaybackService.ARG_START_POSITION_MS, resumePos)
+                  putFloat(OshoPlaybackService.ARG_PLAYBACK_SPEED, mc.playbackParameters.speed)
+                  putBoolean(OshoPlaybackService.ARG_WANT_VIDEO_AFTER_AUDIBLE, true)
+                  putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, effectiveCap)
+                }
+              runCatching {
+                mc.sendCustomCommand(
+                  SessionCommand(OshoPlaybackService.CMD_START_PLAYBACK_BUNDLE, Bundle.EMPTY),
+                  startArgs,
+                )
+              }.isSuccess
+            } else {
+              false
+            }
+          if (!sentAtomically) {
+            applyVideoModeCommandSync(
+              enabled = true,
+              maxHeight = effectiveCap,
+              reopenOffload = false,
+            )
+            mc.setMediaItem(videoItem, resumePos)
+            mc.prepare()
+            mc.playWhenReady = wasPlaying
+            if (wasPlaying) mc.play() else mc.pause()
+          }
           if (effDur > 0L) {
             _playbackTicks.update { it.copy(positionMs = resumePos, durationMs = effDur) }
           }
@@ -5250,6 +5302,10 @@ class PlayerController(
   }
 
   fun onAppBackgroundStateChanged(isBackground: Boolean, inPip: Boolean) {
+    if (isBackground) {
+      saveCurrentProgress()
+      onFlushCloudProgressTrigger?.invoke()
+    }
     if (!userWantsVideoMode) return
     val effectiveCap = effectiveVideoMaxHeight(_uiState.value.selectedVideoMaxHeight)
     if (isBackground && !inPip) {

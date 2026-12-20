@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
@@ -158,6 +159,8 @@ private val OSHO_ART_BRUSH = Brush.linearGradient(listOf(GlacierOcean, GlacierAb
 private val OSHO_ART_VIGNETTE_BRUSH =
   Brush.radialGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)))
 private val OSHO_BORDER_STROKE_COLOR = Color.White.copy(alpha = 0.10f)
+private val JACKET_SPINE_COLORS =
+  arrayOf(Color(0xFF1C2D33), Color(0xFF282334), Color(0xFF2B2620), Color(0xFF1A2923))
 
 private enum class PlayerDetailsTab {
   UP_NEXT,
@@ -220,104 +223,117 @@ fun DiscourseArtwork(
   val showFallbackArtwork = effectiveUrl == null || isErrorImage
   Box(modifier = modifier.clip(artShape).background(bgBrush), contentAlignment = Alignment.Center) {
     if (showFallbackArtwork) {
-      BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val boxWidth = this.maxWidth
-        val showClothJacket =
-          sourceType != ContentSource.OSHO_WORLD &&
-            sourceType != ContentSource.YOUTUBE_CHANNEL &&
-            !fallbackTitle.isNullOrBlank() &&
-            boxWidth >= 72.dp
-        if (showClothJacket) {
-          val cleanTitle = cleanEditorialTitle(fallbackTitle.orEmpty())
-          val parts =
-            cleanTitle.split(" — ", " | ", " by ").map { it.trim() }.filter { it.isNotBlank() }
-          val jacketTitle = parts.firstOrNull().orEmpty().ifBlank { cleanTitle }
-          val jacketSub = parts.getOrNull(1)
-          val spineHue =
-            remember(jacketTitle) {
-              listOf(Color(0xFF1C2D33), Color(0xFF282334), Color(0xFF2B2620), Color(0xFF1A2923))[
-                abs(jacketTitle.hashCode()) % 4]
-            }
-          Box(
-            modifier =
-              Modifier.fillMaxSize()
-                .background(
-                  Brush.linearGradient(
-                    colors = listOf(spineHue, Color(0xFF111318), Color(0xFF0B0C10))
-                  )
-                )
-          ) {
-            Box(
-              modifier =
-                Modifier.align(Alignment.CenterStart)
-                  .fillMaxHeight()
-                  .width(4.dp)
-                  .background(Color.White.copy(alpha = 0.14f))
-            )
-            Box(
-              modifier =
-                Modifier.fillMaxSize()
-                  .padding(6.dp)
-                  .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-            )
-            Column(
-              modifier =
-                Modifier.fillMaxSize()
-                  .padding(start = 11.dp, end = 9.dp, top = 10.dp, bottom = 10.dp),
-              verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = if (sourceType == ContentSource.YOUTUBE_PLAYLIST) "BOOK" else "EDITION",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp,
-                maxLines = 1,
-              )
-              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                  text = jacketTitle,
-                  color = GlacierWhite.copy(alpha = 0.94f),
-                  fontSize = if (boxWidth >= 120.dp) 12.5.sp else 10.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  lineHeight = if (boxWidth >= 120.dp) 15.5.sp else 13.sp,
-                  maxLines = 3,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                if (!jacketSub.isNullOrBlank() && boxWidth >= 110.dp) {
-                  Text(
-                    text = jacketSub,
-                    color = GlacierIce,
-                    fontSize = 9.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
+      val mayShowClothJacket =
+        sourceType != ContentSource.OSHO_WORLD &&
+          sourceType != ContentSource.YOUTUBE_CHANNEL &&
+          !fallbackTitle.isNullOrBlank()
+      if (mayShowClothJacket) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          val boxWidth = this.maxWidth
+          if (boxWidth >= 72.dp) {
+            val cleanTitle = remember(fallbackTitle) { cleanEditorialTitle(fallbackTitle.orEmpty()) }
+            val parts =
+              remember(cleanTitle) {
+                cleanTitle.split(" — ", " | ", " by ").map { it.trim() }.filter { it.isNotBlank() }
               }
+            val jacketTitle = parts.firstOrNull().orEmpty().ifBlank { cleanTitle }
+            val jacketSub = parts.getOrNull(1)
+            val spineHue =
+              remember(jacketTitle) {
+                JACKET_SPINE_COLORS[abs(jacketTitle.hashCode()) % JACKET_SPINE_COLORS.size]
+              }
+            val jacketBrush =
+              remember(spineHue) {
+                Brush.linearGradient(colors = listOf(spineHue, Color(0xFF111318), Color(0xFF0B0C10)))
+              }
+            Box(modifier = Modifier.fillMaxSize().background(jacketBrush)) {
               Box(
                 modifier =
-                  Modifier.width(18.dp)
-                    .height(1.5.dp)
-                    .background(CadenceTheme.colors.accent.copy(alpha = 0.65f))
+                  Modifier.align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(4.dp)
+                    .background(Color.White.copy(alpha = 0.14f))
               )
+              Box(
+                modifier =
+                  Modifier.fillMaxSize()
+                    .padding(6.dp)
+                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+              )
+              Column(
+                modifier =
+                  Modifier.fillMaxSize()
+                    .padding(start = 11.dp, end = 9.dp, top = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = if (sourceType == ContentSource.YOUTUBE_PLAYLIST) "BOOK" else "EDITION",
+                  color = Color.White.copy(alpha = 0.55f),
+                  fontSize = 8.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 1.1.sp,
+                  maxLines = 1,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = jacketTitle,
+                    color = GlacierWhite.copy(alpha = 0.94f),
+                    fontSize = if (boxWidth >= 120.dp) 12.5.sp else 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = if (boxWidth >= 120.dp) 15.5.sp else 13.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (!jacketSub.isNullOrBlank() && boxWidth >= 110.dp) {
+                    Text(
+                      text = jacketSub,
+                      color = GlacierIce,
+                      fontSize = 9.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+                Box(
+                  modifier =
+                    Modifier.width(18.dp)
+                      .height(1.5.dp)
+                      .background(CadenceTheme.colors.accent.copy(alpha = 0.65f))
+                )
+              }
             }
+          } else if (initials.isNotBlank()) {
+            Text(
+              text = initials,
+              color = GlacierWhite.copy(alpha = 0.85f),
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.6.sp,
+            )
+          } else {
+            Icon(
+              imageVector = placeholderIcon,
+              contentDescription = null,
+              tint = GlacierIce.copy(alpha = 0.72f),
+              modifier = Modifier.fillMaxSize(0.40f),
+            )
           }
-        } else if (initials.isNotBlank()) {
-          Text(
-            text = initials,
-            color = GlacierWhite.copy(alpha = 0.85f),
-            fontSize = if (boxWidth >= 72.dp) 18.sp else 13.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-          )
-        } else {
-          Icon(
-            imageVector = placeholderIcon,
-            contentDescription = null,
-            tint = GlacierIce.copy(alpha = 0.72f),
-            modifier = Modifier.fillMaxSize(0.40f),
-          )
         }
+      } else if (initials.isNotBlank()) {
+        Text(
+          text = initials,
+          color = GlacierWhite.copy(alpha = 0.85f),
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 0.6.sp,
+        )
+      } else {
+        Icon(
+          imageVector = placeholderIcon,
+          contentDescription = null,
+          tint = GlacierIce.copy(alpha = 0.72f),
+          modifier = Modifier.fillMaxSize(0.40f),
+        )
       }
     }
     if (effectiveUrl != null) {
@@ -412,10 +428,6 @@ fun MiniPlayerBar(
   playbackTicks: StateFlow<PlaybackTickState> = remember { MutableStateFlow(PlaybackTickState()) },
 ) {
   val ep = state.currentEpisode ?: return
-  val appCtx = LocalContext.current
-  LaunchedEffect(ep.imageUrl) {
-    com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
-  }
 
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
@@ -1155,7 +1167,11 @@ private fun CalmAudioSettingsBody(
               ),
           )
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(matchingAutoEq.take(12), key = { it.name }) { hp ->
+            items(
+        matchingAutoEq.take(12),
+        key = { it.name },
+        contentType = { "autoeq_preset" },
+      ) { hp ->
               val selected = state.autoEqDeviceName == hp.name || state.eqPresetName == hp.name
               Surface(
                 color = if (selected) OshoColors.AccentGlowSoft else OshoColors.SurfaceCardL1,
@@ -1183,8 +1199,9 @@ private fun CalmAudioSettingsBody(
 
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AudioSectionLabel("10-BAND EQUALIZER")
+        val presetEntries = remember { EqPresets.PRESETS.entries.toList() }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items(EqPresets.PRESETS.entries.toList(), key = { it.key }) { (name, values) ->
+          items(presetEntries, key = { it.key }, contentType = { "eq_preset" }) { (name, values) ->
             OshoSelectableChip(
               label = name,
               selected = state.eqPresetName == name,
@@ -1192,7 +1209,7 @@ private fun CalmAudioSettingsBody(
             )
           }
         }
-        val normalized10 = EqPresets.normalizeBands10(state.eqBandsDb)
+        val normalized10 = remember(state.eqBandsDb) { EqPresets.normalizeBands10(state.eqBandsDb) }
         EqPresets.BAND_LABELS.forEachIndexed { index, bandLabel ->
           val value = normalized10.getOrElse(index) { 0f }
           Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1488,8 +1505,10 @@ fun NowPlayingSheet(
 ) {
   val ep = state.currentEpisode ?: return
   val appCtx = LocalContext.current
-  LaunchedEffect(ep.imageUrl) {
-    com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
+  LaunchedEffect(ep.imageUrl, isSheetExpanded) {
+    if (isSheetExpanded) {
+      com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
+    }
   }
 
   var activeInlineTray by remember { mutableStateOf(PlayerInlineTray.NONE) }
@@ -1515,11 +1534,7 @@ fun NowPlayingSheet(
   var expandAboutEpisode by remember(ep.slug) { mutableStateOf(false) }
   var expandAboutCreator by remember(ep.slug) { mutableStateOf(false) }
 
-  LaunchedEffect(ep.slug, isSheetSettled) {
-    if (!isSheetSettled) return@LaunchedEffect
-    onRequestTranscript(false)
-    onRequestAbout(false)
-  }
+  // Transcript & About are loaded on-demand when the user opens their tab or CC button.
 
   val isEpOsho =
     ep.sourceType == ContentSource.OSHO_WORLD &&
@@ -1553,7 +1568,7 @@ fun NowPlayingSheet(
   var scrubPosition by remember { mutableFloatStateOf(0f) }
 
   val reducedMotion = LocalReducedMotion.current
-  val effectiveArt = ep.imageUrl?.takeIf { it.isNotBlank() }
+  val effectiveArt = if (isSheetExpanded) ep.imageUrl?.takeIf { it.isNotBlank() } else null
   val paletteColors = rememberDynamicArtworkColors(effectiveArt)
   val topBg by
     animateColorAsState(
@@ -1592,9 +1607,7 @@ fun NowPlayingSheet(
     }
   }
 
-  val dragProgress = (sheetDragY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
-  val dragScale = 1f - (dragProgress * 0.04f)
-  val dragCornerDp = (dragProgress * 28f).dp
+  val dragDenominatorPx = (dismissThresholdPx * 2.2f).coerceAtLeast(1f)
   val sheetPullConnection = remember {
     object : NestedScrollConnection {
       override fun onPostScroll(
@@ -1709,16 +1722,25 @@ fun NowPlayingSheet(
 
   Surface(
     color = AppBlackBase,
-    shape = RoundedCornerShape(topStart = dragCornerDp, topEnd = dragCornerDp),
     modifier =
       Modifier.fillMaxSize()
-        .offset { IntOffset(0, sheetDragY.value.roundToInt()) }
-        .nestedScroll(sheetPullConnection)
         .graphicsLayer {
-          scaleX = dragScale
-          scaleY = dragScale
-          alpha = 1f - (dragProgress * 0.14f)
-        },
+          val rawY = sheetDragY.value
+          val dp = (rawY / dragDenominatorPx).coerceIn(0f, 1f)
+          val sc = 1f - (dp * 0.04f)
+          translationY = rawY
+          scaleX = sc
+          scaleY = sc
+          alpha = 1f - (dp * 0.14f)
+          if (dp > 0.005f) {
+            shape = RoundedCornerShape(topStart = 28.dp * dp, topEnd = 28.dp * dp)
+            clip = true
+          } else {
+            shape = androidx.compose.ui.graphics.RectangleShape
+            clip = false
+          }
+        }
+        .nestedScroll(sheetPullConnection),
   ) {
     Box(
       modifier =
@@ -1784,10 +1806,12 @@ fun NowPlayingSheet(
               Modifier.padding(top = 6.dp, bottom = 2.dp)
                 .width(36.dp)
                 .height(3.5.dp)
+                .graphicsLayer {
+                  val dp = (sheetDragY.value / dragDenominatorPx).coerceIn(0f, 1f)
+                  alpha = (0.24f + dp * 0.25f).coerceAtMost(0.55f)
+                }
                 .clip(RoundedCornerShape(50))
-                .background(
-                  Color.White.copy(alpha = (0.24f + dragProgress * 0.25f).coerceAtMost(0.55f))
-                )
+                .background(Color.White)
           )
           val modeItems = buildList {
             add("art" to "Audio")
@@ -3344,6 +3368,7 @@ fun NowPlayingSheet(
                                 itemsIndexed(
                                   combinedUpNext,
                                   key = { _, it -> it.slug },
+                                  contentType = { _, _ -> "up_next_row" },
                                 ) { idx, item ->
                                   Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
@@ -3442,7 +3467,11 @@ fun NowPlayingSheet(
                                 contentPadding =
                                   PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                               ) {
-                                itemsIndexed(state.chapters) { idx, ch ->
+                                itemsIndexed(
+                                  items = state.chapters,
+                                  key = { idx, ch -> "ch_tab_${idx}_${ch.startPositionMs}" },
+                                  contentType = { _, _ -> "chapter_row" },
+                                ) { idx, ch ->
                                   Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                       modifier =
@@ -3955,6 +3984,7 @@ fun NowPlayingSheet(
                         itemsIndexed(
                           items = matchingTranscript.lines,
                           key = { idx, line -> "prev_tr_${idx}_${line.startMs}" },
+                          contentType = { _, _ -> "preview_transcript_line" },
                         ) { idx, line ->
                           val isActiveLine = idx == activeLineIdx
                           Text(
@@ -4878,7 +4908,11 @@ fun NowPlayingSheet(
               modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 440.dp),
               contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             ) {
-              items(visibleHistory, key = { h -> "hist_${h.slug}" }) { hEp ->
+              items(
+        visibleHistory,
+        key = { h -> "hist_${h.slug}" },
+        contentType = { "history_queue_row" },
+      ) { hEp ->
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
@@ -5101,7 +5135,7 @@ fun NowPlayingSheet(
                             "series" to "By Series",
                             "diverse" to "Diverse",
                           )
-                        items(sortModes, key = { it.first }) { (mode, label) ->
+                        items(sortModes, key = { it.first }, contentType = { "queue_sort_chip" }) { (mode, label) ->
                           Surface(
                             color = OshoColors.SurfaceControlTint,
                             shape = RoundedCornerShape(8.dp),
@@ -5123,7 +5157,11 @@ fun NowPlayingSheet(
                     }
                   }
                 }
-                itemsIndexed(items = upcomingQueue, key = { _, item -> "up_${item.slug}" }) {
+                itemsIndexed(
+        items = upcomingQueue,
+        key = { _, item -> "up_${item.slug}" },
+        contentType = { _, _ -> "upcoming_queue_row" },
+      ) {
                   upIdx,
                   qEp ->
                   val actualQueueIndex =
@@ -5377,7 +5415,7 @@ fun NowPlayingSheet(
                         "short" to "Quick <25m",
                         "deep" to "Deep 45m+",
                       )
-                    items(vibeOptions, key = { it.first }) { (key, label) ->
+                    items(vibeOptions, key = { it.first }, contentType = { "vibe_chip" }) { (key, label) ->
                       val selected = state.queueVibeFilter == key
                       Surface(
                         color =
@@ -5456,7 +5494,11 @@ fun NowPlayingSheet(
                   }
                 }
               } else {
-                itemsIndexed(items = displayedRecQueue, key = { _, r -> "rec_${r.slug}" }) {
+                itemsIndexed(
+        items = displayedRecQueue,
+        key = { _, r -> "rec_${r.slug}" },
+        contentType = { _, _ -> "recommended_queue_row" },
+      ) {
                   _,
                   recEp ->
                   var showRecMenu by remember(recEp.slug) { mutableStateOf(false) }
@@ -5631,7 +5673,7 @@ fun NowPlayingSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.03f)),
               ) {
-                items(timerOpts, key = { it.first }) { (mins, label) ->
+                items(timerOpts, key = { it.first }, contentType = { "sleep_timer_chip" }) { (mins, label) ->
                   val selected =
                     when {
                       mins == 0 -> !hasSleepTimer
@@ -5887,6 +5929,29 @@ fun NowPlayingSheet(
       subtitle = "${state.chapters.size} chapters",
       onDismiss = { showChaptersDialog = false },
     ) {
+      val chapterMetaCache =
+        remember(state.chapters, episodeTotalMs) {
+          state.chapters.mapIndexed { index, chap ->
+            val nextStart =
+              state.chapters.getOrNull(index + 1)?.startPositionMs
+                ?: episodeTotalMs.takeIf { it > chap.startPositionMs }
+                ?: Long.MAX_VALUE
+            val chapterDurMs =
+              when {
+                chap.durationMs > 0L -> chap.durationMs
+                nextStart != Long.MAX_VALUE -> (nextStart - chap.startPositionMs).coerceAtLeast(0L)
+                else -> 0L
+              }
+            val chapterLenLabel = formatMediaDuration(chap.durationText, chapterDurMs)
+            val meta = buildString {
+              if (chapterLenLabel.isNotBlank()) append(chapterLenLabel)
+              val startLabel = formatDuration(chap.startPositionMs)
+              if (isNotEmpty()) append(" • ")
+              append(startLabel)
+            }
+            nextStart to meta
+          }
+        }
       LazyColumn(
         state = chaptersListState,
         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
@@ -5896,26 +5961,11 @@ fun NowPlayingSheet(
         itemsIndexed(
           items = state.chapters,
           key = { idx, item -> "chap_${idx}_${item.startPositionMs}" },
+          contentType = { _, _ -> "chapter_dialog_row" },
         ) { index, chap ->
-          val nextStart =
-            state.chapters.getOrNull(index + 1)?.startPositionMs
-              ?: episodeTotalMs.takeIf { it > chap.startPositionMs }
-              ?: Long.MAX_VALUE
+          val (nextStart, chapterMeta) = chapterMetaCache[index]
           val isCurrentChapter =
             liveChapterPos >= chap.startPositionMs && liveChapterPos < nextStart
-          val chapterDurMs =
-            when {
-              chap.durationMs > 0L -> chap.durationMs
-              nextStart != Long.MAX_VALUE -> (nextStart - chap.startPositionMs).coerceAtLeast(0L)
-              else -> 0L
-            }
-          val chapterLenLabel = formatMediaDuration(chap.durationText, chapterDurMs)
-          val chapterMeta = buildString {
-            if (chapterLenLabel.isNotBlank()) append(chapterLenLabel)
-            val startLabel = formatDuration(chap.startPositionMs)
-            if (isNotEmpty()) append(" • ")
-            append(startLabel)
-          }
           Row(
             modifier =
               Modifier.fillMaxWidth()
@@ -6081,11 +6131,10 @@ fun FocusModeOverlay(
   playbackTicks: StateFlow<PlaybackTickState> = remember { MutableStateFlow(PlaybackTickState()) },
 ) {
   val ep = state.currentEpisode ?: return
-  val appCtx = LocalContext.current
-  LaunchedEffect(ep.imageUrl) {
-    com.oshostream.app.ui.theme.prewarmDynamicArtworkColors(appCtx, ep.imageUrl)
-  }
   val reducedMotion = LocalReducedMotion.current
+  val lifecycleState by
+    androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+  val isResumed = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
   val ticks by playbackTicks.collectAsStateWithLifecycle()
   val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
   val liveDur =
@@ -6094,17 +6143,10 @@ fun FocusModeOverlay(
   val remaining = (dur - livePos).coerceAtLeast(0L)
   val progress = (livePos.toFloat() / dur).coerceIn(0f, 1f)
 
-  val effectiveArt = ep.imageUrl?.takeIf { it.isNotBlank() }
-  val paletteColors = rememberDynamicArtworkColors(effectiveArt)
-  val ambientBg by
-    animateColorAsState(
-      targetValue = paletteColors[0],
-      animationSpec = tween(if (reducedMotion) 0 else 420),
-      label = "focusBg",
-    )
+  val ambientBg = com.oshostream.app.ui.theme.DefaultArtworkGradient[0]
 
   val haloAlpha =
-    if (state.isPlaying && !reducedMotion) {
+    if (state.isPlaying && !reducedMotion && isResumed) {
       val breatheTransition = rememberInfiniteTransition(label = "focus_breathe")
       val animAlpha by
         breatheTransition.animateFloat(
@@ -6122,18 +6164,18 @@ fun FocusModeOverlay(
       0.10f
     }
   var bellIntervalMin by remember { mutableIntStateOf(0) }
-  val bellToneGenerator = remember {
-    runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 38) }
-      .getOrNull()
-  }
-  DisposableEffect(bellToneGenerator) { onDispose { runCatching { bellToneGenerator?.release() } } }
-  LaunchedEffect(bellIntervalMin, state.isPlaying, bellToneGenerator) {
-    if (bellIntervalMin > 0 && state.isPlaying && bellToneGenerator != null) {
-      while (true) {
-        kotlinx.coroutines.delay(bellIntervalMin * 60_000L)
-        runCatching {
-          bellToneGenerator.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260)
+  LaunchedEffect(bellIntervalMin, state.isPlaying) {
+    if (bellIntervalMin > 0 && state.isPlaying) {
+      val gen =
+        runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 38) }
+          .getOrNull() ?: return@LaunchedEffect
+      try {
+        while (true) {
+          kotlinx.coroutines.delay(bellIntervalMin * 60_000L)
+          runCatching { gen.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260) }
         }
+      } finally {
+        runCatching { gen.release() }
       }
     }
   }
@@ -6142,7 +6184,7 @@ fun FocusModeOverlay(
   val focusScope = rememberCoroutineScope()
   val focusDensity = LocalDensity.current
   val focusDismissPx = with(focusDensity) { 130.dp.toPx() }
-  val focusDragProgress = (focusDragY.value / (focusDismissPx * 2f)).coerceIn(0f, 1f)
+  val focusDragDenomPx = (focusDismissPx * 2f).coerceAtLeast(1f)
 
   val playInteraction = remember { MutableInteractionSource() }
   val playPressed by playInteraction.collectIsPressedAsState()
@@ -6160,10 +6202,12 @@ fun FocusModeOverlay(
   Box(
     modifier =
       Modifier.fillMaxSize()
-        .offset { IntOffset(0, if (reducedMotion) 0 else focusDragY.value.roundToInt()) }
         .graphicsLayer {
           if (!reducedMotion) {
-            alpha = 1f - (focusDragProgress * 0.22f)
+            val rawY = focusDragY.value
+            val fdp = (rawY / focusDragDenomPx).coerceIn(0f, 1f)
+            translationY = rawY
+            alpha = 1f - (fdp * 0.22f)
           }
         }
         .background(OshoColors.CanvasObsidian)
@@ -6200,7 +6244,7 @@ fun FocusModeOverlay(
             )
           )
     )
-    if (state.isPlaying && !reducedMotion) {
+    if (state.isPlaying && !reducedMotion && isResumed) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shaderTimeState =
           rememberInfiniteTransition(label = "agsl_time")

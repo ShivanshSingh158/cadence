@@ -230,19 +230,21 @@ fun LibraryScreen(
   }
 
   val q = libraryQuery.trim().lowercase()
-  val derivedLists by
+  val completedSlugs by
+    produceState<Set<String>>(initialValue = emptySet(), continueListening) {
+      value =
+        withContext(Dispatchers.Default) {
+          continueListening.filter { it.isCompleted }.mapTo(HashSet()) { it.episodeSlug }
+        }
+    }
+  val progressDerived by
     produceState(
-      initialValue = LibraryDerivedLists(),
+      initialValue = Triple(
+        emptyList<com.oshostream.app.data.local.PlaybackProgressEntity>(),
+        emptyList<com.oshostream.app.data.local.PlaybackProgressEntity>(),
+        emptyList<com.oshostream.app.data.local.PlaybackProgressEntity>(),
+      ),
       continueListening,
-      followedChannels,
-      savedSeries,
-      customPlaylists,
-      tracksByPlaylist,
-      pinnedItemKeys,
-      downloads,
-      bookmarks,
-      bookmarkSubFilter,
-      activeFilterKey,
       q,
       sortMode,
       sortDescending,
@@ -263,7 +265,8 @@ fun LibraryScreen(
               val remMs = if (p.durationMs > 0L) (p.durationMs - p.positionMs) else Long.MAX_VALUE
               p.positionMs >= 60_000L && remMs > 45_000L && p.lastPlayedAt >= resumeCutoff
             }
-          val staleBase = incompleteBase.filter { it !in activeBase }
+          val activeSlugs = activeBase.mapTo(HashSet()) { it.episodeSlug }
+          val staleBase = incompleteBase.filter { it.episodeSlug !in activeSlugs }
           val activeSorted =
             when (sortMode) {
               LibrarySortMode.TITLE -> activeBase.sortedBy { it.episodeTitle.lowercase() }
@@ -289,21 +292,54 @@ fun LibraryScreen(
               else -> compBase
             }.let { if (sortDescending) it.reversed() else it }
 
-          val compSlugs = continueListening.filter { it.isCompleted }.map { it.episodeSlug }.toSet()
+          Triple(activeSorted, staleBase, compSorted)
+        }
+    }
 
-          val unifiedSorted =
-            buildUnifiedLibraryEntries(
-              followedChannels = followedChannels,
-              customPlaylists = customPlaylists,
-              tracksByPlaylist = tracksByPlaylist,
-              savedSeries = savedSeries,
-              pinnedItemKeys = pinnedItemKeys,
-              filterKey = activeFilterKey,
-              query = q,
-              sortMode = sortMode,
-              sortDescending = sortDescending,
-            )
+  val unifiedCollection by
+    produceState(
+      initialValue = emptyList<LibraryCollectionEntry>(),
+      followedChannels,
+      customPlaylists,
+      tracksByPlaylist,
+      savedSeries,
+      pinnedItemKeys,
+      activeFilterKey,
+      q,
+      sortMode,
+      sortDescending,
+    ) {
+      value =
+        withContext(Dispatchers.Default) {
+          buildUnifiedLibraryEntries(
+            followedChannels = followedChannels,
+            customPlaylists = customPlaylists,
+            tracksByPlaylist = tracksByPlaylist,
+            savedSeries = savedSeries,
+            pinnedItemKeys = pinnedItemKeys,
+            filterKey = activeFilterKey,
+            query = q,
+            sortMode = sortMode,
+            sortDescending = sortDescending,
+          )
+        }
+    }
 
+  val downloadsDerived by
+    produceState(
+      initialValue = Triple(
+        emptyList<com.oshostream.app.data.local.DownloadEntity>(),
+        0,
+        emptyMap<String, List<com.oshostream.app.data.local.DownloadEntity>>(),
+      ),
+      downloads,
+      completedSlugs,
+      q,
+      sortMode,
+      sortDescending,
+    ) {
+      value =
+        withContext(Dispatchers.Default) {
           val dlBase =
             downloads.filter {
               q.isBlank() ||
@@ -318,10 +354,23 @@ fun LibraryScreen(
                 dlBase.sortedBy { sourceFromSlug(it.seriesSlug, it.audioUrl).ordinal }
               LibrarySortMode.RECENT -> dlBase
             }.let { if (sortDescending) it.reversed() else it }
-
-          val completedDlCount = downloads.count { it.episodeSlug in compSlugs }
+          val completedDlCount = downloads.count { it.episodeSlug in completedSlugs }
           val dlGrouped = dlSorted.groupBy { it.seriesSlug.ifBlank { it.seriesTitle } }
+          Triple(dlSorted, completedDlCount, dlGrouped)
+        }
+    }
 
+  val filteredBookmarks by
+    produceState(
+      initialValue = emptyList<com.oshostream.app.data.local.BookmarkEntity>(),
+      bookmarks,
+      bookmarkSubFilter,
+      q,
+      sortMode,
+      sortDescending,
+    ) {
+      value =
+        withContext(Dispatchers.Default) {
           val bmBase =
             bookmarks.filter { bm ->
               val src = sourceFromSlug(bm.episodeSlug, "")
@@ -340,34 +389,19 @@ fun LibraryScreen(
                   bm.episodeTitle.lowercase().contains(q) ||
                   bm.seriesTitle.lowercase().contains(q))
             }
-          val bmSorted =
-            when (sortMode) {
-              LibrarySortMode.TITLE -> bmBase.sortedBy { it.episodeTitle.lowercase() }
-              else -> bmBase
-            }.let { if (sortDescending) it.reversed() else it }
-
-          LibraryDerivedLists(
-            activeProgress = activeSorted,
-            staleProgress = staleBase,
-            completedProgress = compSorted,
-            completedSlugs = compSlugs,
-            unifiedCollection = unifiedSorted,
-            filteredDownloads = dlSorted,
-            completedDownloadCount = completedDlCount,
-            groupedDownloads = dlGrouped,
-            filteredBookmarks = bmSorted,
-          )
+          when (sortMode) {
+            LibrarySortMode.TITLE -> bmBase.sortedBy { it.episodeTitle.lowercase() }
+            else -> bmBase
+          }.let { if (sortDescending) it.reversed() else it }
         }
     }
 
-  val activeProgress = derivedLists.activeProgress
-  val staleProgress = derivedLists.staleProgress
-  val completedProgress = derivedLists.completedProgress
-  val unifiedCollection = derivedLists.unifiedCollection
-  val filteredDownloads = derivedLists.filteredDownloads
-  val completedDownloadCount = derivedLists.completedDownloadCount
-  val groupedDownloads = derivedLists.groupedDownloads
-  val filteredBookmarks = derivedLists.filteredBookmarks
+  val activeProgress = progressDerived.first
+  val staleProgress = progressDerived.second
+  val completedProgress = progressDerived.third
+  val filteredDownloads = downloadsDerived.first
+  val completedDownloadCount = downloadsDerived.second
+  val groupedDownloads = downloadsDerived.third
 
   val downloadsTotalMb = remember(downloads) { downloads.sumOf { it.fileSizeBytes } / (1024f * 1024f) }
   val streamCacheMb = streamCacheBytes / (1024f * 1024f)
@@ -654,7 +688,11 @@ fun LibraryScreen(
                       },
                     )
                   } else {
-                    items(unifiedCollection, key = { "all_row_${it.slug}" }) { entry ->
+                    items(
+        unifiedCollection,
+        key = { "all_row_${it.slug}" },
+        contentType = { "library_all_row" },
+      ) { entry ->
                       val isItemActive =
                         isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
                       UnifiedCollectionRow(
@@ -735,7 +773,11 @@ fun LibraryScreen(
                     onLongPress = { contextCollectionEntry = it },
                   )
                 } else {
-                  items(unifiedCollection, key = { "ch_row_${it.slug}" }) { entry ->
+                  items(
+        unifiedCollection,
+        key = { "ch_row_${it.slug}" },
+        contentType = { "library_channel_row" },
+      ) { entry ->
                     val isItemActive = isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
                     UnifiedCollectionRow(
                       entry = entry,
@@ -795,7 +837,11 @@ fun LibraryScreen(
                     },
                   )
                 } else {
-                  items(unifiedCollection, key = { "pls_row_${it.slug}" }) { entry ->
+                  items(
+        unifiedCollection,
+        key = { "pls_row_${it.slug}" },
+        contentType = { "library_playlist_row" },
+      ) { entry ->
                     val isItemActive = isCollectionActive(entry, activeEpisodeSlug, activeSeriesSlug)
                     UnifiedCollectionRow(
                       entry = entry,

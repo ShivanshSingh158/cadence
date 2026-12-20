@@ -22,6 +22,12 @@ interface BanditDao {
   @Query("SELECT * FROM listening_events ORDER BY recordedAt DESC LIMIT 300")
   suspend fun getListeningEvents(): List<ListeningEventEntity>
 
+  @Query("SELECT EXISTS(SELECT 1 FROM listening_events LIMIT 1)")
+  suspend fun hasAnyListeningEvent(): Boolean
+
+  @Query("SELECT * FROM listening_events ORDER BY recordedAt DESC LIMIT :limit")
+  suspend fun getRecentListeningEvents(limit: Int): List<ListeningEventEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertListeningEvent(event: ListeningEventEntity)
 

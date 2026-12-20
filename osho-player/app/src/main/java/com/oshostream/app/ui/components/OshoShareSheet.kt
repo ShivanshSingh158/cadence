@@ -83,7 +83,7 @@ import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.inferSourceTypeFromSlug
 import com.oshostream.app.data.remote.SharedPlaylistPreview
 import com.oshostream.app.ui.design.CadenceTheme
-import com.oshostream.app.ui.theme.rememberDynamicArtworkColors
+import com.oshostream.app.ui.theme.DefaultArtworkGradient
 import com.oshostream.app.ui.util.ShareCardAspect
 import com.oshostream.app.ui.util.ShareCardExporter
 import com.oshostream.app.ui.util.ShareCardMode
@@ -128,7 +128,7 @@ fun OshoShareSheet(
   var isExportingCard by remember { mutableStateOf(false) }
 
   val primaryImage = remember(target) { target.imageUrls.firstOrNull { !it.isNullOrBlank() } }
-  val artworkPalette = rememberDynamicArtworkColors(primaryImage)
+  val artworkPalette = DefaultArtworkGradient
 
   val activeUrl =
     remember(resolvedUrl, epTarget, includeTimestamp) {

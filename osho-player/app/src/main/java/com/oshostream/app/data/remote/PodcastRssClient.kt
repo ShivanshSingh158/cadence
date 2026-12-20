@@ -5,8 +5,10 @@ import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.SeriesDetailResult
+import java.io.InputStream
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
+import javax.xml.parsers.SAXParser
 import javax.xml.parsers.SAXParserFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,17 +27,48 @@ import org.xml.sax.helpers.DefaultHandler
 
 object PodcastRssParser {
   private const val MAX_RSS_EPISODES = 500
+  private const val MAX_KNOWN_FEEDS = 512
+  private const val MAX_CACHED_EPISODES = 4000
   private val HTML_TAG_REGEX = Regex("<[^>]+>")
   private val WHITESPACE_REGEX = Regex("\\s+")
-  private val knownFeedUrlBySlug = java.util.concurrent.ConcurrentHashMap<String, String>()
-  private val cachedEpisodeBySlug =
-    java.util.concurrent.ConcurrentHashMap<String, DiscourseEpisode>()
+  private val knownFeedUrlBySlug: MutableMap<String, String> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+          size > MAX_KNOWN_FEEDS
+      }
+    )
+  private val cachedEpisodeBySlug: MutableMap<String, DiscourseEpisode> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, DiscourseEpisode>(256, 0.75f, true) {
+        override fun removeEldestEntry(
+          eldest: MutableMap.MutableEntry<String, DiscourseEpisode>?
+        ): Boolean = size > MAX_CACHED_EPISODES
+      }
+    )
+  private val legacyAliasToStableSlug: MutableMap<String, String> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, String>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+          size > MAX_CACHED_EPISODES
+      }
+    )
+
+  private val saxParserFactory: SAXParserFactory by lazy {
+    SAXParserFactory.newInstance().apply {
+      isNamespaceAware = false
+      runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+      runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+      runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    }
+  }
+  private val threadLocalParser: ThreadLocal<SAXParser> =
+    ThreadLocal.withInitial { saxParserFactory.newSAXParser() }
 
   fun registerKnownFeedUrl(feedUrl: String): String {
     val clean = feedUrl.trim()
     val slug = seriesSlugForFeedUrl(clean)
     if (clean.startsWith("http", true)) {
-      if (knownFeedUrlBySlug.size > 512) knownFeedUrlBySlug.clear()
       knownFeedUrlBySlug[slug] = clean
     }
     return slug
@@ -43,12 +76,21 @@ object PodcastRssParser {
 
   fun resolveFeedUrl(seriesSlug: String): String? = knownFeedUrlBySlug[seriesSlug]
 
-  fun resolveCachedEpisode(episodeSlug: String): DiscourseEpisode? =
-    cachedEpisodeBySlug[episodeSlug]
+  fun resolveCachedEpisode(episodeSlug: String): DiscourseEpisode? {
+    cachedEpisodeBySlug[episodeSlug]?.let { return it }
+    val stable = legacyAliasToStableSlug[episodeSlug] ?: return null
+    return cachedEpisodeBySlug[stable]
+  }
 
   fun seriesSlugForFeedUrl(feedUrl: String): String {
     val hex = Integer.toHexString(feedUrl.trim().lowercase().hashCode())
     return "rss:$hex"
+  }
+
+  fun episodeSlugForIdentity(feedHash: String, guid: String, audioUrl: String): String {
+    val basis = guid.trim().ifBlank { audioUrl.trim() }
+    val hash = Integer.toHexString(basis.hashCode())
+    return "rss_ep:${feedHash}_g$hash"
   }
 
   fun parseDurationMs(raw: String): Long {
@@ -74,20 +116,19 @@ object PodcastRssParser {
     return if (hours > 0) "%d:%02d:%02d".format(hours, mins, secs) else "%d:%02d".format(mins, secs)
   }
 
-  private fun newSaxParser() =
-    SAXParserFactory.newInstance()
-      .apply {
-        isNamespaceAware = false
-        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-      }
-      .newSAXParser()
+  private fun borrowSaxParser(): SAXParser =
+    threadLocalParser.get()!!.also { parser -> runCatching { parser.reset() } }
 
   private fun stripHtmlAndCollapse(raw: String): String =
     raw.replace(HTML_TAG_REGEX, " ").replace(WHITESPACE_REGEX, " ").trim()
 
-  fun parseRssXml(feedUrl: String, xmlText: String): SeriesDetailResult {
+  fun parseRssXml(feedUrl: String, xmlText: String): SeriesDetailResult =
+    parseRssInputSource(feedUrl, InputSource(StringReader(xmlText.trim())))
+
+  fun parseRssStream(feedUrl: String, inputStream: InputStream): SeriesDetailResult =
+    parseRssInputSource(feedUrl, InputSource(inputStream))
+
+  private fun parseRssInputSource(feedUrl: String, inputSource: InputSource): SeriesDetailResult {
     val seriesSlug = registerKnownFeedUrl(feedUrl)
     val feedHash = seriesSlug.removePrefix("rss:")
     var channelTitle = ""
@@ -97,6 +138,7 @@ object PodcastRssParser {
     var totalItemsSeen = 0
 
     data class PendingRssItem(
+      var guid: String = "",
       var title: String = "",
       var audioUrl: String = "",
       var duration: String = "",
@@ -178,6 +220,8 @@ object PodcastRssParser {
             currentItem = null
           } else if (item != null) {
             when (tag) {
+              "guid",
+              "id" -> if (item.guid.isBlank() && text.isNotBlank()) item.guid = text
               "title" -> if (item.title.isBlank()) item.title = text
               "itunes:duration",
               "duration" -> if (item.duration.isBlank()) item.duration = text
@@ -207,7 +251,7 @@ object PodcastRssParser {
         }
       }
 
-    newSaxParser().parse(InputSource(StringReader(xmlText.trim())), handler)
+    borrowSaxParser().parse(inputSource, handler)
 
     val categoryList = rssCategories.toList()
     val cleanChannelDesc = stripHtmlAndCollapse(channelDesc)
@@ -234,9 +278,10 @@ object PodcastRssParser {
           seriesTitle = channelTitle,
           durationMs = durMs,
         )
+      val stableSlug = episodeSlugForIdentity(feedHash, raw.guid, raw.audioUrl)
       val builtEp =
         DiscourseEpisode(
-          slug = "rss_ep:${feedHash}_$idx",
+          slug = stableSlug,
           seriesSlug = seriesSlug,
           seriesTitle = channelTitle.ifBlank { "Podcast Feed" },
           title = raw.title,
@@ -254,8 +299,8 @@ object PodcastRssParser {
           tags = categoryList,
           spokenFormat = epClass.spokenFormat.label,
         )
-      if (cachedEpisodeBySlug.size > 4000) cachedEpisodeBySlug.clear()
-      cachedEpisodeBySlug[builtEp.slug] = builtEp
+      cachedEpisodeBySlug[stableSlug] = builtEp
+      legacyAliasToStableSlug["rss_ep:${feedHash}_$idx"] = stableSlug
       episodes.add(builtEp)
     }
 
@@ -306,7 +351,7 @@ object PodcastRssParser {
           }
         }
       }
-    newSaxParser().parse(InputSource(StringReader(opmlXml.trim())), handler)
+    borrowSaxParser().parse(InputSource(StringReader(opmlXml.trim())), handler)
     return out.distinctBy { it.second }
   }
 }
@@ -370,9 +415,8 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
           }
         }
         if (!resp.isSuccessful) throw IllegalStateException("RSS HTTP ${resp.code}")
-        val body = resp.body?.string().orEmpty()
-        if (body.isBlank()) throw IllegalStateException("Empty RSS feed")
-        val parsed = PodcastRssParser.parseRssXml(cleanUrl, body)
+        val bodyStream = resp.body?.byteStream() ?: throw IllegalStateException("Empty RSS feed")
+        val parsed = PodcastRssParser.parseRssStream(cleanUrl, bodyStream)
         resp.header("ETag")?.takeIf { it.isNotBlank() }?.let { etagByUrl[cleanUrl] = it }
         resp
           .header("Last-Modified")
@@ -417,17 +461,34 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
           .map { url ->
             async {
               runCatching {
-                  val req =
+                  val reqBuilder =
                     Request.Builder()
                       .url(url)
                       .header("User-Agent", "CadencePodcastPlayer/1.0")
-                      .build()
-                  fastClient.newCall(req).execute().use { resp ->
+                  etagByUrl[url]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { etag -> reqBuilder.header("If-None-Match", etag) }
+                  lastModifiedByUrl[url]
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { lm -> reqBuilder.header("If-Modified-Since", lm) }
+                  fastClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code == 304) {
+                      return@use cachedResultByUrl[url]
+                        ?.episodes
+                        ?.filter { it.durationMs == 0L || it.durationMs >= 600_000L }
+                        ?.take(perFeedLimit)
+                        .orEmpty()
+                    }
                     if (!resp.isSuccessful) return@use emptyList()
-                    val xml = resp.body?.string().orEmpty()
-                    if (xml.isBlank()) return@use emptyList()
-                    PodcastRssParser.parseRssXml(url, xml)
-                      .episodes
+                    val stream = resp.body?.byteStream() ?: return@use emptyList()
+                    val parsed = PodcastRssParser.parseRssStream(url, stream)
+                    resp.header("ETag")?.takeIf { it.isNotBlank() }?.let { etagByUrl[url] = it }
+                    resp
+                      .header("Last-Modified")
+                      ?.takeIf { it.isNotBlank() }
+                      ?.let { lastModifiedByUrl[url] = it }
+                    cachedResultByUrl[url] = parsed
+                    parsed.episodes
                       .filter { it.durationMs == 0L || it.durationMs >= 600_000L }
                       .take(perFeedLimit)
                   }
@@ -452,8 +513,10 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
       cachedLibriVoxBooks?.let { (cached, ts) ->
-        if (cached.size >= limit.coerceAtMost(24) && now - ts < TimeUnit.HOURS.toMillis(6)) {
-          return@withContext cached.take(limit)
+        if (cached.isNotEmpty() && now - ts < TimeUnit.HOURS.toMillis(6)) {
+          if (cached.size >= limit || cached.size >= 24) {
+            return@withContext cached.take(limit)
+          }
         }
       }
       val fastClient =
@@ -498,7 +561,12 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
                         }
                       if (!lang.equals("English", true) && !lang.equals("Hindi", true))
                         return@mapNotNull null
-                      val cover: String? = null
+                      val iarchiveUrl = obj["url_iarchive"]?.jsonPrimitive?.content?.trim().orEmpty()
+                      val archiveId =
+                        iarchiveUrl.substringAfterLast("/details/", "").substringBefore("?").trim()
+                      val cover =
+                        if (archiveId.isNotBlank()) "https://archive.org/services/img/$archiveId"
+                        else null
                       val authors =
                         obj["authors"]
                           ?.jsonArray

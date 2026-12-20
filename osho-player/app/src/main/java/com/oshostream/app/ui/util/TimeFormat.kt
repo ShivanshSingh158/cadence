@@ -203,9 +203,9 @@ fun formatSmartEpisodeDate(rawDate: String, currentYear: Int = LocalDate.now().y
   // Fallback for already-short or partial strings like "03 Jan 2026" or "03 Jan"
   val currentYearSuffix = " $currentYear"
   if (trimmed.endsWith(currentYearSuffix)) {
-    return trimmed.removeSuffix(currentYearSuffix).trim().replaceFirst(Regex("^0+(?=\\d)"), "")
+    return trimmed.removeSuffix(currentYearSuffix).trim().replaceFirst(LEADING_ZERO_DATE_REGEX, "")
   }
-  return trimmed.replaceFirst(Regex("^0+(?=\\d)"), "")
+  return trimmed.replaceFirst(LEADING_ZERO_DATE_REGEX, "")
 }
 
 private val HTML_AMP_REGEX = Regex("&amp;", RegexOption.IGNORE_CASE)

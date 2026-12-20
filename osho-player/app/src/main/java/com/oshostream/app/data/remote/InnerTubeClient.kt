@@ -300,9 +300,9 @@ enum class InnerTubeSearchFilter(val params: String?) {
 class InnerTubeClient(
   private val httpClient: OkHttpClient,
   private val sessionManager: InnerTubeSessionManager,
+  private val criticalHttpClient: OkHttpClient = httpClient,
   internal val cipherEngine: YouTubeCipherEngine = YouTubeCipherEngine(httpClient),
   private val supportsHardwareVp9: () -> Boolean = ::detectHardwareVp9Support,
-  private val criticalHttpClient: OkHttpClient = httpClient,
 ) {
   private data class WatchTimeSessionState(
     val cpn: String,
@@ -583,7 +583,8 @@ class InnerTubeClient(
             profile == InnerTubeClientProfile.WEB_EMBEDDED_PLAYER
         val effectivePoToken =
           if (allowPoToken && isHtml5Client) {
-            if (allowBlockingPoToken) cachedPoToken ?: sessionManager.getOrMintPoToken(videoId)
+            if (allowBlockingPoToken)
+              cachedPoToken ?: sessionManager.getOrMintPoToken(videoId, allowPoTokenMint = true)
             else cachedPoToken
           } else if (allowPoToken && profile == InnerTubeClientProfile.IOS) {
             cachedPoToken

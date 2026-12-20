@@ -181,6 +181,7 @@ private val SEARCH_PICK_CLEAN_REGEX = Regex("[^a-z0-9 ]")
 private val SEARCH_PICK_SPACE_REGEX = Regex("\\s+")
 private val SEARCH_PICK_VOL_REGEX = Regex("-vol-?\\d+")
 private val SEARCH_PICK_TRAIL_NUM_REGEX = Regex("-\\d+$")
+private val QUOTE_STARTER_CHIPS = listOf("meditation", "silence", "love", "awareness", "freedom")
 
 private data class CategoryTileStyle(
   val title: String,
@@ -903,7 +904,11 @@ fun SearchScreen(
                 }
               }
             }
-            items(YouTubeSearchType.entries, key = { "yt_type_${it.name}" }) { ytType ->
+            items(
+        YouTubeSearchType.entries,
+        key = { "yt_type_${it.name}" },
+        contentType = { "yt_search_type_chip" },
+      ) { ytType ->
               val selected =
                 searchOptions.type == ytType &&
                   activeResultScope == "all" &&
@@ -993,7 +998,11 @@ fun SearchScreen(
               }
             }
             if (dynamicScopes.size > 2 && youtubeSearchItems.isEmpty()) {
-              items(dynamicScopes, key = { "scope_${it.first}" }) { (key, label) ->
+              items(
+        dynamicScopes,
+        key = { "scope_${it.first}" },
+        contentType = { "search_scope_chip" },
+      ) { (key, label) ->
                 val selected = safeScope == key
                 Surface(
                   color = if (selected) Color.White else OshoColors.SurfaceElevatedL2,
@@ -1185,7 +1194,11 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                       ) {
-                        items(cadenceLibraryMatches.take(6), key = { "tcad_${it.slug}" }) { item ->
+                        items(
+        cadenceLibraryMatches.take(6),
+        key = { "tcad_${it.slug}" },
+        contentType = { "typeahead_cadence" },
+      ) { item ->
                           OshoSeriesCoverCard(
                             series = item,
                             subtitle = item.channelName ?: item.language,
@@ -1205,7 +1218,11 @@ fun SearchScreen(
                     }
                   }
                 }
-                items(matchingHist, key = { "thist_${it.queryText}" }) { hist ->
+                items(
+        matchingHist,
+        key = { "thist_${it.queryText}" },
+        contentType = { "typeahead_history" },
+      ) { hist ->
                   YouTubeSuggestionRow(
                     text = hist.queryText,
                     highlightQuery = qNorm,
@@ -1218,7 +1235,11 @@ fun SearchScreen(
                     onInsertClick = { onReplaceQueryAndSuggest(hist.queryText) },
                   )
                 }
-                items(mergedSug, key = { "tsug_$it" }) { sug ->
+                items(
+        mergedSug,
+        key = { "tsug_$it" },
+        contentType = { "typeahead_suggestion" },
+      ) { sug ->
                   YouTubeSuggestionRow(
                     text = sug,
                     highlightQuery = qNorm,
@@ -1276,7 +1297,11 @@ fun SearchScreen(
                       onActionClick = onClearAllHistory,
                     )
                   }
-                  items(recentSearchEntities, key = { "fent_${it.slug}" }) { ent ->
+                  items(
+        recentSearchEntities,
+        key = { "fent_${it.slug}" },
+        contentType = { "recent_entity_card" },
+      ) { ent ->
                     val isCh = ent.sourceType == ContentSource.YOUTUBE_CHANNEL
                     val chId = ent.channelId ?: ent.slug.removePrefix("ytch:")
                     val avatarOrThumb =
@@ -1338,7 +1363,11 @@ fun SearchScreen(
                       )
                     }
                   }
-                  items(validTextHistory, key = { "fhist_${it.queryText}" }) { hist ->
+                  items(
+        validTextHistory,
+        key = { "fhist_${it.queryText}" },
+        contentType = { "history_row" },
+      ) { hist ->
                     val isPinned = pinnedSearches.any { it.equals(hist.queryText, true) }
                     Row(
                       modifier =
@@ -1406,7 +1435,11 @@ fun SearchScreen(
                   }
                 } else {
                   item(key = "focused_starters_hdr") { OshoSectionHeader("Explore Spoken Ideas") }
-                  items(starterTopics, key = { "st_$it" }) { topic ->
+                  items(
+        starterTopics,
+        key = { "st_$it" },
+        contentType = { "starter_topic_chip" },
+      ) { topic ->
                     Row(
                       modifier =
                         Modifier.fillMaxWidth()
@@ -1468,7 +1501,11 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                       ) {
-                        items(recentSearchEntities.take(6), key = { "rent_${it.slug}" }) { ent ->
+                        items(
+        recentSearchEntities.take(6),
+        key = { "rent_${it.slug}" },
+        contentType = { "recent_entity_chip" },
+      ) { ent ->
                           val isCh = ent.sourceType == ContentSource.YOUTUBE_CHANNEL
                           val chId = ent.channelId ?: ent.slug.removePrefix("ytch:")
                           val art =
@@ -1524,7 +1561,11 @@ fun SearchScreen(
                             }
                           }
                         }
-                        items(idleHistoryChips, key = { "rchip_${it.queryText}" }) { hist ->
+                        items(
+        idleHistoryChips,
+        key = { "rchip_${it.queryText}" },
+        contentType = { "idle_history_chip" },
+      ) { hist ->
                           val isPinned = pinnedSearches.any { it.equals(hist.queryText, true) }
                           Surface(
                             color =
@@ -1590,7 +1631,11 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                       ) {
-                        items(previewCandidates, key = { "prev_${it.slug}" }) { ep ->
+                        items(
+        previewCandidates,
+        key = { "prev_${it.slug}" },
+        contentType = { "preview_candidate_card" },
+      ) { ep ->
                           val isActivePrev = activePreviewSlug == ep.slug && isPreviewPlaying
                           val previewProgress = remember(ep.slug) { Animatable(0f) }
                           LaunchedEffect(isActivePrev) {
@@ -1960,8 +2005,11 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                       ) {
-                        items(listOf("meditation", "silence", "love", "awareness", "freedom")) {
-                          sample ->
+                        items(
+                          items = QUOTE_STARTER_CHIPS,
+                          key = { "quote_starter_$it" },
+                          contentType = { "quote_starter_chip" },
+                        ) { sample ->
                           Surface(
                             color = OshoColors.SurfaceElevatedL2,
                             shape = CircleShape,
@@ -1995,7 +2043,11 @@ fun SearchScreen(
                         contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                       ) {
-                        items(explorePicks, key = { "exp_${it.slug}" }) { item ->
+                        items(
+        explorePicks,
+        key = { "exp_${it.slug}" },
+        contentType = { "explore_pick_card" },
+      ) { item ->
                           val itemSub =
                             when (item.sourceType) {
                               ContentSource.YOUTUBE_VIDEO ->
@@ -2464,7 +2516,11 @@ fun SearchScreen(
                       contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      items(unifiedSuggestions, key = { "usug_$it" }) { suggestion ->
+                      items(
+        unifiedSuggestions,
+        key = { "usug_$it" },
+        contentType = { "unified_suggestion" },
+      ) { suggestion ->
                         val matchStart = suggestion.indexOf(qNorm, ignoreCase = true)
                         val annotated =
                           remember(suggestion, qNorm) {
@@ -2655,7 +2711,11 @@ fun SearchScreen(
                           contentPadding = PaddingValues(horizontal = OshoSpacing.ScreenGutter),
                           horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                          items(cadenceLibraryMatches, key = { "cad_${it.slug}" }) { item ->
+                          items(
+        cadenceLibraryMatches,
+        key = { "cad_${it.slug}" },
+        contentType = { "cadence_library_match" },
+      ) { item ->
                             val isDl = downloadedSeriesSlugs.contains(item.slug)
                             val badge =
                               when {
@@ -2729,6 +2789,7 @@ fun SearchScreen(
                   itemsIndexed(
                     youtubeSearchItems,
                     key = { idx, item -> "yt_${idx}_${item.stableKey}" },
+                    contentType = { _, item -> "yt_${item::class.simpleName}" },
                   ) { _, item ->
                     when (item) {
                       is InnerTubeSearchItem.Video -> {
@@ -3181,6 +3242,7 @@ fun SearchScreen(
                   itemsIndexed(
                     visibleQuotes,
                     key = { idx, q -> "q_${idx}_${q.episodeSlug}_${q.timestampMs}" },
+                    contentType = { _, _ -> "quote_hit_card" },
                   ) { _, hit ->
                     val qShape = RoundedCornerShape(OshoRadius.Card)
                     val isQuotePlaying = hit.episodeSlug == activeEpisodeSlug
@@ -3466,7 +3528,11 @@ fun SearchScreen(
         ) {
           Text("Sort By", style = OshoTypography.microBadge, color = OshoColors.AccentGlow)
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(YouTubeSearchSort.entries, key = { "sheet_sort_${it.name}" }) { sOpt ->
+            items(
+        YouTubeSearchSort.entries,
+        key = { "sheet_sort_${it.name}" },
+        contentType = { "yt_sort_chip" },
+      ) { sOpt ->
               val active = searchOptions.sort == sOpt
               Surface(
                 color = if (active) OshoColors.AccentGlowSoft else OshoColors.SurfaceElevatedL2,
@@ -3499,7 +3565,11 @@ fun SearchScreen(
         ) {
           Text("Duration", style = OshoTypography.microBadge, color = OshoColors.AccentGlow)
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(YouTubeSearchDuration.entries, key = { "sheet_dur_${it.name}" }) { dOpt ->
+            items(
+        YouTubeSearchDuration.entries,
+        key = { "sheet_dur_${it.name}" },
+        contentType = { "yt_duration_chip" },
+      ) { dOpt ->
               val active = searchOptions.duration == dOpt
               Surface(
                 color = if (active) OshoColors.AccentGlowSoft else OshoColors.SurfaceElevatedL2,
@@ -3532,7 +3602,11 @@ fun SearchScreen(
         ) {
           Text("Upload Date", style = OshoTypography.microBadge, color = OshoColors.AccentGlow)
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(YouTubeSearchUploadDate.entries, key = { "sheet_date_${it.name}" }) { uOpt ->
+            items(
+        YouTubeSearchUploadDate.entries,
+        key = { "sheet_date_${it.name}" },
+        contentType = { "yt_date_chip" },
+      ) { uOpt ->
               val active = searchOptions.uploadDate == uOpt
               Surface(
                 color = if (active) OshoColors.AccentGlowSoft else OshoColors.SurfaceElevatedL2,
@@ -3890,7 +3964,11 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
-                    items(childGenres, key = { it.id }) { l2 ->
+                    items(
+        childGenres,
+        key = { it.id },
+        contentType = { "atlas_child_genre" },
+      ) { l2 ->
                       val active = activeL2Id == l2.id
                       CadenceFilterChip(
                         label = l2.title,
@@ -3937,7 +4015,11 @@ fun SearchScreen(
                     modifier = Modifier.padding(top = 4.dp),
                   )
                 }
-                itemsIndexed(matchingEpisodes, key = { idx, ep -> "atlas_ep_${idx}_${ep.slug}" }) {
+                itemsIndexed(
+        matchingEpisodes,
+        key = { idx, ep -> "atlas_ep_${idx}_${ep.slug}" },
+        contentType = { _, _ -> "atlas_episode_row" },
+      ) {
                   _,
                   ep ->
                   val epDate = formatSmartEpisodeDate(ep.publishedDate)
@@ -3977,7 +4059,11 @@ fun SearchScreen(
                     modifier = Modifier.padding(top = 8.dp),
                   )
                 }
-                itemsIndexed(matchingSeries, key = { idx, s -> "atlas_ser_${idx}_${s.slug}" }) {
+                itemsIndexed(
+        matchingSeries,
+        key = { idx, s -> "atlas_ser_${idx}_${s.slug}" },
+        contentType = { _, _ -> "atlas_series_row" },
+      ) {
                   _,
                   s ->
                   Column(modifier = Modifier.padding(horizontal = 16.dp)) {

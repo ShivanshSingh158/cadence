@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 @Database(
@@ -54,6 +55,7 @@ abstract class OshoDatabase : RoomDatabase() {
 
   companion object {
     private val instances = ConcurrentHashMap<String, OshoDatabase>()
+    private val dbExecutors = ConcurrentHashMap<String, Pair<ExecutorService, ExecutorService>>()
 
     private val MIGRATION_1_2 =
       object : Migration(1, 2) {
@@ -635,16 +637,22 @@ abstract class OshoDatabase : RoomDatabase() {
         if (existing != null && existing.isOpen) {
           existing
         } else {
+          val txExecutor = Executors.newFixedThreadPool(2)
+          val queryExecutor = Executors.newFixedThreadPool(4)
+          dbExecutors.put(resolvedName, txExecutor to queryExecutor)?.let { (oldTx, oldQuery) ->
+            runCatching { oldTx.shutdown() }
+            runCatching { oldQuery.shutdown() }
+          }
           Room.databaseBuilder(context.applicationContext, OshoDatabase::class.java, resolvedName)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .setTransactionExecutor(Executors.newFixedThreadPool(4))
-            .setQueryExecutor(Executors.newFixedThreadPool(4))
+            .setTransactionExecutor(txExecutor)
+            .setQueryExecutor(queryExecutor)
             .addCallback(
               object : Callback() {
                 override fun onOpen(db: SupportSQLiteDatabase) {
                   super.onOpen(db)
                   runCatching {
-                    db.query("PRAGMA busy_timeout = 60000").close()
+                    db.query("PRAGMA busy_timeout = 5000").close()
                     db.query("PRAGMA cache_size = -16000").close()
                     db.query("PRAGMA wal_autocheckpoint = 1000").close()
                     db.query("PRAGMA synchronous = NORMAL").close()
@@ -830,6 +838,10 @@ abstract class OshoDatabase : RoomDatabase() {
       val resolvedName = dbName.ifBlank { "osho_stream.db" }
       synchronized(this) {
         instances.remove(resolvedName)?.let { db -> runCatching { if (db.isOpen) db.close() } }
+        dbExecutors.remove(resolvedName)?.let { (txExec, queryExec) ->
+          runCatching { txExec.shutdown() }
+          runCatching { queryExec.shutdown() }
+        }
       }
     }
   }

@@ -1,5 +1,6 @@
 package com.oshostream.app.player
 
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -145,8 +146,8 @@ class VoiceClarityEngine {
   private val hissShelf = StereoBiquad()
   private val eqBands = Array(10) { StereoBiquad() }
 
-  private var sampleRateHz = 44_100
-  private var channelCount = 2
+  @Volatile private var sampleRateHz = 44_100
+  @Volatile private var channelCount = 2
   private var configuredPreset = ClarityPreset.OFF
   private var configuredEqBands: List<Float> = List(10) { 0f }
   private var lastInputEqBands: List<Float> = emptyList()
@@ -166,7 +167,8 @@ class VoiceClarityEngine {
 
   @Volatile private var latestOutputLevelDb = -60f
 
-  @Volatile private var totalProcessedFrames = 0L
+  private val totalProcessedFrames = AtomicLong(0L)
+  private var pendingFrames = 0L
 
   var outLeft: Float = 0f
     private set
@@ -198,6 +200,10 @@ class VoiceClarityEngine {
     cachedGainLinear = 1.0
     gainUpdateCounter = 0
     latestGainReductionDb = 0f
+    if (pendingFrames > 0L) {
+      totalProcessedFrames.addAndGet(pendingFrames)
+      pendingFrames = 0L
+    }
   }
 
   fun ensureParams(preset: ClarityPreset, eqBandsDb: List<Float>, loudnessMode: LoudnessMode) {
@@ -218,7 +224,7 @@ class VoiceClarityEngine {
       isFloatPipeline = isFloatInput,
       gainReductionDb = latestGainReductionDb,
       outputLevelDb = latestOutputLevelDb,
-      processedFrames = totalProcessedFrames,
+      processedFrames = totalProcessedFrames.get(),
     )
   }
 
@@ -241,7 +247,14 @@ class VoiceClarityEngine {
     configuredPreset = preset
     configuredEqBands = normalizedEq
     configuredLoudnessMode = loudnessMode
-    hasActiveEq = normalizedEq.any { abs(it) >= 0.1f }
+    var activeEqFound = false
+    for (i in 0 until normalizedEq.size) {
+      if (abs(normalizedEq[i]) >= 0.1f) {
+        activeEqFound = true
+        break
+      }
+    }
+    hasActiveEq = activeEqFound
 
     val sr = sampleRateHz.toDouble()
     // Update 10-band octave graphic EQ biquads (Q = 1.41 per octave spacing)
@@ -273,7 +286,11 @@ class VoiceClarityEngine {
   }
 
   fun processMonoFrame(sample: Float, isLastInBuffer: Boolean): Float {
-    totalProcessedFrames++
+    pendingFrames++
+    if (isLastInBuffer) {
+      totalProcessedFrames.addAndGet(pendingFrames)
+      pendingFrames = 0L
+    }
     val p = profile
     val useEq = hasActiveEq
     val useLoudness = configuredLoudnessMode != LoudnessMode.OFF
@@ -311,7 +328,11 @@ class VoiceClarityEngine {
   }
 
   fun processStereo(left: Float, right: Float, isLastInBuffer: Boolean) {
-    totalProcessedFrames++
+    pendingFrames++
+    if (isLastInBuffer) {
+      totalProcessedFrames.addAndGet(pendingFrames)
+      pendingFrames = 0L
+    }
     val p = profile
     val useEq = hasActiveEq
     val useLoudness = configuredLoudnessMode != LoudnessMode.OFF

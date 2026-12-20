@@ -162,6 +162,14 @@ class AuthSessionManager(context: Context, httpClient: OkHttpClient) {
   suspend fun sendPasswordReset(email: String): SupabaseSimpleOutcome =
     supabaseClient.sendPasswordReset(email)
 
+  suspend fun updatePassword(newPassword: String): SupabaseSimpleOutcome {
+    val token = ensureValidAccessToken() ?: getCurrentAccessToken()
+    if (token.isBlank()) {
+      return SupabaseSimpleOutcome.Error("Session expired — request a new reset link")
+    }
+    return supabaseClient.updatePassword(token, newPassword)
+  }
+
   fun continueAsGuest() {
     prefs.edit().putBoolean(KEY_GUEST_ACTIVE, true).apply()
     publishState()

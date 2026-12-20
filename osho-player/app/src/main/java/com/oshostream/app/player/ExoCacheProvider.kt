@@ -67,8 +67,20 @@ object ExoCacheProvider {
           size > STREAM_KEY_REGISTRY_MAX
       }
     )
-  private val recentPrewarmKeys = ConcurrentHashMap<String, Long>()
-  private val recentHostPreconnects = ConcurrentHashMap<String, Long>()
+  private val recentPrewarmKeys: MutableMap<String, Long> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+          size > STREAM_KEY_REGISTRY_MAX
+      }
+    )
+  private val recentHostPreconnects: MutableMap<String, Long> =
+    java.util.Collections.synchronizedMap(
+      object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+          size > 64
+      }
+    )
   private val videoHeadUrlKeys: MutableMap<String, String> =
     java.util.Collections.synchronizedMap(
       object : LinkedHashMap<String, String>(32, 0.75f, true) {
@@ -222,9 +234,6 @@ object ExoCacheProvider {
     val poolHostKey = "${System.identityHashCode(okHttpClient.connectionPool)}|$host"
     recentHostPreconnects[poolHostKey]?.let { lastAt -> if (now - lastAt < 60_000L) return }
     recentHostPreconnects[poolHostKey] = now
-    if (recentHostPreconnects.size > 64) {
-      recentHostPreconnects.clear()
-    }
     runCatching {
       val probeUrl = "${parsed.scheme ?: "https"}://$host/generate_204"
       val reqBuilder =
@@ -676,9 +685,6 @@ object ExoCacheProvider {
     val now = System.currentTimeMillis()
     recentPrewarmKeys[dedupeKey]?.let { lastAt -> if (now - lastAt < 45_000L) return }
     recentPrewarmKeys[dedupeKey] = now
-    if (recentPrewarmKeys.size > STREAM_KEY_REGISTRY_MAX) {
-      recentPrewarmKeys.clear()
-    }
     runCatching {
       prewarmCdnHost(okHttpClient, url, requestTag)
       val cache = getCache(context)
