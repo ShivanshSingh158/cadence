@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -199,10 +200,13 @@ fun SyncedTranscriptView(
     )
   }
 
-  // Detect manual user scroll so we don't fight their finger while reading ahead
-  LaunchedEffect(listState.isScrollInProgress) {
-    if (listState.isScrollInProgress) {
-      autoScrollEnabled = false
+  // Detect ONLY genuine user touch/drag gestures so programmatic auto-scroll never turns
+  // autoScrollEnabled off and never falsely shows the "Follow audio" pill.
+  LaunchedEffect(listState.interactionSource) {
+    listState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        autoScrollEnabled = false
+      }
     }
   }
 
@@ -358,37 +362,12 @@ fun SyncedTranscriptView(
       }
       else -> {
         Column(modifier = Modifier.fillMaxSize()) {
-          // Status header badge
+          // Clean minimalist top controls (no Official captions badge clutter)
           Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            val prov = transcript.provenance
-            Surface(
-              color = (if (prov.isVerified) SuccessMint else AccentAmber).copy(alpha = 0.16f),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f, fill = false),
-            ) {
-              Text(
-                text =
-                  when (prov) {
-                    com.oshostream.app.data.model.TranscriptProvenance.WORD_ALIGNED ->
-                      prov.badgeLabel
-                    com.oshostream.app.data.model.TranscriptProvenance.OFFICIAL_CAPTIONS ->
-                      prov.badgeLabel
-                    com.oshostream.app.data.model.TranscriptProvenance.GENERATED_NOTES ->
-                      prov.badgeLabel
-                  },
-                color = if (prov.isVerified) SuccessMint else AccentAmber,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-              )
-            }
-            Spacer(modifier = Modifier.weight(1f))
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -512,8 +491,8 @@ fun SyncedTranscriptView(
             LazyColumn(
               state = listState,
               modifier = Modifier.weight(1f).fillMaxWidth(),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-              contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              contentPadding = PaddingValues(top = 6.dp, bottom = 48.dp),
             ) {
               itemsIndexed(
                 displayedLines,
@@ -527,8 +506,8 @@ fun SyncedTranscriptView(
                   when {
                     selectQuoteMode && isSelectedLine -> 1f
                     isActive -> 1f
-                    isPast -> 0.48f
-                    else -> 0.72f
+                    isPast -> 0.40f
+                    else -> 0.62f
                   }
 
                 TranscriptLineRow(
@@ -699,13 +678,16 @@ private fun TranscriptLineRow(
         .background(
           when {
             isSelectedForQuote -> OshoColors.AccentGlowSoft
-            isActive -> OshoColors.SurfaceElevatedL2
-            else -> OshoColors.SurfaceCardL1
+            isActive -> Color.White.copy(alpha = 0.065f)
+            else -> Color.Transparent
           }
         )
         .combinedClickable(onClick = onSeek, onLongClick = onShareQuote)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.Top,
+        .padding(
+          horizontal = if (isActive || isSelectedForQuote) 14.dp else 10.dp,
+          vertical = if (isActive) 14.dp else 10.dp,
+        ),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(modifier = Modifier.weight(1f)) {
       if (isWordAligned && isActive && line.words.isNotEmpty()) {
@@ -815,30 +797,35 @@ private fun TranscriptLineRow(
           )
         }
       }
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = formatDuration(line.startMs),
-        color = if (isActive) AccentAmber else TextSecondary,
-        fontSize = 11.sp,
-      )
+      if (isActive) {
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+          text = formatDuration(line.startMs),
+          color = GlacierSky.copy(alpha = 0.85f),
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Medium,
+        )
+      }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      CadenceIconButton(
-        icon = Icons.Default.Share,
-        contentDescription = "Share Quote Card",
-        onClick = onShareQuote,
-        tint = TextSecondary,
-        iconSize = 16.dp,
-      )
-      if (!isWordAligned) {
+    if (isActive) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
         CadenceIconButton(
-          icon = Icons.Default.Sync,
-          contentDescription = "Sync this line to current time",
-          onClick = onCalibrate,
-          tint = TextSecondary,
+          icon = Icons.Default.Share,
+          contentDescription = "Share Quote Card",
+          onClick = onShareQuote,
+          tint = Color.White.copy(alpha = 0.72f),
           iconSize = 16.dp,
         )
+        if (!isWordAligned) {
+          CadenceIconButton(
+            icon = Icons.Default.Sync,
+            contentDescription = "Sync this line to current time",
+            onClick = onCalibrate,
+            tint = Color.White.copy(alpha = 0.72f),
+            iconSize = 16.dp,
+          )
+        }
       }
     }
   }

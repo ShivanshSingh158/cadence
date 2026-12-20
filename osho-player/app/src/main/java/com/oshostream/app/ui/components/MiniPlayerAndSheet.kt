@@ -399,6 +399,8 @@ fun MiniPlayerBar(
   onRetryPlayback: () -> Unit = onTogglePlay,
   onClearError: () -> Unit = {},
   onSkipBack: () -> Unit = {},
+  onSkipForward: () -> Unit = {},
+  onSetVideoMode: (Boolean) -> Unit = {},
   onQuickBookmark: () -> Unit,
   onPrevious: () -> Unit,
   onNext: () -> Unit,
@@ -451,6 +453,221 @@ fun MiniPlayerBar(
     )
 
   val cardShape = RoundedCornerShape(10.dp)
+  val miniWindowMetrics = rememberCadenceWindowMetrics()
+
+  if (miniWindowMetrics.useNavigationRail) {
+    val tabletPillShape = RoundedCornerShape(22.dp)
+    Box(
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .height(66.dp)
+          .clip(tabletPillShape)
+          .background(
+            Brush.horizontalGradient(
+              listOf(
+                CadenceTheme.colors.surface2.copy(alpha = 0.88f),
+                CadenceTheme.colors.surface1.copy(alpha = 0.84f),
+              )
+            )
+          )
+          .border(0.75.dp, Color.White.copy(alpha = 0.11f), tabletPillShape)
+          .clickable(interactionSource = interactionSource, indication = null) {
+            if (!state.errorMessage.isNullOrBlank()) onRetryPlayback() else onExpand()
+          }
+    ) {
+      // Soft inset bottom progress line instead of hard top bar edge
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 20.dp, vertical = 1.dp)
+      ) {
+        MiniPlayerProgressStrip(
+          playbackTicks = playbackTicks,
+          fallbackPosMs = state.positionMs,
+          fallbackDurMs = state.durationMs,
+        )
+      }
+      Row(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        // Left: Live video preview or artwork + episode title/meta
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          if (state.isVideoMode && state.hasVideoStreams && allowVideoSurface) {
+            Box(
+              modifier =
+                Modifier.height(44.dp)
+                  .aspectRatio(16f / 9f)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(Color.Black)
+            ) {
+              OshoVideoTextureBox(
+                zoomFill = true,
+                isPlaying = state.isPlaying,
+                isVideoActive = true,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+          } else {
+            val miniArtworkLandscape = isLandscapeVideoMedia(ep.sourceType, ep.slug, ep.imageUrl)
+            CadenceMediaAspectFrame(
+              imageUrl = ep.imageUrl,
+              sourceType = ep.sourceType,
+              fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
+              isContainerLandscape = miniArtworkLandscape,
+              slug = ep.slug,
+              cornerRadius = 8.dp,
+              showHairline = false,
+              modifier =
+                if (miniArtworkLandscape) Modifier.height(44.dp).aspectRatio(16f / 9f)
+                else Modifier.size(44.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = DisplayMetaFormatter.sanitizeTitle(ep.title),
+              color = CadenceTheme.colors.textPrimary,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            MiniPlayerStatusSubtitle(
+              seriesTitle =
+                formatNonRepeatingSubtitle(
+                  title = ep.title,
+                  seriesTitle = ep.seriesTitle,
+                  fallbackCreator =
+                    when (ep.sourceType) {
+                      ContentSource.OSHO_WORLD -> "Discourse"
+                      ContentSource.YOUTUBE_PLAYLIST -> "Playlist"
+                      ContentSource.YOUTUBE_CHANNEL -> "Podcast"
+                      ContentSource.YOUTUBE_VIDEO -> "Video"
+                    },
+                ),
+              playbackSourceLabel = state.playbackSourceLabel,
+              activeRouteKey = state.activeRouteKey,
+              nextUpTitle =
+                state.queue.dropWhile { it.slug != ep.slug }.drop(1).firstOrNull()?.title
+                  ?: state.recommendedQueue.firstOrNull()?.title,
+              sleepAtEndOfEpisode = state.sleepAtEndOfEpisode,
+              sleepAtEndOfChapter = state.sleepAtEndOfChapter,
+              playbackTicks = playbackTicks,
+            )
+          }
+        }
+
+        // Center: Skip Back / Play-Pause / Skip Forward
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          IconButton(onClick = onSkipBack, modifier = Modifier.size(40.dp)) {
+            Icon(
+              imageVector = Icons.Default.Replay10,
+              contentDescription = "Back 10s",
+              tint = CadenceTheme.colors.textSecondary,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+          Box(
+            modifier =
+              Modifier.size(42.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+                .clickable(interactionSource = playBtnInteraction, indication = null) {
+                  onTogglePlay()
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            if (
+              state.isBuffering && !state.isPlaying && state.positionMs == 0L && !state.isVideoMode
+            ) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = Color.Black,
+                strokeWidth = 2.dp,
+              )
+            } else {
+              OshoPlayPauseMorphIcon(isPlaying = state.isPlaying, color = Color.Black, size = 24.dp)
+            }
+          }
+          IconButton(onClick = onSkipForward, modifier = Modifier.size(40.dp)) {
+            Icon(
+              imageVector = Icons.Default.Forward30,
+              contentDescription = "Forward 30s",
+              tint = CadenceTheme.colors.textSecondary,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+
+        // Right: Inline Audio | Video quick switch + Bookmark + Expand
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (state.hasVideoStreams) {
+            Row(
+              modifier =
+                Modifier.clip(CircleShape)
+                  .background(CadenceTheme.colors.surface2)
+                  .border(1.dp, CadenceTheme.colors.divider, CircleShape)
+                  .padding(2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Audio",
+                color = if (!state.isVideoMode) Color.Black else CadenceTheme.colors.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier =
+                  Modifier.clip(CircleShape)
+                    .background(if (!state.isVideoMode) Color.White else Color.Transparent)
+                    .clickable { onSetVideoMode(false) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+              Text(
+                text = "Video",
+                color = if (state.isVideoMode) Color.Black else CadenceTheme.colors.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier =
+                  Modifier.clip(CircleShape)
+                    .background(if (state.isVideoMode) Color.White else Color.Transparent)
+                    .clickable { onSetVideoMode(true) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
+          }
+          IconButton(onClick = onQuickBookmark, modifier = Modifier.size(38.dp)) {
+            Icon(
+              imageVector = Icons.Default.BookmarkBorder,
+              contentDescription = "Bookmark",
+              tint = CadenceTheme.colors.textSecondary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          IconButton(onClick = onExpand, modifier = Modifier.size(38.dp)) {
+            Icon(
+              imageVector = Icons.Default.KeyboardArrowUp,
+              contentDescription = "Expand player",
+              tint = CadenceTheme.colors.textPrimary,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+      }
+    }
+    return
+  }
 
   Box(
     modifier =
@@ -1217,6 +1434,7 @@ fun NowPlayingSheet(
   onSetVideoMode: (Boolean) -> Unit = {},
   onSetVideoQualityCap: (Int) -> Unit = {},
   isInPipMode: Boolean = false,
+  isFullscreenRequested: Boolean = false,
   onEnterPip: () -> Unit = {},
   onToggleFullscreen: () -> Unit = {},
   onExitFullscreen: () -> Unit = {},
@@ -1421,11 +1639,17 @@ fun NowPlayingSheet(
   }
 
   val configuration = LocalConfiguration.current
+  // On tablets, never hijack landscape orientation into fullscreen video automatically — only
+  // enter FullscreenLandscapeVideoOverlay when the user explicitly taps Fullscreen (or PiP).
   val isLandscapeVideo =
     isInPipMode ||
-      (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-        state.isVideoMode &&
-        state.hasVideoStreams)
+      (state.isVideoMode &&
+        state.hasVideoStreams &&
+        if (playerLayoutMetrics.isTablet) {
+          isFullscreenRequested
+        } else {
+          configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        })
 
   if (isLandscapeVideo) {
     FullscreenLandscapeVideoOverlay(
@@ -1529,6 +1753,7 @@ fun NowPlayingSheet(
           ?: cleanEditorialTitle(ep.seriesTitle).takeIf { it.isNotBlank() }
           ?: if (isEpOsho) "Discourse" else "Podcast"
 
+
       Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         // Swipe-down Drag Handle + Unified Single-Row Header + Sticky Pinned Video / Mini-Bar
         Column(
@@ -1572,8 +1797,10 @@ fun NowPlayingSheet(
             if (isEpOsho) "PLAYING FROM DISCOURSES" else "PLAYING FROM PODCASTS"
           Row(
             modifier =
-              Modifier.widthIn(max = 1080.dp)
-                .fillMaxWidth()
+              Modifier.let { m ->
+                  if (playerLayoutMetrics.useTabletSplitPlayer) m.fillMaxWidth()
+                  else m.widthIn(max = 1080.dp).fillMaxWidth()
+                }
                 .height(50.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1630,7 +1857,7 @@ fun NowPlayingSheet(
           // Pinned Sticky Video Stage (keep video box stable during Full <-> Mini sheet slide;
           // only expand/shrink height when user toggles Audio <-> Video inside the sheet)
           AnimatedVisibility(
-            visible = isSpotifyVideoMode,
+            visible = isSpotifyVideoMode && !playerLayoutMetrics.useTabletSplitPlayer,
             enter =
               if (reducedMotion) fadeIn(tween(0))
               else expandVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeIn(tween(200)),
@@ -1673,13 +1900,20 @@ fun NowPlayingSheet(
           }
         }
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+          val tabletPaneViewportHeight = maxHeight
           LazyColumn(
             state = listState,
+            userScrollEnabled = !playerLayoutMetrics.useTabletSplitPlayer,
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding =
-              PaddingValues(top = if (isSpotifyVideoMode) 0.dp else 4.dp, bottom = 14.dp),
+              PaddingValues(
+                top =
+                  if (isSpotifyVideoMode || playerLayoutMetrics.useTabletSplitPlayer) 0.dp
+                  else 4.dp,
+                bottom = if (playerLayoutMetrics.useTabletSplitPlayer) 0.dp else 14.dp,
+              ),
           ) {
             // Primary Player Stage sized (~98.5% height) for spacious art, zero cut-off About card,
             // and clean scroll reveal
@@ -2882,10 +3116,438 @@ fun NowPlayingSheet(
                 contentAlignment = Alignment.TopCenter,
               ) {
                 val useLandscapeSplit =
-                  !isSpotifyVideoMode &&
+                  !playerLayoutMetrics.useTabletSplitPlayer &&
+                    !isSpotifyVideoMode &&
                     ((maxWidth >= 720.dp && maxWidth > maxHeight) ||
                       (maxWidth >= 560.dp && maxHeight < 520.dp))
-                if (useLandscapeSplit) {
+                if (playerLayoutMetrics.useTabletSplitPlayer) {
+                  val hasTranscriptTab = matchingTranscript != null || isLoadingTranscript
+                  val hasChaptersTab = state.chapters.size >= 2
+                  val studioTabs =
+                    remember(hasTranscriptTab, hasChaptersTab) {
+                      buildList {
+                        add("up_next" to "Up Next")
+                        if (hasTranscriptTab) add("transcript" to "Transcript")
+                        if (hasChaptersTab) add("chapters" to "Chapters")
+                        add("about" to "About")
+                      }
+                    }
+                  var studioPaneKey by remember(ep.slug) { mutableStateOf("up_next") }
+                  val effectiveTabKey =
+                    if (studioTabs.any { it.first == studioPaneKey }) studioPaneKey else "up_next"
+                  LaunchedEffect(studioTabs, studioPaneKey) {
+                    if (studioTabs.none { it.first == studioPaneKey }) studioPaneKey = "up_next"
+                  }
+                  val combinedUpNext =
+                    remember(manualUpcoming, recommendedUpcoming) {
+                      (manualUpcoming + recommendedUpcoming).distinctBy { it.slug }.take(30)
+                    }
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .height(tabletPaneViewportHeight)
+                        .padding(end = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    // LEFT PANE: Exact Mobile APK proportions & controls (edge-to-edge 16:9 video
+                    // or centered mobile artworkCarousel + exact mobile playerControlsColumn).
+                    Column(
+                      modifier =
+                        Modifier.weight(if (isSpotifyVideoMode) 1.22f else 1.04f)
+                          .fillMaxHeight()
+                          .verticalScroll(rememberScrollState()),
+                      verticalArrangement =
+                        if (isSpotifyVideoMode) Arrangement.Top else Arrangement.Center,
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                      if (isSpotifyVideoMode) {
+                        Box(
+                          modifier =
+                            Modifier.fillMaxWidth()
+                              .padding(horizontal = 12.dp)
+                              .clip(RoundedCornerShape(14.dp)),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          if (isSheetVisible || isInPipMode) {
+                            PortraitVideoStageWithCaptions(
+                              state = state,
+                              matchingTranscript = matchingTranscript,
+                              fallbackPositionMs = state.positionMs,
+                              videoSubtitlesEnabled = videoSubtitlesEnabled,
+                              subtitleTextSizeSp = subtitleTextSizeSp,
+                              pipEnabled = pipEnabled,
+                              playbackTicks = playbackTicks,
+                              onTogglePlay = onTogglePlay,
+                              onSkipBack = onSkipBack,
+                              onSkipForward = onSkipForward,
+                              onToggleFullscreen = onToggleFullscreen,
+                              onEnterPip = onEnterPip,
+                              onOpenQualitySheet = { showVideoQualitySheet = true },
+                              onToggleSubtitles = {
+                                onToggleVideoSubtitles()
+                                if (!videoSubtitlesEnabled) {
+                                  if (hasTranscriptTab) studioPaneKey = "transcript"
+                                  onRequestTranscript(true)
+                                }
+                              },
+                              onOpenVideoSettings = { showVideoSettingsSheet = true },
+                              onHoldSpeedActive = onHoldSpeedActive,
+                            )
+                          } else {
+                            Spacer(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                          }
+                        }
+                      } else {
+                        Box(
+                          modifier =
+                            Modifier.widthIn(max = 460.dp)
+                              .fillMaxWidth()
+                              .padding(horizontal = 24.dp, vertical = 6.dp),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          artworkCarousel()
+                        }
+                      }
+                      playerControlsColumn()
+                      Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    // RIGHT PANE: Seamless studio panel whose tabs auto-hide when empty
+                    // (4 tabs with Transcript+Chapters -> 3 if one missing -> 2 if both missing).
+                    Column(
+                      modifier =
+                        Modifier.weight(1f)
+                          .fillMaxHeight()
+                          .clip(RoundedCornerShape(20.dp))
+                          .background(CadenceTheme.colors.surface1.copy(alpha = 0.56f))
+                          .border(
+                            0.6.dp,
+                            Color.White.copy(alpha = 0.06f),
+                            RoundedCornerShape(20.dp),
+                          )
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                      ) {
+                        studioTabs.forEach { (tabKey, label) ->
+                          val selected = effectiveTabKey == tabKey
+                          val tabColor by
+                            animateColorAsState(
+                              targetValue =
+                                if (selected) CadenceTheme.colors.textPrimary
+                                else CadenceTheme.colors.textSecondary,
+                              animationSpec = tween(if (reducedMotion) 0 else 180),
+                              label = "studio_tab_color",
+                            )
+                          val indicatorAlpha by
+                            animateFloatAsState(
+                              targetValue = if (selected) 1f else 0f,
+                              animationSpec = tween(if (reducedMotion) 0 else 200),
+                              label = "studio_tab_indicator",
+                            )
+                          Column(
+                            modifier =
+                              Modifier.weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                  studioPaneKey = tabKey
+                                  if (tabKey == "transcript") onRequestTranscript(true)
+                                  if (tabKey == "about") onRequestAbout(true)
+                                }
+                                .padding(top = 13.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                          ) {
+                            Text(
+                              text = label,
+                              color = tabColor,
+                              fontSize = 13.sp,
+                              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                              maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.height(9.dp))
+                            Box(
+                              modifier =
+                                Modifier.fillMaxWidth(0.56f)
+                                  .height(2.2.dp)
+                                  .graphicsLayer { alpha = indicatorAlpha }
+                                  .clip(CircleShape)
+                                  .background(CadenceTheme.colors.accent)
+                            )
+                          }
+                        }
+                      }
+                      HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.06f),
+                        thickness = 0.6.dp,
+                      )
+
+                      Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AnimatedContent(
+                          targetState = effectiveTabKey,
+                          transitionSpec = {
+                            if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else {
+                              val oldIdx = studioTabs.indexOfFirst { it.first == initialState }
+                              val newIdx = studioTabs.indexOfFirst { it.first == targetState }
+                              val dir = if (newIdx >= oldIdx) 1 else -1
+                              (fadeIn(tween(190, easing = OshoMotion.CrispEase)) +
+                                androidx.compose.animation.slideInHorizontally(
+                                  tween(210, easing = OshoMotion.CrispEase)
+                                ) { it / 16 * dir }) togetherWith
+                                (fadeOut(tween(120)) +
+                                  androidx.compose.animation.slideOutHorizontally(tween(140)) {
+                                    -it / 20 * dir
+                                  })
+                            }
+                          },
+                          label = "studio_pane_content",
+                        ) { activeKey ->
+                          when (activeKey) {
+                            "up_next" -> {
+                              LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding =
+                                  PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                              ) {
+                                item(key = "studio_upnext_header") {
+                                  Row(
+                                    modifier =
+                                      Modifier.fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                  ) {
+                                    Text(
+                                      text = "Playing next · ${combinedUpNext.size}",
+                                      color = CadenceTheme.colors.textSecondary,
+                                      fontSize = 11.5.sp,
+                                      fontWeight = FontWeight.SemiBold,
+                                      letterSpacing = 0.2.sp,
+                                    )
+                                    Text(
+                                      text = "Open queue",
+                                      color = CadenceTheme.colors.accent,
+                                      fontSize = 11.5.sp,
+                                      fontWeight = FontWeight.SemiBold,
+                                      modifier =
+                                        Modifier.clip(RoundedCornerShape(6.dp))
+                                          .clickable {
+                                            playerDetailsTab = PlayerDetailsTab.UP_NEXT
+                                            showQueueDialog = true
+                                          }
+                                          .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                  }
+                                }
+                                itemsIndexed(
+                                  combinedUpNext,
+                                  key = { _, it -> it.slug },
+                                ) { idx, item ->
+                                  Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                      modifier =
+                                        Modifier.fillMaxWidth()
+                                          .clip(RoundedCornerShape(10.dp))
+                                          .clickable { onPlayQueueItem(item) }
+                                          .padding(horizontal = 6.dp, vertical = 9.dp),
+                                      verticalAlignment = Alignment.CenterVertically,
+                                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                      val isVidThumb =
+                                        isLandscapeVideoMedia(
+                                          item.sourceType,
+                                          item.slug,
+                                          item.imageUrl,
+                                        )
+                                      CadenceMediaAspectFrame(
+                                        imageUrl = item.imageUrl,
+                                        sourceType = item.sourceType,
+                                        fallbackTitle = item.seriesTitle.ifBlank { item.title },
+                                        isContainerLandscape = isVidThumb,
+                                        slug = item.slug,
+                                        cornerRadius = 7.dp,
+                                        showHairline = false,
+                                        modifier =
+                                          if (isVidThumb) Modifier.width(68.dp).aspectRatio(16f / 9f)
+                                          else Modifier.size(44.dp),
+                                      )
+                                      Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                          text = DisplayMetaFormatter.sanitizeTitle(item.title),
+                                          color = CadenceTheme.colors.textPrimary,
+                                          fontSize = 13.5.sp,
+                                          fontWeight = FontWeight.Medium,
+                                          maxLines = 1,
+                                          overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                          text =
+                                            listOfNotNull(
+                                                item.seriesTitle.takeIf { it.isNotBlank() },
+                                                item.durationText.takeIf { it.isNotBlank() },
+                                              )
+                                              .joinToString(" • "),
+                                          color = CadenceTheme.colors.textSecondary,
+                                          fontSize = 11.5.sp,
+                                          maxLines = 1,
+                                          overflow = TextOverflow.Ellipsis,
+                                        )
+                                      }
+                                      Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Play ${item.title}",
+                                        tint = Color.White.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(18.dp),
+                                      )
+                                    }
+                                    if (idx < combinedUpNext.lastIndex) {
+                                      HorizontalDivider(
+                                        color = Color.White.copy(alpha = 0.045f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(start = 6.dp, end = 6.dp),
+                                      )
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            "transcript" -> {
+                              Box(
+                                modifier =
+                                  Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 4.dp)
+                              ) {
+                                SyncedTranscriptView(
+                                  transcript = matchingTranscript,
+                                  isLoading = isLoadingTranscript,
+                                  errorMessage = transcriptError,
+                                  onRetry = { onRequestTranscript(true) },
+                                  positionMs = state.positionMs,
+                                  playbackTicks = playbackTicks,
+                                  onSeekToLine = onSeek,
+                                  onCalibrateLine = onCalibrateTranscriptLine,
+                                  onShareLineQuote = { quote ->
+                                    onShareQuote(quote, ep.title, ep.seriesTitle)
+                                  },
+                                  onGenerateAiTranscript = onGenerateAiTranscript,
+                                  modifier = Modifier.fillMaxSize(),
+                                )
+                              }
+                            }
+                            "chapters" -> {
+                              LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding =
+                                  PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                              ) {
+                                itemsIndexed(state.chapters) { idx, ch ->
+                                  Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                      modifier =
+                                        Modifier.fillMaxWidth()
+                                          .clip(RoundedCornerShape(10.dp))
+                                          .clickable { onSeek(ch.startPositionMs) }
+                                          .padding(horizontal = 8.dp, vertical = 12.dp),
+                                      verticalAlignment = Alignment.CenterVertically,
+                                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                      Text(
+                                        text = formatDuration(ch.startPositionMs),
+                                        color = CadenceTheme.colors.accent,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = OshoTypography.tabular,
+                                      )
+                                      Text(
+                                        text = DisplayMetaFormatter.sanitizeTitle(ch.title),
+                                        color = CadenceTheme.colors.textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                      )
+                                    }
+                                    if (idx < state.chapters.lastIndex) {
+                                      HorizontalDivider(
+                                        color = Color.White.copy(alpha = 0.045f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                      )
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            else -> {
+                              val rawDesc =
+                                episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
+                                  ?: ep.description.takeIf { it.isNotBlank() }
+                                  ?: ""
+                              val cleanDesc =
+                                remember(rawDesc) {
+                                  sanitizeDecorativeBoxArt(rawDesc)
+                                    .ifBlank { "Description unavailable for this episode." }
+                                }
+                              val cleanBio =
+                                remember(episodeAbout?.creatorBio) {
+                                  sanitizeDecorativeBoxArt(episodeAbout?.creatorBio.orEmpty())
+                                }
+                              Column(
+                                modifier =
+                                  Modifier.fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                              ) {
+                                Text(
+                                  text =
+                                    episodeAbout?.creatorName?.ifBlank { stickyCreatorLabel }
+                                      ?: stickyCreatorLabel,
+                                  color = CadenceTheme.colors.textPrimary,
+                                  fontSize = 17.sp,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = cleanDesc,
+                                  color = CadenceTheme.colors.textSecondary,
+                                  fontSize = 13.5.sp,
+                                  lineHeight = 21.sp,
+                                )
+                                if (cleanBio.isNotBlank()) {
+                                  HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                  Text(
+                                    text = cleanBio,
+                                    color = CadenceTheme.colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 19.sp,
+                                  )
+                                }
+                              }
+                            }
+                          }
+                        }
+                        // Bottom soft fade scrim so scrolled rows melt smoothly
+                        Box(
+                          modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                              .fillMaxWidth()
+                              .height(22.dp)
+                              .background(
+                                Brush.verticalGradient(
+                                  listOf(
+                                    Color.Transparent,
+                                    CadenceTheme.colors.canvas.copy(alpha = 0.65f),
+                                  )
+                                )
+                              )
+                        )
+                      }
+                    }
+                  }
+                } else if (useLandscapeSplit) {
                   Row(
                     modifier =
                       Modifier.widthIn(max = 1080.dp)
@@ -2947,11 +3609,14 @@ fun NowPlayingSheet(
                 Modifier.fillMaxWidth()
               }
 
-            // Section 1: Unboxed Next Up & Chapters directly on canvas
+            // Section 1: Unboxed Next Up & Chapters directly on canvas (phone/portrait only;
+            // landscape tablets already display Up Next / Chapters / Transcript / About in the
+            // persistent right pane).
             if (
-              manualUpcoming.isNotEmpty() ||
-                recommendedUpcoming.isNotEmpty() ||
-                state.chapters.size >= 2
+              !playerLayoutMetrics.useTabletSplitPlayer &&
+                (manualUpcoming.isNotEmpty() ||
+                  recommendedUpcoming.isNotEmpty() ||
+                  state.chapters.size >= 2)
             ) {
               item(key = "below_up_next_card") {
                 val showChaptersTab = belowCardQueueTab == 1 && state.chapters.size >= 2
@@ -3191,7 +3856,7 @@ fun NowPlayingSheet(
 
             // Section 2: Unboxed Transcript Focal Band (only shown when transcript exists;
             // auto-scrolls smoothly)
-            if (matchingTranscript != null) {
+            if (!playerLayoutMetrics.useTabletSplitPlayer && matchingTranscript != null) {
               item(key = "below_transcript_card") {
                 val transcriptMaskBase = CadenceTheme.colors.canvas
                 val ticks by playbackTicks.collectAsStateWithLifecycle()
@@ -3343,6 +4008,7 @@ fun NowPlayingSheet(
             }
 
             // Section 3: Unboxed About Speaker / Episode
+            if (!playerLayoutMetrics.useTabletSplitPlayer) {
             item(key = "below_about_card") {
               val creatorName =
                 episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
@@ -3606,11 +4272,13 @@ fun NowPlayingSheet(
             }
 
             item { Spacer(modifier = Modifier.height(24.dp)) }
+            }
           }
           // Soft Obsidian Fade Scrim below pinned header so scrolled lines never slice abruptly
           val showTopFadeScrim by remember {
             derivedStateOf {
-              listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 18
+              !playerLayoutMetrics.useTabletSplitPlayer &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 18)
             }
           }
           androidx.compose.animation.AnimatedVisibility(
@@ -3636,7 +4304,7 @@ fun NowPlayingSheet(
           }
           // Overlay Scrolled Sticky Bar (never resizes LazyColumn -> zero scroll jitter/flicker)
           androidx.compose.animation.AnimatedVisibility(
-            visible = isScrolledPastHero,
+            visible = isScrolledPastHero && !playerLayoutMetrics.useTabletSplitPlayer,
             enter =
               if (reducedMotion) fadeIn(tween(0))
               else
@@ -6396,4 +7064,21 @@ private fun AudioLiveCaptionPill(
       )
     }
   }
+}
+
+private val BOX_ART_CHARS_REGEX = Regex("""[█▓▒░▄▀■□▪▫▬▮▯▁▂▃▅▆▇▉▊▋▌▍▎▏┌┐└┘├┤┬┴┼│─═║╔╗╚╝╠╣╦╩╬┏┓┗┛┃━╭╮╯╰▲▼◄►◀▶◆◇◈◢◣◤◥╳※░]+""")
+
+/** Removes decorative Unicode box-drawing / block-art dividers from creator descriptions. */
+private fun sanitizeDecorativeBoxArt(raw: String): String {
+  if (raw.isBlank()) return ""
+  return raw.lines()
+    .mapNotNull { line ->
+      val stripped = line.replace(BOX_ART_CHARS_REGEX, " ").replace(Regex("""\s{2,}"""), " ").trim()
+      if (stripped.isBlank()) null
+      else if (stripped.none { it.isLetterOrDigit() }) null
+      else stripped
+    }
+    .joinToString("\n")
+    .replace(Regex("""\n{3,}"""), "\n\n")
+    .trim()
 }

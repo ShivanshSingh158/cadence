@@ -187,31 +187,59 @@ object ExoCacheProvider {
       .getOrDefault(false)
   }
 
+  enum class HeadCacheHit {
+    NONE,
+    FAST_RUNG_HIT,
+    HQ_HEAD_HIT,
+  }
+
+  /**
+   * Computes the exact rung-isolated cache key written by `prewarmYouTubeAudioFastStart` so
+   * cache-hit checks and `OshoPlaybackService.onMediaItemTransition` always query the same slot.
+   */
+  fun fastRungCacheKeyFor(baseCacheKey: String, audioTrack: AudioTrackOption?): String? {
+    if (baseCacheKey.isBlank() || audioTrack == null || audioTrack.abrRungs.size < 2) return null
+    val fastRung = audioTrack.abrRungs.minByOrNull { it.bitrateBps } ?: return null
+    val rungSuffix = if (fastRung.itag > 0) "r${fastRung.itag}" else "b${fastRung.bitrateBps / 1000}"
+    return if (fastRung.streamUrl == audioTrack.streamUrl) baseCacheKey else "$baseCacheKey:$rungSuffix"
+  }
+
   /**
    * Warms DNS + TLS + HTTP/2 keep-alive socket to the resolved CDN edge host (e.g.
    * `*.googlevideo.com`) before playback or video switching begins so first-byte latency avoids a
-   * cold handshake.
+   * cold handshake. Callers targeting live ExoPlayer playback should pass
+   * [PlaybackNetworkModule.playbackHttpClient] or use [prewarmPlaybackCdnHost].
    */
-  fun prewarmCdnHost(okHttpClient: OkHttpClient, streamUrl: String) {
+  fun prewarmCdnHost(
+    okHttpClient: OkHttpClient,
+    streamUrl: String,
+    requestTag: String? = null,
+  ) {
     if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
     val parsed = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: return
     val host = parsed.host?.takeIf { it.isNotBlank() } ?: return
     val now = System.currentTimeMillis()
-    recentHostPreconnects[host]?.let { lastAt -> if (now - lastAt < 60_000L) return }
-    recentHostPreconnects[host] = now
+    val poolHostKey = "${System.identityHashCode(okHttpClient.connectionPool)}|$host"
+    recentHostPreconnects[poolHostKey]?.let { lastAt -> if (now - lastAt < 60_000L) return }
+    recentHostPreconnects[poolHostKey] = now
     if (recentHostPreconnects.size > 64) {
       recentHostPreconnects.clear()
     }
     runCatching {
       val probeUrl = "${parsed.scheme ?: "https"}://$host/generate_204"
-      val req =
+      val reqBuilder =
         okhttp3.Request.Builder()
           .url(probeUrl)
           .header("User-Agent", userAgentForStreamUrl(streamUrl))
           .head()
-          .build()
-      ensureCdnHeadersClient(okHttpClient).newCall(req).execute().close()
+      if (!requestTag.isNullOrBlank()) reqBuilder.tag(requestTag)
+      ensureCdnHeadersClient(okHttpClient).newCall(reqBuilder.build()).execute().close()
     }
+  }
+
+  /** Warms the EXACT OkHttp `ConnectionPool` used by `OshoPlaybackService`'s ExoPlayer instance. */
+  fun prewarmPlaybackCdnHost(streamUrl: String, requestTag: String? = null) {
+    prewarmCdnHost(PlaybackNetworkModule.playbackHttpClient, streamUrl, requestTag)
   }
 
   fun hasHeadPacketCached(
@@ -225,11 +253,42 @@ object ExoCacheProvider {
   }
 
   /**
+   * Checks both the lowest fast-start ABR rung slot and the HQ base cache key so DASH MPDs
+   * accurately detect prewarmed bytes written by `prewarmYouTubeAudioFastStart`.
+   */
+  fun inspectHeadCache(
+    context: Context,
+    baseCacheKey: String?,
+    fastRungCacheKey: String? = null,
+    minBytes: Long = 16L * 1024L,
+  ): HeadCacheHit {
+    if (!fastRungCacheKey.isNullOrBlank() && hasHeadPacketCached(context, fastRungCacheKey, minBytes)) {
+      return HeadCacheHit.FAST_RUNG_HIT
+    }
+    if (!baseCacheKey.isNullOrBlank() && hasHeadPacketCached(context, baseCacheKey, minBytes)) {
+      return HeadCacheHit.HQ_HEAD_HIT
+    }
+    return HeadCacheHit.NONE
+  }
+
+  fun hasAnyHeadCached(
+    context: Context,
+    baseCacheKey: String?,
+    fastRungCacheKey: String? = null,
+    minBytes: Long = 16L * 1024L,
+  ): Boolean = inspectHeadCache(context, baseCacheKey, fastRungCacheKey, minBytes) != HeadCacheHit.NONE
+
+  /**
    * Fetches ONLY the tiny video container header (`init + sidx`) + first GOP keyframe (`<=96 KB`)
    * into the dedicated disk-backed `video_head_cache` so switching Audio -> Video displays the
    * first frame fast without heap copies or evicting audio `player_cache`.
    */
-  fun prewarmVideoHead(okHttpClient: OkHttpClient, streamUrl: String, indexEnd: Int = -1) {
+  fun prewarmVideoHead(
+    okHttpClient: OkHttpClient,
+    streamUrl: String,
+    indexEnd: Int = -1,
+    requestTag: String? = null,
+  ) {
     if (streamUrl.isBlank() || isSyntheticOrLocalUri(streamUrl)) return
     val ctx = appContextRef ?: return
     val key = videoHeadCacheKey(streamUrl)
@@ -243,8 +302,19 @@ object ExoCacheProvider {
     runCatching {
       val vCache = getVideoHeadCache(ctx)
       if (vCache.getCachedBytes(key, 0L, targetBytes) >= targetBytes / 2) return
-      prewarmCdnHost(okHttpClient, streamUrl)
-      val cdnClient = ensureCdnHeadersClient(okHttpClient)
+      prewarmCdnHost(okHttpClient, streamUrl, requestTag)
+      val baseCdn = ensureCdnHeadersClient(okHttpClient)
+      val cdnClient =
+        if (!requestTag.isNullOrBlank()) {
+          baseCdn
+            .newBuilder()
+            .addInterceptor { chain ->
+              chain.proceed(chain.request().newBuilder().tag(requestTag).build())
+            }
+            .build()
+        } else {
+          baseCdn
+        }
       val httpFactory = OkHttpDataSource.Factory(cdnClient).setUserAgent(STREAM_USER_AGENT)
       val sinkFactory = CacheDataSink.Factory().setCache(vCache).setFragmentSize(2L * 1024L * 1024L)
       val ds =
@@ -568,6 +638,7 @@ object ExoCacheProvider {
     url: String,
     cacheKey: String,
     indexEnd: Int,
+    requestTag: String? = null,
   ) {
     if (url.isBlank() || isSyntheticOrLocalUri(url)) return
     registerStreamCacheKey(url, cacheKey)
@@ -580,6 +651,7 @@ object ExoCacheProvider {
       cacheKey = cacheKey,
       byteOffset = 0L,
       lengthBytes = headerBytes,
+      requestTag = requestTag,
     )
   }
 
@@ -594,6 +666,7 @@ object ExoCacheProvider {
     cacheKey: String,
     byteOffset: Long,
     lengthBytes: Long = currentPacketSizeBytes(),
+    requestTag: String? = null,
   ) {
     if (url.isBlank() || isSyntheticOrLocalUri(url)) return
     val safeOffset = byteOffset.coerceAtLeast(0L)
@@ -607,12 +680,23 @@ object ExoCacheProvider {
       recentPrewarmKeys.clear()
     }
     runCatching {
-      prewarmCdnHost(okHttpClient, url)
+      prewarmCdnHost(okHttpClient, url, requestTag)
       val cache = getCache(context)
       recordStreamSignature(cache, cacheKey, url)
       val alreadyCached = cache.getCachedBytes(cacheKey, safeOffset, safeLength)
       if (alreadyCached >= safeLength / 2) return
-      val factory = createCacheDataSourceFactory(context, okHttpClient, forPrewarm = true)
+      val taggedClient =
+        if (!requestTag.isNullOrBlank()) {
+          okHttpClient
+            .newBuilder()
+            .addInterceptor { chain ->
+              chain.proceed(chain.request().newBuilder().tag(requestTag).build())
+            }
+            .build()
+        } else {
+          okHttpClient
+        }
+      val factory = createCacheDataSourceFactory(context, taggedClient, forPrewarm = true)
       val dataSource = factory.createDataSource()
       val spec =
         DataSpec.Builder()
@@ -924,6 +1008,7 @@ object ExoCacheProvider {
     durationMs: Long,
     bitrateBps: Int,
     indexEnd: Int = -1,
+    requestTag: String? = null,
   ) {
     if (url.isBlank() || isSyntheticOrLocalUri(url)) return
     val packetSize = currentPacketSizeBytes()
@@ -942,10 +1027,11 @@ object ExoCacheProvider {
         cacheKey = cacheKey,
         byteOffset = 0L,
         lengthBytes = headLen,
+        requestTag = requestTag,
       )
       return
     }
-    prewarmInitAndIndex(context, okHttpClient, url, cacheKey, indexEnd)
+    prewarmInitAndIndex(context, okHttpClient, url, cacheKey, indexEnd, requestTag = requestTag)
     val headerFloor = if (indexEnd > 0) (indexEnd + 1L) else 0L
     val est =
       PacketRangePlanner.estimateByteOffsetForPosition(
@@ -962,6 +1048,7 @@ object ExoCacheProvider {
       cacheKey = cacheKey,
       byteOffset = targetOffset,
       lengthBytes = packetSize,
+      requestTag = requestTag,
     )
   }
 

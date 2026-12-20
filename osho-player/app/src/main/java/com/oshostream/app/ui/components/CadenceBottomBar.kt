@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -136,11 +137,11 @@ fun CadenceNavigationRail(
     )
   }
 
-  Row(modifier = modifier.fillMaxHeight().width(84.dp).background(colors.canvas)) {
+  Row(modifier = modifier.fillMaxHeight().width(82.dp).background(Color.Transparent)) {
     Column(
       modifier = Modifier.weight(1f).fillMaxHeight().padding(top = 24.dp, bottom = 24.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Top),
+      verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
     ) {
       items.forEach { (idx, label, icons) ->
         val isSelected = selectedTab == idx
@@ -157,8 +158,10 @@ fun CadenceNavigationRail(
           modifier =
             Modifier.fillMaxWidth()
               .padding(horizontal = 8.dp)
-              .clip(CadenceTheme.shapes.card)
-              .background(if (isSelected) colors.surface2 else Color.Transparent)
+              .clip(RoundedCornerShape(16.dp))
+              .background(
+                if (isSelected) colors.surface2.copy(alpha = 0.78f) else Color.Transparent
+              )
               .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 selected = isSelected
@@ -196,6 +199,5 @@ fun CadenceNavigationRail(
         }
       }
     }
-    Box(modifier = Modifier.width(0.75.dp).fillMaxHeight().background(colors.divider))
   }
 }

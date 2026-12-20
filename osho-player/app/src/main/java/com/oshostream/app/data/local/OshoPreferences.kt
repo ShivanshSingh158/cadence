@@ -64,6 +64,14 @@ class OshoPreferences(context: Context, val prefsName: String = "osho_stream_pre
     get() = prefs.getString("stream_quality", "auto") ?: "auto"
     set(v) = prefs.edit().putString("stream_quality", v).apply()
 
+  var lastWifiBandwidthBps: Long
+    get() = prefs.getLong("abr_ema_wifi_bps", 0L)
+    set(v) = prefs.edit().putLong("abr_ema_wifi_bps", v).apply()
+
+  var lastCellularBandwidthBps: Long
+    get() = prefs.getLong("abr_ema_cell_bps", 0L)
+    set(v) = prefs.edit().putLong("abr_ema_cell_bps", v).apply()
+
   var continuousPlayEnabled: Boolean
     get() = prefs.getBoolean("continuous_play", true)
     set(v) = prefs.edit().putBoolean("continuous_play", v).apply()

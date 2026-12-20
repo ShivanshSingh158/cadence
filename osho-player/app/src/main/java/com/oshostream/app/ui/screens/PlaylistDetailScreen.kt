@@ -240,9 +240,9 @@ fun PlaylistDetailScreen(
           .onGloballyPositioned { heroHeightPx = it.size.height }
           .background(
             Brush.verticalGradient(
-              0.0f to OshoColors.AccentGlow.copy(alpha = 0.14f),
-              0.45f to OshoColors.SurfaceCardL1,
-              1.0f to OshoColors.CanvasObsidian,
+              0.0f to OshoColors.AccentGlow.copy(alpha = 0.12f),
+              0.55f to Color.Transparent,
+              1.0f to Color.Transparent,
             )
           )
           .then(
@@ -427,9 +427,10 @@ fun PlaylistDetailScreen(
         if (windowMetrics.useTwoPane) {
           Column(
             modifier =
-              Modifier.width(340.dp)
+              Modifier.width(360.dp)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp)
                 .padding(bottom = dockPad)
           ) {
             CadenceDetailTopBar(

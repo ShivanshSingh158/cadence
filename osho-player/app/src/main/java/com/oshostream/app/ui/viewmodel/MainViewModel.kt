@@ -981,17 +981,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           prefs.youtubeSyncReadEnabled &&
           (System.currentTimeMillis() - prefs.youtubeLastSyncAtMs > 30L * 60_000L)
       ) {
-        delay(2_500L)
-        syncYouTubeLibraryNow(silent = true)
+        delay(4_500L)
+        if (!playerController.isPlaybackStartingOrPlaying) {
+          syncYouTubeLibraryNow(silent = true)
+        }
       }
-      delay(4_000L)
+      delay(6_000L)
       youtubeClient.cleanupStaleChannelCaches()
-      if (!prefs.offlineModeEnabled) {
+      if (!prefs.offlineModeEnabled && !playerController.isPlaybackStartingOrPlaying) {
+        val activeSlug = playerController.uiState.value.currentEpisode?.slug
         val topResume =
           dao
             .getAllProgressList()
-            .filter { !it.isCompleted && it.positionMs > 0L }
-            .take(3)
+            .filter { !it.isCompleted && it.positionMs > 0L && it.episodeSlug != activeSlug }
+            .take(2)
             .map { p ->
               DiscourseEpisode(
                 slug = p.episodeSlug,
@@ -1007,8 +1010,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 startPositionMs = p.positionMs,
               )
             }
-        if (topResume.isNotEmpty()) {
-          playerController.prewarmEpisodesBatch(topResume, maxCount = 3)
+        if (topResume.isNotEmpty() && !playerController.isPlaybackStartingOrPlaying) {
+          playerController.prewarmEpisodesBatch(topResume, maxCount = 2)
         }
       }
     }
@@ -3901,17 +3904,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun prewarmEpisodeOnPressDown(episode: DiscourseEpisode) {
-    if (prefs.offlineModeEnabled) return
+    if (prefs.offlineModeEnabled || !playerController.canRunSpeculativePrewarm()) return
     playerController.prewarmEpisodesBatch(listOf(episode), maxCount = 1)
   }
 
   fun prewarmVisibleEpisodes(episodes: List<DiscourseEpisode>) {
-    if (prefs.offlineModeEnabled || episodes.isEmpty()) return
+    if (prefs.offlineModeEnabled || episodes.isEmpty() || !playerController.canRunSpeculativePrewarm()) return
     playerController.prewarmEpisodesBatch(episodes, maxCount = 3)
   }
 
   fun prewarmSearchSeries(results: List<DiscourseSeries>) {
-    if (prefs.offlineModeEnabled || results.isEmpty()) return
+    if (prefs.offlineModeEnabled || results.isEmpty() || !playerController.canRunSpeculativePrewarm()) return
     val playableEps =
       results
         .filter { it.slug.startsWith("ytv:") }
@@ -5917,8 +5920,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       viewModelScope.launch {
         try {
           if (!userInitiated) {
+            // Defer passive About metadata (which can trigger a NewPipe watch-page scrape)
+            // strictly until STEADY_B so startup audio/video bandwidth stays 100% uncontended.
             val proceed =
-              playerController.awaitWaveAOrBypass(
+              playerController.awaitWaveBOrBypass(
                 episode.slug,
                 com.oshostream.app.player.PlaybackPriorityGate.FEATURE_ABOUT,
               )
@@ -6116,16 +6121,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!forceRefresh) _currentTranscript.value = null
         try {
           if (!userInitiated) {
-            val hasLocalCache =
-              withContext(Dispatchers.IO) { dao.getTranscriptCache(episode.slug) != null }
-            if (!hasLocalCache) {
-              val proceed =
-                playerController.awaitWaveBOrBypass(
-                  episode.slug,
-                  com.oshostream.app.player.PlaybackPriorityGate.FEATURE_TRANSCRIPT,
-                )
-              if (!proceed) return@launch
-            }
+            val proceed =
+              playerController.awaitWaveBOrBypass(
+                episode.slug,
+                com.oshostream.app.player.PlaybackPriorityGate.FEATURE_TRANSCRIPT,
+              )
+            if (!proceed) return@launch
           }
           _currentTranscript.value = transcriptRepo.getTranscript(episode, durationMs)
         } catch (e: kotlinx.coroutines.CancellationException) {

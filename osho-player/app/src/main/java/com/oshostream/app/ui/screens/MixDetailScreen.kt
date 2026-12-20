@@ -288,9 +288,10 @@ fun MixDetailScreen(
       Row(modifier = Modifier.cadenceBoundedWidth(windowMetrics.contentMaxWidth).fillMaxHeight()) {
         Column(
           modifier =
-            Modifier.width(340.dp)
+            Modifier.width(360.dp)
               .fillMaxHeight()
               .verticalScroll(rememberScrollState())
+              .padding(horizontal = 8.dp)
               .padding(bottom = mixDockPad)
         ) {
           Box(modifier = Modifier.fillMaxWidth()) {

@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
@@ -333,6 +334,9 @@ class PlayerController(
     val waveformPeaks: List<Int> = emptyList(),
     val offlineVideoPath: String? = null,
     val seriesPrefs: SeriesPlaybackPrefsEntity? = null,
+    val fastRungCacheKey: String? = null,
+    val resolverWinner: String = "local",
+    val needsUnthrottledUpgrade: Boolean = false,
   )
 
   private var lastPausedAtMs = 0L
@@ -538,36 +542,48 @@ class PlayerController(
     }
   }
 
-  /** Suspends passive Wave A metadata (About) until audio/video starts or user bypasses. */
+  /** Reactive playback phase stream for UI/ViewModel deferral without polling loops. */
+  val playbackPhase: StateFlow<PlaybackPriorityGate.PlaybackPhase> = startupGate.phaseFlow
+
+  /** True only when idle or buffered >=10s in STEADY_C so prewarms never starve active playback. */
+  fun canRunSpeculativePrewarm(): Boolean = startupGate.canRunSpeculativePrewarm()
+
+  /** Suspends passive Wave A metadata (About) reactively until audio starts or user bypasses. */
   suspend fun awaitWaveAOrBypass(episodeSlug: String, feature: String): Boolean {
     if (episodeSlug.isBlank()) return true
-    while (true) {
-      val curSlug = _uiState.value.currentEpisode?.slug
-      if (curSlug != null && curSlug != episodeSlug) return false
-      val snap = startupGate.state
-      if (snap.episodeSlug != episodeSlug) {
-        if (curSlug == null) return true
-        return false
+    val matched =
+      startupGate.stateFlow.first { snap ->
+        val curSlug = _uiState.value.currentEpisode?.slug
+        when {
+          curSlug != null && curSlug != episodeSlug -> true
+          snap.episodeSlug != episodeSlug -> true
+          snap.isFeatureBypassed(feature) || startupGate.canRunWaveA(snap.generation) -> true
+          else -> false
+        }
       }
-      if (snap.isFeatureBypassed(feature) || startupGate.canRunWaveA(snap.generation)) return true
-      delay(40L)
-    }
+    val curSlug = _uiState.value.currentEpisode?.slug
+    if (curSlug != null && curSlug != episodeSlug) return false
+    if (matched.episodeSlug != episodeSlug) return curSlug == null
+    return true
   }
 
-  /** Suspends passive Wave B metadata (Transcript) until playback is buffered >=3s or user bypasses. */
+  /** Suspends passive Wave B metadata (Transcript) reactively until STEADY_B or user bypasses. */
   suspend fun awaitWaveBOrBypass(episodeSlug: String, feature: String): Boolean {
     if (episodeSlug.isBlank()) return true
-    while (true) {
-      val curSlug = _uiState.value.currentEpisode?.slug
-      if (curSlug != null && curSlug != episodeSlug) return false
-      val snap = startupGate.state
-      if (snap.episodeSlug != episodeSlug) {
-        if (curSlug == null) return true
-        return false
+    val matched =
+      startupGate.stateFlow.first { snap ->
+        val curSlug = _uiState.value.currentEpisode?.slug
+        when {
+          curSlug != null && curSlug != episodeSlug -> true
+          snap.episodeSlug != episodeSlug -> true
+          snap.isFeatureBypassed(feature) || startupGate.canRunWaveB(snap.generation) -> true
+          else -> false
+        }
       }
-      if (snap.isFeatureBypassed(feature) || startupGate.canRunWaveB(snap.generation)) return true
-      delay(50L)
-    }
+    val curSlug = _uiState.value.currentEpisode?.slug
+    if (curSlug != null && curSlug != episodeSlug) return false
+    if (matched.episodeSlug != episodeSlug) return curSlug == null
+    return true
   }
 
   private fun preconnectStreamHosts() {
@@ -1109,13 +1125,10 @@ class PlayerController(
             sessionStartPositionMs = startPos
             val nextTracks =
               if (isYouTubeEpisode(nextEp)) {
-                runCatching {
-                    youtubeClient.resolveAudioTracks(
-                      nextEp.audioUrl.ifBlank { nextEp.slug },
-                      dataSaver = shouldUseDataSaver(),
-                    )
-                  }
-                  .getOrDefault(emptyList())
+                youtubeClient.getCachedAudioTracks(
+                  nextEp.audioUrl.ifBlank { nextEp.slug },
+                  dataSaver = shouldUseDataSaver(),
+                )
               } else emptyList()
             val nextTrackKey =
               selectedTrackByEpisode[nextEp.slug] ?: nextTracks.firstOrNull()?.trackKey
@@ -1147,7 +1160,13 @@ class PlayerController(
             }
             if (prefs.preferVideoMode && canNextHaveVideo) {
               userWantsVideoMode = true
-              setVideoModeEnabled(true)
+              if (dualMpdLoadedSlugs.contains(nextEp.slug)) {
+                sendVideoModeCommand(
+                  enabled = true,
+                  maxHeight = effectiveVideoMaxHeight(_uiState.value.selectedVideoMaxHeight),
+                  reopenOffload = false,
+                )
+              }
             } else if (!canNextHaveVideo) {
               userWantsVideoMode = false
               sendVideoModeCommand(enabled = false, maxHeight = effectiveVideoMaxHeight(0))
@@ -1176,10 +1195,8 @@ class PlayerController(
             val latestQueue = _uiState.value.queue
             postPlayEnrichmentJob =
               scope.launch {
-                while (
-                  isActive && gaplessGen == playGeneration && !startupGate.canRunWaveC(gaplessGen)
-                ) {
-                  delay(50L)
+                startupGate.stateFlow.first { snap ->
+                  gaplessGen != playGeneration || startupGate.canRunWaveC(gaplessGen) || !isActive
                 }
                 if (!isActive || gaplessGen != playGeneration) return@launch
                 prefetchNextInQueue(nextEp, latestQueue)
@@ -1570,6 +1587,9 @@ class PlayerController(
     var resolvedTracks: List<AudioTrackOption> = emptyList()
     var chosenTrackKey: String? = null
     var chosenTrackOption: AudioTrackOption? = null
+    var bundledVideoTracks: List<VideoTrackOption> = emptyList()
+    var resolverWinner = "local"
+    var needsUnthrottledUpgrade = false
     val dataSaver = shouldUseDataSaver()
     ExoCacheProvider.setSaverPacketMode(dataSaver)
 
@@ -1583,26 +1603,24 @@ class PlayerController(
           throw IllegalStateException("Offline Mode is enabled — download this talk first")
         isYouTube -> {
           val ytRef = resolved.audioUrl.ifBlank { resolved.slug }
-          val tracks =
+          val preferredKey = selectedTrackByEpisode[resolved.slug]
+          val bundle =
             withContext(Dispatchers.IO) {
-              youtubeClient.resolveAudioTracks(
-                ytRef,
+              youtubeClient.resolvePlaybackBundleHedged(
+                videoIdOrSlug = ytRef,
                 dataSaver = dataSaver,
                 forceRefresh = forceRefreshStreams,
+                preferredTrackKey = preferredKey,
               )
             }
-          resolvedTracks = tracks
-          val preferredKey = selectedTrackByEpisode[resolved.slug]
-          val chosen =
-            if (!preferredKey.isNullOrBlank()) {
-              tracks.firstOrNull { it.trackKey == preferredKey } ?: tracks.firstOrNull()
-            } else {
-              tracks.firstOrNull()
-            }
-          chosenTrackKey = chosen?.trackKey
-          chosenTrackOption = chosen
+          resolvedTracks = bundle.audioTracks.ifEmpty { listOfNotNull(bundle.audioTrack) }
+          chosenTrackOption = bundle.audioTrack
+          chosenTrackKey = chosenTrackOption?.trackKey
+          bundledVideoTracks = bundle.videoTracks
+          resolverWinner = bundle.winnerSource
+          needsUnthrottledUpgrade = bundle.needsUnthrottledUpgrade
           val freshUrl =
-            chosen?.streamUrl
+            chosenTrackOption?.streamUrl
               ?: throw IllegalStateException("No playable audio stream found for $ytRef")
           Uri.parse(freshUrl) to "STREAMING"
         }
@@ -1660,32 +1678,26 @@ class PlayerController(
         DashManifestBuilder.buildDataUri(chosenTrackOption!!, effectiveDurationMs)
       } else null
 
+    val fastRungCacheKey =
+      if (isYouTube && sourceLabel == "STREAMING") {
+        ExoCacheProvider.fastRungCacheKeyFor(cacheKey, chosenTrackOption)
+      } else null
     val ytRef = if (isYouTube) resolved.audioUrl.ifBlank { resolved.slug } else ""
     val cachedVideoTracks =
       if (sourceLabel == "STREAMING" && isYouTube) {
-        youtubeClient.getCachedVideoTracks(resolved.slug).ifEmpty {
-          youtubeClient.getCachedVideoTracks(ytRef)
-        }
+        bundledVideoTracks
+          .ifEmpty { youtubeClient.getCachedVideoTracks(resolved.slug) }
+          .ifEmpty { youtubeClient.getCachedVideoTracks(ytRef) }
       } else emptyList()
+    // Audio-First invariant: NEVER block tap-to-play on a second network round-trip for video
+    // tracks when the winning bundle already carries audio + video atomically from the same call.
     val videoTracks =
-      if (sourceLabel == "STREAMING" && isYouTube) {
-        val resolvedVid =
-          if (cachedVideoTracks.isNotEmpty()) {
-            cachedVideoTracks
-          } else if (prefs.preferVideoMode && !prefs.offlineModeEnabled) {
-            withContext(Dispatchers.IO) {
-              runCatching { youtubeClient.resolveVideoTracks(ytRef) }.getOrDefault(emptyList())
-            }
-          } else {
-            emptyList()
-          }
-        resolvedVid.also { list ->
-          if (list.isNotEmpty()) {
-            videoTracksByEpisode[resolved.slug] = list
-            list.forEach { vt ->
-              ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
-              ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, resolved.slug)
-            }
+      if (sourceLabel == "STREAMING" && isYouTube && cachedVideoTracks.isNotEmpty()) {
+        cachedVideoTracks.also { list ->
+          videoTracksByEpisode[resolved.slug] = list
+          list.forEach { vt ->
+            ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
+            ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, resolved.slug)
           }
         }
       } else emptyList()
@@ -1711,6 +1723,9 @@ class PlayerController(
         val extras =
           Bundle(metadata.extras ?: Bundle.EMPTY).apply {
             putString(OshoPlaybackService.EXTRA_AUDIO_CACHE_KEY, cacheKey)
+            if (!fastRungCacheKey.isNullOrBlank()) {
+              putString(OshoPlaybackService.EXTRA_FAST_RUNG_CACHE_KEY, fastRungCacheKey)
+            }
             if (separateVideoMpdUri != null) {
               putString(
                 OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI,
@@ -1774,6 +1789,9 @@ class PlayerController(
       waveformPeaks = waveformPeaks,
       offlineVideoPath = offlineVideoPath,
       seriesPrefs = seriesPrefs,
+      fastRungCacheKey = fastRungCacheKey,
+      resolverWinner = resolverWinner,
+      needsUnthrottledUpgrade = needsUnthrottledUpgrade,
     )
   }
 
@@ -1817,6 +1835,9 @@ class PlayerController(
     }
   }
 
+  val isPlaybackStartingOrPlaying: Boolean
+    get() = playJob?.isActive == true || _uiState.value.isBuffering || _uiState.value.isPlaying
+
   @OptIn(UnstableApi::class)
   fun playEpisode(
     episode: DiscourseEpisode,
@@ -1838,6 +1859,7 @@ class PlayerController(
     lookaheadPacketJob?.cancel()
     scrubPrewarmJob?.cancel()
     postPlayEnrichmentJob?.cancel()
+    PlaybackNetworkModule.cancelSpeculativePrewarms()
     isFadingToPause = false
     playJob?.cancel()
     bufferingDelayJob?.cancel()
@@ -2144,11 +2166,6 @@ class PlayerController(
                 .setMediaMetadata(mediaResult.mediaItem.mediaMetadata)
                 .setUri(Uri.fromFile(offlineVidFile))
                 .build()
-            applyVideoModeCommandSync(
-              enabled = true,
-              maxHeight = effectiveCap,
-              reopenOffload = false,
-            )
             directVideoPrepared = true
           } else if (
             mediaResult.sourceLabel == "STREAMING" &&
@@ -2158,11 +2175,6 @@ class PlayerController(
               ) != null
           ) {
             dualMpdLoadedSlugs.add(resolved.slug)
-            applyVideoModeCommandSync(
-              enabled = wantVideo,
-              maxHeight = effectiveCap,
-              reopenOffload = false,
-            )
             directVideoPrepared = wantVideo
           } else if (mediaResult.activeTrack != null && mediaResult.videoTracks.isNotEmpty()) {
             val dualXml =
@@ -2183,25 +2195,30 @@ class PlayerController(
                   .setUri(dualUri)
                   .setMimeType(MimeTypes.APPLICATION_MPD)
                   .build()
-              applyVideoModeCommandSync(
-                enabled = wantVideo,
-                maxHeight = effectiveCap,
-                reopenOffload = false,
-              )
               directVideoPrepared = wantVideo
             }
           }
           if (myGen != playGeneration) return@launch
-          if (!directVideoPrepared) {
-            applyVideoModeCommandSync(
-              enabled = false,
-              maxHeight = effectiveVideoMaxHeight(0),
-              reopenOffload = false,
-            )
-          }
+          // Check BOTH lowest fast-start ABR rung slot and HQ base key so prewarmed DASH heads
+          // actually activate the 80ms fast-start path.
+          val headHit =
+            if (mediaResult.sourceLabel != "STREAMING") {
+              ExoCacheProvider.HeadCacheHit.HQ_HEAD_HIT
+            } else {
+              withContext(Dispatchers.IO) {
+                ExoCacheProvider.inspectHeadCache(
+                  context = context,
+                  baseCacheKey = mediaResult.cacheKey,
+                  fastRungCacheKey = mediaResult.fastRungCacheKey,
+                )
+              }
+            }
+          val hasHeadCached = headHit != ExoCacheProvider.HeadCacheHit.NONE
+          val cacheHitLabel =
+            if (mediaResult.sourceLabel != "STREAMING") mediaResult.sourceLabel
+            else headHit.name
           // When HQ audio head isn't cached yet and not in Data Saver, constrain audio bitrate to
-          // the lowest ABR rung for segment 1 (~1.2s after STATE_READY) so playback starts
-          // instantaneously, then unlock full HQ Opus/AAC ceiling seamlessly.
+          // the lowest ABR rung until buffer >= 2.5s so first PCM sample arrives immediately.
           val fastStartTrack = mediaResult.activeTrack
           val fastStartMaxBps =
             if (
@@ -2209,7 +2226,7 @@ class PlayerController(
                 mediaResult.sourceLabel == "STREAMING" &&
                 fastStartTrack != null &&
                 fastStartTrack.abrRungs.size >= 2 &&
-                !ExoCacheProvider.hasHeadPacketCached(context, mediaResult.cacheKey)
+                !hasHeadCached
             ) {
               val lowBps =
                 YouTubeStreamResolver.normalizeBitrateBps(
@@ -2229,27 +2246,13 @@ class PlayerController(
             } else {
               Int.MAX_VALUE
             }
-          runCatching {
-            mc
-              .sendCustomCommand(
-                SessionCommand(OshoPlaybackService.CMD_PREPARE_AUDIO_FAST_START, Bundle.EMPTY),
-                Bundle().apply {
-                  putInt(OshoPlaybackService.ARG_MAX_AUDIO_BITRATE, fastStartMaxBps)
-                  putString(OshoPlaybackService.ARG_MEDIA_ID, resolved.slug)
-                },
-              )
-              .await()
-          }
-          val isLocalOrHeadCachedNow =
-            mediaResult.sourceLabel != "STREAMING" ||
-              ExoCacheProvider.hasHeadPacketCached(context, mediaResult.cacheKey)
-          val requireVideoFrameNow = wantVideo || directVideoPrepared
           startupGate.updateEpisodeMode(
             generation = myGen,
-            isLocalOrHeadCached = isLocalOrHeadCachedNow,
-            requireVideoFrame = requireVideoFrameNow,
+            isLocalOrHeadCached = hasHeadCached,
+            requireVideoFrame = directVideoPrepared,
             startPositionMs = resumePos,
           )
+          startupGate.markPreparing(myGen)
           if (OshoPlaybackService.firstVideoFrameMediaIdFlow.value == resolved.slug) {
             startupGate.onVideoFirstFrameRendered(resolved.slug)
           }
@@ -2258,17 +2261,84 @@ class PlayerController(
           } else {
             mc.volume = 1.0f
           }
-          mc.setMediaItem(initialMediaItem, resumePos)
-          mc.setPlaybackSpeed(speed)
-          mc.prepare()
-          mc.play()
+          // Single atomic IPC bundle replaces 6 sequential Binder round-trips.
+          // Service ALWAYS starts audio-first (TRACK_TYPE_VIDEO disabled, audioLoadControl active)
+          // and flips video ON seamlessly the millisecond audible playback begins (reloads=0).
+          val startExtras = initialMediaItem.mediaMetadata.extras
+          val startArgs =
+            Bundle().apply {
+              putString(OshoPlaybackService.ARG_MEDIA_ID, resolved.slug)
+              putString(
+                OshoPlaybackService.ARG_MEDIA_URI,
+                initialMediaItem.localConfiguration?.uri?.toString().orEmpty(),
+              )
+              initialMediaItem.localConfiguration?.mimeType?.let {
+                putString(OshoPlaybackService.ARG_MEDIA_MIME_TYPE, it)
+              }
+              putString(OshoPlaybackService.ARG_MEDIA_CACHE_KEY, mediaResult.cacheKey)
+              mediaResult.fastRungCacheKey?.let {
+                putString(OshoPlaybackService.ARG_FAST_RUNG_CACHE_KEY, it)
+              }
+              putString(
+                OshoPlaybackService.ARG_MEDIA_TITLE,
+                initialMediaItem.mediaMetadata.title?.toString().orEmpty(),
+              )
+              putString(
+                OshoPlaybackService.ARG_MEDIA_ARTIST,
+                initialMediaItem.mediaMetadata.artist?.toString().orEmpty(),
+              )
+              putString(
+                OshoPlaybackService.ARG_MEDIA_ALBUM,
+                initialMediaItem.mediaMetadata.albumTitle?.toString().orEmpty(),
+              )
+              initialMediaItem.mediaMetadata.artworkUri?.toString()?.let {
+                putString(OshoPlaybackService.ARG_MEDIA_ARTWORK_URI, it)
+              }
+              startExtras?.getString(OshoPlaybackService.EXTRA_SEPARATE_VIDEO_MPD_URI)?.let {
+                putString(OshoPlaybackService.ARG_SEPARATE_VIDEO_MPD_URI, it)
+              }
+              startExtras?.getString(OshoPlaybackService.EXTRA_MUXED_VIDEO_FALLBACK_URL)?.let {
+                putString(OshoPlaybackService.ARG_MUXED_VIDEO_FALLBACK_URL, it)
+              }
+              putLong(OshoPlaybackService.ARG_START_POSITION_MS, resumePos)
+              putFloat(OshoPlaybackService.ARG_PLAYBACK_SPEED, speed)
+              putBoolean(OshoPlaybackService.ARG_WANT_VIDEO_AFTER_AUDIBLE, directVideoPrepared)
+              putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, effectiveCap)
+              putBoolean(
+                OshoPlaybackService.ARG_PIN_EXACT_VIDEO,
+                _uiState.value.selectedVideoMaxHeight > 0,
+              )
+              putInt(OshoPlaybackService.ARG_MAX_AUDIO_BITRATE, fastStartMaxBps)
+              putBoolean(OshoPlaybackService.ARG_IS_HEAD_CACHED, hasHeadCached)
+              putLong(OshoPlaybackService.ARG_PERF_GEN, myGen)
+              putLong(OshoPlaybackService.ARG_PERF_TAP_ELAPSED_MS, tapElapsedMs)
+              putString(OshoPlaybackService.ARG_PERF_CACHE_LABEL, cacheHitLabel)
+              putString(OshoPlaybackService.ARG_PERF_WINNER, mediaResult.resolverWinner)
+            }
+          val atomicOk =
+            runCatching {
+                mc
+                  .sendCustomCommand(
+                    SessionCommand(OshoPlaybackService.CMD_START_PLAYBACK_BUNDLE, Bundle.EMPTY),
+                    startArgs,
+                  )
+                  .await()
+                true
+              }
+              .getOrDefault(false)
+          if (!atomicOk) {
+            mc.setMediaItem(initialMediaItem, resumePos)
+            mc.setPlaybackSpeed(speed)
+            mc.prepare()
+            mc.play()
+          }
           val exoPlayElapsedMs = android.os.SystemClock.elapsedRealtime()
           android.util.Log.i(
             "CadencePlayPerf",
-            "gen=$myGen slug=${resolved.slug} src=${mediaResult.sourceLabel} cached=$isLocalOrHeadCachedNow video=$requireVideoFrameNow tap->url=${urlReadyElapsedMs - tapElapsedMs}ms tap->play=${exoPlayElapsedMs - tapElapsedMs}ms",
+            "gen=$myGen slug=${resolved.slug} src=${mediaResult.sourceLabel} cache=$cacheHitLabel winner=${mediaResult.resolverWinner} videoAfterAudible=$directVideoPrepared tap->url=${urlReadyElapsedMs - tapElapsedMs}ms tap->play=${exoPlayElapsedMs - tapElapsedMs}ms",
           )
-          // Local SQLite / disk updates only during startup; all network enrichment is gated
-          // behind real playback confirmation inside schedulePostPlayEnrichment().
+          // Local SQLite / disk updates only during startup; JSON persistence & all network
+          // enrichment run strictly after playback confirmation inside schedulePostPlayEnrichment().
           scope.launch(Dispatchers.IO) {
             if (myGen != playGeneration) return@launch
             val dlWaveform = dao.getDownload(resolved.slug)?.waveformPeaksCsv
@@ -2280,7 +2350,6 @@ class PlayerController(
               }
             }
           }
-          persistQueueSnapshot()
           if (prefs.crossfadeSeconds > 0) {
             val fadeInMs = (prefs.crossfadeSeconds * 450L).coerceIn(150L, 2500L)
             rampVolume(mc, 0.15f, 1.0f, fadeInMs)
@@ -2290,19 +2359,9 @@ class PlayerController(
           episodeSessionStartWallMs = System.currentTimeMillis()
           sessionRewindCount = 0
           sessionForwardJumpCount = 0
+          // Reuse already-shaped optimisticQueue instead of invoking QueueShaper a second time.
           val activeQueue =
-            QueueShaper.shapePlayQueue(
-              episode = resolvedWithDur,
-              suppliedQueue = if (queue.isNotEmpty()) queue else _uiState.value.queue,
-              existingQueue = _uiState.value.queue,
-              manualQueueSlugs = _uiState.value.manualQueueSlugs,
-              sourceSlug = sourceSlug,
-              explicitCollectionPlay =
-                sourceSlug?.startsWith("shuffle:") == true ||
-                  sourceSlug?.startsWith("mix:") == true ||
-                  sourceSlug?.startsWith("playlist:") == true ||
-                  sourceSlug == "downloads:all",
-            )
+            optimisticQueue.map { q -> if (q.slug == resolvedWithDur.slug) resolvedWithDur else q }
           val isOrderedCollection =
             QueueShaper.isOrderedCollectionContext(resolvedWithDur, sourceSlug)
           val effectiveSourceSlug =
@@ -2344,9 +2403,8 @@ class PlayerController(
               storyboardSpec = if (trackChanged || !isYouTube) "" else it.storyboardSpec,
             )
           }
-          if (wantVideo && !directVideoPrepared) {
-            setVideoModeEnabled(true)
-          }
+          // NEVER call setVideoModeEnabled(true) right after mc.play() — that caused the
+          // start -> stop -> re-probe -> reload loop!
           _playbackTicks.update { it.copy(positionMs = resumePos, durationMs = authorDurMs) }
           if (resumePos >= 60_000L || saved != null) {
             saveProgressSnapshot(
@@ -2561,9 +2619,9 @@ class PlayerController(
     postPlayEnrichmentJob =
       scope.launch {
         try {
-          // 1. Wait for actual playback confirmation (or paused-ready settle for lightweight UI)
-          while (isActive && myGen == playGeneration && !startupGate.canRunWaveA(myGen)) {
-            delay(40L)
+          // 1. Reactive wait for audio-first confirmation (no delay polling loops!)
+          startupGate.stateFlow.first {
+            !isActive || myGen != playGeneration || startupGate.canRunWaveA(myGen)
           }
           if (!isActive || myGen != playGeneration) return@launch
 
@@ -2573,7 +2631,8 @@ class PlayerController(
             "gen=$myGen slug=${resolved.slug} waveA_start (+${waveAMs}ms, reason=${startupGate.state.confirmReason ?: "paused_settle"})",
           )
 
-          // Wave A: Lightweight UX metadata (loudness check, chapters/about, SponsorBlock, heatmap)
+          // Wave A: Zero-network persistence + lightweight SponsorBlock (<1 KB, non-YouTube host)
+          persistQueueSnapshot()
           if (
             mediaResult.sourceLabel == "STREAMING" &&
               !isYouTube &&
@@ -2585,70 +2644,33 @@ class PlayerController(
           }
           refreshAndMaybeAutoWarmChapters(allowNetworkWarm = false)
 
-          if (isYouTube) {
-            if (prefs.sponsorBlockEnabled) {
-              scope.launch(Dispatchers.IO) {
-                if (myGen != playGeneration) return@launch
-                val persistedIgnored = prefs.getIgnoredSponsorUuids(resolved.slug)
-                if (persistedIgnored.isNotEmpty()) {
-                  ignoredSponsorUuidsByEpisode
-                    .getOrPut(resolved.slug) { ConcurrentHashMap.newKeySet() }
-                    .addAll(persistedIgnored)
-                }
-                val segs =
-                  SponsorBlockClient.fetchSegments(
-                    httpClient = client.httpClient,
-                    videoId = ytId,
-                    categories = prefs.sponsorBlockCategories,
-                  )
-                if (segs.isNotEmpty() && myGen == playGeneration) {
-                  _uiState.update { st ->
-                    if (st.currentEpisode?.slug == resolved.slug) st.copy(sponsorSegments = segs)
-                    else st
-                  }
-                }
+          if (isYouTube && prefs.sponsorBlockEnabled) {
+            scope.launch(Dispatchers.IO) {
+              if (myGen != playGeneration) return@launch
+              val persistedIgnored = prefs.getIgnoredSponsorUuids(resolved.slug)
+              if (persistedIgnored.isNotEmpty()) {
+                ignoredSponsorUuidsByEpisode
+                  .getOrPut(resolved.slug) { ConcurrentHashMap.newKeySet() }
+                  .addAll(persistedIgnored)
               }
-            }
-            if (mediaResult.sourceLabel == "STREAMING") {
-              scope.launch(Dispatchers.IO) {
-                if (myGen != playGeneration) return@launch
-                val extractedChapters = youtubeClient.prefetchChaptersAndAboutIfNeeded(resolved.slug)
-                if (extractedChapters.size >= 2 && myGen == playGeneration) {
-                  _uiState.update { st ->
-                    if (st.currentEpisode?.slug == resolved.slug && st.chapters.size < 2) {
-                      st.copy(
-                        chapters = extractedChapters,
-                        warmedChapterIndices = emptySet(),
-                        isChapterWarming = false,
-                      )
-                    } else st
-                  }
-                }
-                val (markers, spec) = youtubeClient.fetchVideoHeatmapAndStoryboard(resolved.slug)
-                if ((markers.isNotEmpty() || spec.isNotBlank()) && myGen == playGeneration) {
-                  _uiState.update { st ->
-                    if (st.currentEpisode?.slug == resolved.slug) {
-                      st.copy(heatMarkers = markers, storyboardSpec = spec)
-                    } else st
-                  }
-                }
-                if (prefs.youtubeSyncWriteEnabled && youtubeClient.sessionManager.isAccountLinked()) {
-                  lastWatchtimePingAtMs = System.currentTimeMillis()
-                  youtubeClient.innerTube.pingWatchTimeStats(
-                    videoId = ytId,
-                    positionSec = resumePos / 1000L,
-                    durationSec = (authorDurMs / 1000L).coerceAtLeast(1L),
-                    isInitialPlayback = true,
-                    isPlaying = true,
-                  )
+              val segs =
+                SponsorBlockClient.fetchSegments(
+                  httpClient = client.httpClient,
+                  videoId = ytId,
+                  categories = prefs.sponsorBlockCategories,
+                )
+              if (segs.isNotEmpty() && myGen == playGeneration) {
+                _uiState.update { st ->
+                  if (st.currentEpisode?.slug == resolved.slug) st.copy(sponsorSegments = segs)
+                  else st
                 }
               }
             }
           }
 
-          // 2. Wait for healthy active playback (>=3s buffer ahead, not rebuffering) for Wave B
-          while (isActive && myGen == playGeneration && !startupGate.canRunWaveB(myGen)) {
-            delay(60L)
+          // 2. Reactive wait for STEADY_B (>=4s buffered ahead + 600ms post-audible hysteresis)
+          startupGate.stateFlow.first {
+            !isActive || myGen != playGeneration || startupGate.canRunWaveB(myGen)
           }
           if (!isActive || myGen != playGeneration) return@launch
 
@@ -2658,6 +2680,41 @@ class PlayerController(
             "gen=$myGen slug=${resolved.slug} waveB_start (+${waveBMs}ms, buf=${startupGate.state.bufferedAheadMs}ms)",
           )
 
+          // If instant startup won with a PoToken-gated native URL (ANDROID_VR/IOS), silently
+          // resolve an unthrottled ciphered URL in background so long talks never hit HTTP 403.
+          if (isYouTube && mediaResult.sourceLabel == "STREAMING" && mediaResult.needsUnthrottledUpgrade) {
+            scope.launch(Dispatchers.IO) {
+              if (myGen != playGeneration) return@launch
+              runCatching {
+                val upgraded =
+                  youtubeClient.resolveFreshPlaybackBundle(
+                    videoIdOrSlug = resolved.audioUrl.ifBlank { resolved.slug },
+                    dataSaver = shouldUseDataSaver(),
+                    preferredTrackKey = mediaResult.activeTrackKey,
+                    preferWebCipher = true,
+                  )
+                val upAudio = upgraded.audioTrack
+                if (
+                  upAudio != null &&
+                    !YouTubeStreamResolver.isPoTokenGatedClientUrl(upAudio.streamUrl) &&
+                    myGen == playGeneration
+                ) {
+                  activeTrackByEpisode[resolved.slug] = upAudio
+                  streamUrlByEpisode[resolved.slug] = upAudio.streamUrl
+                  ExoCacheProvider.registerAudioAbrCacheKeys(mediaResult.cacheKey, upAudio)
+                  if (upgraded.videoTracks.isNotEmpty()) {
+                    videoTracksByEpisode[resolved.slug] = upgraded.videoTracks
+                    upgraded.videoTracks.forEach { vt ->
+                      ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
+                      ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, resolved.slug)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // Wave B staggered step 1: Up Next recommendations (warms shared InnerTube /next cache!)
           if (
             lastRecommendedSeedSlug != resolved.slug ||
               (_uiState.value.recommendedQueue.isEmpty() && recommendedQueueJob?.isActive != true)
@@ -2669,9 +2726,48 @@ class PlayerController(
           }
           maybeExtendPaginatedQueue(resolved, activeQueue)
 
-          // 3. Wait for generous buffer headroom (>=8s buffered ahead) before heavy prewarm / DL
-          while (isActive && myGen == playGeneration && !startupGate.canRunWaveC(myGen)) {
-            delay(100L)
+          // Wave B staggered step 2: Heatmap/Storyboard (reuses shared /next cache!), Chapters &
+          // watchtime ping — deferred cleanly off Wave A so startup never bursts.
+          if (isYouTube && mediaResult.sourceLabel == "STREAMING") {
+            scope.launch(Dispatchers.IO) {
+              if (myGen != playGeneration) return@launch
+              val (markers, spec) = youtubeClient.fetchVideoHeatmapAndStoryboard(resolved.slug)
+              if ((markers.isNotEmpty() || spec.isNotBlank()) && myGen == playGeneration) {
+                _uiState.update { st ->
+                  if (st.currentEpisode?.slug == resolved.slug) {
+                    st.copy(heatMarkers = markers, storyboardSpec = spec)
+                  } else st
+                }
+              }
+              if (myGen != playGeneration) return@launch
+              val extractedChapters = youtubeClient.prefetchChaptersAndAboutIfNeeded(resolved.slug)
+              if (extractedChapters.size >= 2 && myGen == playGeneration) {
+                _uiState.update { st ->
+                  if (st.currentEpisode?.slug == resolved.slug && st.chapters.size < 2) {
+                    st.copy(
+                      chapters = extractedChapters,
+                      warmedChapterIndices = emptySet(),
+                      isChapterWarming = false,
+                    )
+                  } else st
+                }
+              }
+              if (prefs.youtubeSyncWriteEnabled && youtubeClient.sessionManager.isAccountLinked()) {
+                lastWatchtimePingAtMs = System.currentTimeMillis()
+                youtubeClient.innerTube.pingWatchTimeStats(
+                  videoId = ytId,
+                  positionSec = resumePos / 1000L,
+                  durationSec = (authorDurMs / 1000L).coerceAtLeast(1L),
+                  isInitialPlayback = true,
+                  isPlaying = true,
+                )
+              }
+            }
+          }
+
+          // 3. Reactive wait for STEADY_C (>=10s buffered ahead) before heavy prewarm / DL
+          startupGate.stateFlow.first {
+            !isActive || myGen != playGeneration || startupGate.canRunWaveC(myGen)
           }
           if (!isActive || myGen != playGeneration) return@launch
 
@@ -2684,18 +2780,23 @@ class PlayerController(
           if (mediaResult.sourceLabel == "STREAMING") {
             scope.launch(Dispatchers.IO) {
               if (myGen == playGeneration) {
-                ExoCacheProvider.prewarmCdnHost(client.httpClient, mediaResult.rawStreamUrl)
+                // Warm the REAL ExoPlayer PlaybackCdnPool ConnectionPool!
+                ExoCacheProvider.prewarmPlaybackCdnHost(
+                  mediaResult.rawStreamUrl,
+                  requestTag = PlaybackNetworkModule.TAG_PREWARM,
+                )
               }
             }
             refreshAndMaybeAutoWarmChapters(allowNetworkWarm = true)
             if (!wantVideo && !directVideoPrepared && !shouldUseDataSaver()) {
-              mediaResult.videoTracks.firstOrNull()?.let { firstVid ->
+              selectPreferredPrewarmVideo(mediaResult.videoTracks)?.let { targetVid ->
                 scope.launch(Dispatchers.IO) {
                   if (myGen == playGeneration) {
                     ExoCacheProvider.prewarmVideoHead(
-                      client.httpClient,
-                      firstVid.streamUrl,
-                      firstVid.indexEnd,
+                      PlaybackNetworkModule.playbackHttpClient,
+                      targetVid.streamUrl,
+                      targetVid.indexEnd,
+                      requestTag = PlaybackNetworkModule.TAG_PREWARM,
                     )
                   }
                 }
@@ -2837,31 +2938,34 @@ class PlayerController(
         else "$baseKey:b${fastRung.bitrateBps / 1000}"
       ExoCacheProvider.prewarmEpisodeAtPosition(
         context = context,
-        okHttpClient = client.httpClient,
+        okHttpClient = PlaybackNetworkModule.playbackHttpClient,
         url = fastRung.streamUrl,
         cacheKey = fastKey,
         positionMs = 0L,
         durationMs = dur,
         bitrateBps = fastRung.bitrateBps,
         indexEnd = fastRung.indexEnd,
+        requestTag = PlaybackNetworkModule.TAG_PREWARM,
       )
       ExoCacheProvider.prewarmInitAndIndex(
         context = context,
-        okHttpClient = client.httpClient,
+        okHttpClient = PlaybackNetworkModule.playbackHttpClient,
         url = track.streamUrl,
         cacheKey = baseKey,
         indexEnd = track.indexEnd,
+        requestTag = PlaybackNetworkModule.TAG_PREWARM,
       )
     } else {
       ExoCacheProvider.prewarmEpisodeAtPosition(
         context = context,
-        okHttpClient = client.httpClient,
+        okHttpClient = PlaybackNetworkModule.playbackHttpClient,
         url = track.streamUrl,
         cacheKey = baseKey,
         positionMs = savedPosMs,
         durationMs = dur,
         bitrateBps = track.bitrateBps,
         indexEnd = track.indexEnd,
+        requestTag = PlaybackNetworkModule.TAG_PREWARM,
       )
     }
   }
@@ -2921,6 +3025,8 @@ class PlayerController(
   @OptIn(UnstableApi::class)
   fun prewarmEpisodesBatch(episodes: List<DiscourseEpisode>, maxCount: Int = 3) {
     if (episodes.isEmpty() || prefs.offlineModeEnabled) return
+    // Yield completely while an active playback tap is resolving, preparing, or building buffer.
+    if (!startupGate.canRunSpeculativePrewarm()) return
     val targets =
       episodes
         .distinctBy { it.slug }
@@ -2933,7 +3039,7 @@ class PlayerController(
         val dataSaver = shouldUseDataSaver()
         ExoCacheProvider.setSaverPacketMode(dataSaver)
         targets.forEach { ep ->
-          if (!isActive) return@launch
+          if (!isActive || !startupGate.canRunSpeculativePrewarm()) return@launch
           runCatching {
             val savedPos = dao.getProgress(ep.slug)?.takeIf { !it.isCompleted }?.positionMs ?: 0L
             val isYt =
@@ -2943,6 +3049,7 @@ class PlayerController(
             if (isYt) {
               val ytRef = ep.audioUrl.ifBlank { ep.slug }
               val tracks = youtubeClient.resolveAudioTracks(ytRef, dataSaver = dataSaver)
+              if (!startupGate.canRunSpeculativePrewarm()) return@launch
               val first = tracks.firstOrNull() ?: return@runCatching
               val ytId =
                 ep.slug
@@ -2954,13 +3061,13 @@ class PlayerController(
               val key = "ytv_t:$ytId:${first.trackKey}"
               prewarmYouTubeAudioFastStart(ep, first, key, savedPos, dataSaver)
               val vTracks = youtubeClient.getCachedVideoTracks(ep.slug)
-              val fastStartVid =
-                vTracks.minByOrNull { it.height } ?: vTracks.firstOrNull()
+              val fastStartVid = selectPreferredPrewarmVideo(vTracks)
               if (fastStartVid != null) {
                 ExoCacheProvider.prewarmVideoHead(
-                  client.httpClient,
+                  PlaybackNetworkModule.playbackHttpClient,
                   fastStartVid.streamUrl,
                   fastStartVid.indexEnd,
+                  requestTag = PlaybackNetworkModule.TAG_PREWARM,
                 )
               }
             } else {
@@ -2971,12 +3078,13 @@ class PlayerController(
               if (resolved.audioUrl.isNotBlank()) {
                 ExoCacheProvider.prewarmEpisodeAtPosition(
                   context = context,
-                  okHttpClient = client.httpClient,
+                  okHttpClient = PlaybackNetworkModule.playbackHttpClient,
                   url = resolved.audioUrl.trim().replace(" ", "%20"),
                   cacheKey = "osho:${resolved.slug}",
                   positionMs = savedPos,
                   durationMs = resolved.durationMs,
                   bitrateBps = 128_000,
+                  requestTag = PlaybackNetworkModule.TAG_PREWARM,
                 )
               }
             }
@@ -3004,19 +3112,31 @@ class PlayerController(
           val nextMedia = resolveEpisodeMedia(gaplessTarget, fetchProgress = false)
           if (nextMedia != null) {
             if (nextMedia.sourceLabel == "STREAMING") {
-              val estDur =
-                nextMedia.episode.durationMs.takeIf { it > 0L }
-                  ?: (nextMedia.activeTrack?.durationMs ?: 0L)
-              ExoCacheProvider.prewarmEpisodeAtPosition(
-                context = context,
-                okHttpClient = client.httpClient,
-                url = nextMedia.rawStreamUrl,
-                cacheKey = nextMedia.cacheKey,
-                positionMs = 0L,
-                durationMs = estDur,
-                bitrateBps = nextMedia.activeTrack?.bitrateBps ?: 128_000,
-                indexEnd = nextMedia.activeTrack?.indexEnd ?: -1,
-              )
+              val nextTrack = nextMedia.activeTrack
+              if (isYouTubeEpisode(nextMedia.episode) && nextTrack != null) {
+                prewarmYouTubeAudioFastStart(
+                  episode = nextMedia.episode,
+                  track = nextTrack,
+                  baseKey = nextMedia.cacheKey,
+                  savedPosMs = 0L,
+                  dataSaver = shouldUseDataSaver(),
+                )
+              } else {
+                val estDur =
+                  nextMedia.episode.durationMs.takeIf { it > 0L }
+                    ?: (nextTrack?.durationMs ?: 0L)
+                ExoCacheProvider.prewarmEpisodeAtPosition(
+                  context = context,
+                  okHttpClient = PlaybackNetworkModule.playbackHttpClient,
+                  url = nextMedia.rawStreamUrl,
+                  cacheKey = nextMedia.cacheKey,
+                  positionMs = 0L,
+                  durationMs = estDur,
+                  bitrateBps = nextTrack?.bitrateBps ?: 128_000,
+                  indexEnd = nextTrack?.indexEnd ?: -1,
+                  requestTag = PlaybackNetworkModule.TAG_PREWARM,
+                )
+              }
             }
             if (
               nextEp != null &&
@@ -3046,11 +3166,12 @@ class PlayerController(
                 mc.addMediaItem(nextMedia.mediaItem)
               }
             }
-            nextMedia.videoTracks.firstOrNull()?.let { firstVid ->
+            selectPreferredPrewarmVideo(nextMedia.videoTracks)?.let { targetVid ->
               ExoCacheProvider.prewarmVideoHead(
-                client.httpClient,
-                firstVid.streamUrl,
-                firstVid.indexEnd,
+                PlaybackNetworkModule.playbackHttpClient,
+                targetVid.streamUrl,
+                targetVid.indexEnd,
+                requestTag = PlaybackNetworkModule.TAG_PREWARM,
               )
             }
           }
@@ -4620,9 +4741,39 @@ class PlayerController(
     }
   }
 
+  private fun currentAbrNetworkClass(): AdaptiveAbrPolicy.NetworkClass {
+    if (shouldUseDataSaver()) return AdaptiveAbrPolicy.NetworkClass.DATA_SAVER
+    return if (isWifiConnected()) AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED
+    else AdaptiveAbrPolicy.NetworkClass.CELLULAR_FAST
+  }
+
+  private fun currentAbrEstimateBps(netClass: AdaptiveAbrPolicy.NetworkClass): Long =
+    AdaptiveAbrPolicy.estimateInitialBitrateBps(
+      networkClass = netClass,
+      persistedEmaBps =
+        if (netClass == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
+          prefs.lastWifiBandwidthBps
+        } else {
+          prefs.lastCellularBandwidthBps
+        },
+    )
+
+  private fun selectPreferredPrewarmVideo(tracks: List<VideoTrackOption>): VideoTrackOption? {
+    val netClass = currentAbrNetworkClass()
+    val estBps = currentAbrEstimateBps(netClass)
+    return AdaptiveAbrPolicy.selectStartupPrewarmTrack(
+      videoTracks = tracks,
+      networkClass = netClass,
+      estimatedBitrateBps = estBps,
+      userCapHeight = _uiState.value.selectedVideoMaxHeight,
+    )
+  }
+
   private fun effectiveVideoMaxHeight(requestedCap: Int): Int {
     if (requestedCap > 0) return requestedCap
-    return if (shouldUseDataSaver()) 480 else 1080
+    val dm = context.resources.displayMetrics
+    val shortSidePx = minOf(dm.widthPixels, dm.heightPixels)
+    return AdaptiveAbrPolicy.computeAutoMaxVideoHeight(currentAbrNetworkClass(), shortSidePx)
   }
 
   private fun sendVideoModeCommand(
@@ -4642,6 +4793,9 @@ class PlayerController(
         putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, maxHeight)
         putBoolean(OshoPlaybackService.ARG_REOPEN_OFFLOAD, reopenOffload)
         putBoolean(OshoPlaybackService.ARG_PIN_EXACT_VIDEO, pinExact)
+        _uiState.value.currentEpisode?.slug?.takeIf { it.isNotBlank() }?.let {
+          putString(OshoPlaybackService.ARG_MEDIA_ID, it)
+        }
       }
     videoModeCmdJob?.cancel()
     videoModeCmdJob =
@@ -4666,6 +4820,9 @@ class PlayerController(
         putInt(OshoPlaybackService.ARG_VIDEO_HEIGHT, maxHeight)
         putBoolean(OshoPlaybackService.ARG_REOPEN_OFFLOAD, reopenOffload)
         putBoolean(OshoPlaybackService.ARG_PIN_EXACT_VIDEO, pinExact)
+        _uiState.value.currentEpisode?.slug?.takeIf { it.isNotBlank() }?.let {
+          putString(OshoPlaybackService.ARG_MEDIA_ID, it)
+        }
       }
     runCatching {
       val res =
@@ -4749,17 +4906,13 @@ class PlayerController(
     val hasPoTokenRestrictedCachedUrl =
       YouTubeStreamResolver.isPoTokenGatedClientUrl(existingAudioUrl) ||
         existingVideoList.any { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
-    val playerHasVideoTrack =
-      OshoPlaybackService.activeExoPlayer
-        ?.takeIf { it.currentMediaItem?.mediaId == ep.slug }
-        ?.currentTracks
-        ?.groups
-        ?.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO } == true
+    // Fast zero-reload path: whenever dual-MPD / MergingMediaSource is already loaded for this
+    // episode (even if ExoPlayer is still finishing MPD manifest parse), simply toggle the video
+    // track without tearing down AudioTrack or running blocking HTTP probes!
     if (
       !videoUrlNearExpiry &&
         !hasPoTokenRestrictedCachedUrl &&
-        dualMpdLoadedSlugs.contains(ep.slug) &&
-        playerHasVideoTrack
+        dualMpdLoadedSlugs.contains(ep.slug)
     ) {
       _uiState.update { it.copy(isVideoMode = true) }
       sendVideoModeCommand(enabled = true, maxHeight = effectiveCap, reopenOffload = false)
@@ -4854,47 +5007,50 @@ class PlayerController(
             }
           }
 
-          // Preflight verify candidate video & audio byte range at the active resume position
-          // while Audio continues playing uninterrupted; if 403/expired, refresh via cipher path.
-          val probePosMs = maxOf(controller?.currentPosition ?: 0L, currentPositionMs)
-          val probeVidCandidate =
-            vidTracks.firstOrNull { effectiveCap == 0 || it.height <= effectiveCap }
-              ?: vidTracks.firstOrNull()
-          val probeAudCandidate = audioTrack
-          val probeOffsetV =
-            if (probePosMs > 5_000L && probeVidCandidate != null) {
-              ((probePosMs / 1000L) * (probeVidCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
-            } else 0L
-          val probeOffsetA =
-            if (probePosMs > 5_000L && probeAudCandidate != null) {
-              ((probePosMs / 1000L) * (probeAudCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
-            } else 0L
-          val probeOk =
-            if (probeVidCandidate != null && probeAudCandidate != null) {
-              coroutineScope {
-                val vidOkDeferred = async {
-                  probeStreamRangePlayable(probeVidCandidate.streamUrl, probeOffsetV)
+          // Only probe range playability when URLs are near expiry or PoToken-gated — otherwise
+          // skip the 2x 3s blocking round-trips and let ExoPlayer's fastFailoverPolicy recover
+          // any unexpected 403/404 in <150ms.
+          if ((videoUrlNearExpiry || hasPoTokenRestrictedCachedUrl) && audioTrack != null) {
+            val probePosMs = maxOf(controller?.currentPosition ?: 0L, currentPositionMs)
+            val probeVidCandidate =
+              vidTracks.firstOrNull { effectiveCap == 0 || it.height <= effectiveCap }
+                ?: vidTracks.firstOrNull()
+            val probeAudCandidate = audioTrack
+            val probeOffsetV =
+              if (probePosMs > 5_000L && probeVidCandidate != null) {
+                ((probePosMs / 1000L) * (probeVidCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
+              } else 0L
+            val probeOffsetA =
+              if (probePosMs > 5_000L && probeAudCandidate != null) {
+                ((probePosMs / 1000L) * (probeAudCandidate.bitrateBps / 8L)).coerceAtLeast(1024L)
+              } else 0L
+            val probeOk =
+              if (probeVidCandidate != null && probeAudCandidate != null) {
+                coroutineScope {
+                  val vidOkDeferred = async {
+                    probeStreamRangePlayable(probeVidCandidate.streamUrl, probeOffsetV)
+                  }
+                  val audOkDeferred = async {
+                    probeStreamRangePlayable(probeAudCandidate.streamUrl, probeOffsetA)
+                  }
+                  vidOkDeferred.await() && audOkDeferred.await()
                 }
-                val audOkDeferred = async {
-                  probeStreamRangePlayable(probeAudCandidate.streamUrl, probeOffsetA)
-                }
-                vidOkDeferred.await() && audOkDeferred.await()
-              }
-            } else false
+              } else false
 
-          if (!probeOk && audioTrack != null) {
-            val forcedBundle =
-              withContext(Dispatchers.IO) {
-                youtubeClient.resolveFreshPlaybackBundle(
-                  videoIdOrSlug = ytRef,
-                  dataSaver = shouldUseDataSaver(),
-                  preferredTrackKey = audioTrack?.trackKey,
-                  preferWebCipher = true,
-                )
-              }
-            if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
-            if (forcedBundle.videoTracks.isNotEmpty()) vidTracks = forcedBundle.videoTracks
-            if (forcedBundle.audioTrack != null) audioTrack = forcedBundle.audioTrack
+            if (!probeOk) {
+              val forcedBundle =
+                withContext(Dispatchers.IO) {
+                  youtubeClient.resolveFreshPlaybackBundle(
+                    videoIdOrSlug = ytRef,
+                    dataSaver = shouldUseDataSaver(),
+                    preferredTrackKey = audioTrack?.trackKey,
+                    preferWebCipher = true,
+                  )
+                }
+              if (_uiState.value.currentEpisode?.slug != ep.slug) return@launch
+              if (forcedBundle.videoTracks.isNotEmpty()) vidTracks = forcedBundle.videoTracks
+              if (forcedBundle.audioTrack != null) audioTrack = forcedBundle.audioTrack
+            }
           }
 
           if (audioTrack != null) {

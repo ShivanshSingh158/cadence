@@ -72,8 +72,10 @@ data class CadenceWindowMetrics(
   val widthDp: Int,
   val heightDp: Int,
   val isTablet: Boolean,
+  val isLandscape: Boolean,
   val useNavigationRail: Boolean,
   val useTwoPane: Boolean,
+  val useTabletSplitPlayer: Boolean,
   val gridColumns: Int,
   val bookGridColumns: Int,
   val sheetGridColumns: Int,
@@ -89,23 +91,28 @@ fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
   val cfg = LocalConfiguration.current
   val widthDp = cfg.screenWidthDp
   val heightDp = cfg.screenHeightDp
-  return remember(widthDp, heightDp) {
+  val smallestWidthDp = cfg.smallestScreenWidthDp
+  return remember(widthDp, heightDp, smallestWidthDp) {
     val widthClass =
       when {
         widthDp >= 840 -> CadenceWindowWidthClass.EXPANDED
         widthDp >= 600 -> CadenceWindowWidthClass.MEDIUM
         else -> CadenceWindowWidthClass.COMPACT
       }
-    val isTablet = widthDp >= 600
-    val useRail = widthDp >= 720 || (widthDp >= 600 && widthDp > heightDp)
+    val isLandscape = widthDp > heightDp
+    val isTablet = if (smallestWidthDp > 0) smallestWidthDp >= 600 else widthDp >= 600
+    val useRail = widthDp >= 720 || (widthDp >= 600 && isLandscape)
     val useTwoPane = widthDp >= 840 || (widthDp >= 720 && widthDp > heightDp + 80)
+    val useTabletSplitPlayer = isTablet && (widthDp >= 720 || isLandscape)
     CadenceWindowMetrics(
       widthClass = widthClass,
       widthDp = widthDp,
       heightDp = heightDp,
       isTablet = isTablet,
+      isLandscape = isLandscape,
       useNavigationRail = useRail,
       useTwoPane = useTwoPane,
+      useTabletSplitPlayer = useTabletSplitPlayer,
       gridColumns =
         when (widthClass) {
           CadenceWindowWidthClass.EXPANDED -> 4

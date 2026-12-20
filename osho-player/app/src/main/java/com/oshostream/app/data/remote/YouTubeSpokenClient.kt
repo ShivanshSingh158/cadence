@@ -211,6 +211,9 @@ data class EpisodeAboutMetadata(
 data class PlaybackStreamBundle(
   val audioTrack: AudioTrackOption? = null,
   val videoTracks: List<VideoTrackOption> = emptyList(),
+  val audioTracks: List<AudioTrackOption> = emptyList(),
+  val winnerSource: String = "unknown",
+  val needsUnthrottledUpgrade: Boolean = false,
 )
 
 data class CuratedAudiobookEntry(
@@ -274,10 +277,16 @@ class YouTubeSpokenClient(
   private val dao: OshoDao? = null,
   private val diskCache: LruDiskCache? = null,
   private val appContext: Context? = null,
+  private val criticalHttpClient: OkHttpClient = httpClient,
 ) {
 
   val sessionManager = InnerTubeSessionManager(httpClient, appContext)
-  val innerTube = InnerTubeClient(httpClient, sessionManager)
+  val innerTube =
+    InnerTubeClient(
+      httpClient = httpClient,
+      sessionManager = sessionManager,
+      criticalHttpClient = criticalHttpClient,
+    )
 
   private val graphIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val jsonCodec = Json {
@@ -380,6 +389,8 @@ class YouTubeSpokenClient(
   private val richSearchPageLruCache =
     ConcurrentHashMap<String, Pair<YouTubeSearchPageResult, Long>>()
   private val inFlightStreamInfo = ConcurrentHashMap<String, CompletableDeferred<StreamInfo>>()
+  private val inFlightMetaStreamInfo = ConcurrentHashMap<String, CompletableDeferred<StreamInfo>>()
+  private val lastStreamWinnerByVideoId = ConcurrentHashMap<String, String>()
 
   companion object {
     private const val MIN_SPOKEN_SECONDS = 360L // 6 minutes: minimum spoken segment
@@ -1312,8 +1323,9 @@ class YouTubeSpokenClient(
     internal fun extractVideoTrackOptions(
       videoOnlyStreams: List<VideoStream>,
       durationMs: Long = 0L,
+      include240p: Boolean = false,
     ): List<VideoTrackOption> {
-      val valid =
+      val baseValid =
         videoOnlyStreams.filter { vs ->
           !vs.content.isNullOrBlank() &&
             vs.height in 240..2160 &&
@@ -1322,6 +1334,9 @@ class YouTubeSpokenClient(
             vs.indexStart > vs.initEnd &&
             vs.indexEnd > vs.indexStart
         }
+      val valid =
+        if (include240p) baseValid
+        else baseValid.filter { it.height >= 360 }.ifEmpty { baseValid }
       if (valid.isEmpty()) return emptyList()
 
       fun toTrackOption(best: VideoStream, forceWebm: Boolean): VideoTrackOption {
@@ -1417,11 +1432,9 @@ class YouTubeSpokenClient(
 
   fun warmupInBackground() {
     graphIoScope.launch {
+      // Only initialize NewPipe on IO; never auto-mint BotGuard poToken via WebView at startup
+      // because cold-starting Chromium on Looper.getMainLooper() causes multi-second UI freezes.
       runCatching { ensureInit() }
-      kotlinx.coroutines.delay(2_800L)
-      if (sessionManager.getCachedPoToken() == null) {
-        runCatching { sessionManager.getOrMintPoToken() }
-      }
     }
   }
 
@@ -1638,11 +1651,12 @@ class YouTubeSpokenClient(
     videoId: String,
     preserveExistingStreams: Boolean = false,
   ): StreamInfo {
-    inFlightStreamInfo[videoId]?.let { existing ->
+    val flightMap = if (preserveExistingStreams) inFlightMetaStreamInfo else inFlightStreamInfo
+    flightMap[videoId]?.let { existing ->
       return existing.await()
     }
     val created = CompletableDeferred<StreamInfo>()
-    val raced = inFlightStreamInfo.putIfAbsent(videoId, created)
+    val raced = flightMap.putIfAbsent(videoId, created)
     if (raced != null) {
       return raced.await()
     }
@@ -1651,13 +1665,16 @@ class YouTubeSpokenClient(
       val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
       cacheAboutFromStreamInfo(videoId, info)
       warmCachesFromStreamInfo(videoId, info, preserveExistingStreams = preserveExistingStreams)
+      if (!preserveExistingStreams) {
+        lastStreamWinnerByVideoId[videoId] = "NEWPIPE"
+      }
       created.complete(info)
       return info
     } catch (t: Throwable) {
       created.completeExceptionally(t)
       throw t
     } finally {
-      inFlightStreamInfo.remove(videoId, created)
+      flightMap.remove(videoId, created)
     }
   }
 
@@ -6675,10 +6692,283 @@ class YouTubeSpokenClient(
       videoTracksCache[videoId]?.first.orEmpty()
     }
 
+  fun getCachedAudioTracks(
+    videoIdOrSlug: String,
+    dataSaver: Boolean = false,
+  ): List<AudioTrackOption> {
+    val videoId = resolveCleanVideoId(videoIdOrSlug)
+    val modeSuffix = if (dataSaver) "ds" else "hq"
+    val cached = audioTracksCache["${videoId}_tracks_$modeSuffix"] ?: return emptyList()
+    return if (System.currentTimeMillis() < cached.second) {
+      cached.first.filter { it.streamUrl.startsWith("http", ignoreCase = true) }
+    } else emptyList()
+  }
+
+  /**
+   * Low-latency hedged resolver for user tap-to-play:
+   * - Checks memory/disk caches first (0 network round-trips).
+   * - On cold miss, races direct InnerTube (`/player` on [criticalHttpClient] with ZERO blocking
+   *   on PoToken minting or `base.js` compile) against NewPipe (`VISIONOS`/`WEB` unthrottled)
+   *   after a short hedge delay so whichever responds first wins immediately.
+   * - Returns BOTH audio AND video tracks atomically from the single winning response.
+   * - If an un-PoTokened native URL (`ANDROID_VR`/`IOS`) wins, marks `needsUnthrottledUpgrade=true`
+   *   so `PlayerController` silently refreshes to an unthrottled URL in `STEADY_B`.
+   */
+  suspend fun resolvePlaybackBundleHedged(
+    videoIdOrSlug: String,
+    dataSaver: Boolean = false,
+    forceRefresh: Boolean = false,
+    preferredTrackKey: String? = null,
+    preferWebCipher: Boolean = false,
+    hedgeDelayMs: Long = 250L,
+  ): PlaybackStreamBundle =
+    withContext(Dispatchers.IO) {
+      val videoId = resolveCleanVideoId(videoIdOrSlug)
+      val now = System.currentTimeMillis()
+      val modeSuffix = if (dataSaver) "ds" else "hq"
+      val cacheKey = "${videoId}_tracks_$modeSuffix"
+
+      if (forceRefresh) {
+        audioTracksCache.remove("${videoId}_tracks_hq")
+        audioTracksCache.remove("${videoId}_tracks_ds")
+        videoTracksCache.remove(videoId)
+        inFlightStreamInfo.remove(videoId)
+        diskCache?.let { dc ->
+          runCatching {
+            dc.remove("stream_bundle:${videoId}_hq")
+            dc.remove("stream_bundle:${videoId}_ds")
+          }
+        }
+      } else {
+        val memTracks = getCachedAudioTracks(videoId, dataSaver)
+        val memVids = getCachedVideoTracks(videoId)
+        val memPoTGated =
+          memTracks.isNotEmpty() &&
+            memTracks.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
+        if (memTracks.isNotEmpty() && !memPoTGated) {
+          val picked =
+            preferredTrackKey?.let { pk -> memTracks.firstOrNull { it.trackKey == pk } }
+              ?: memTracks.firstOrNull()
+          return@withContext PlaybackStreamBundle(
+            audioTrack = picked,
+            videoTracks = memVids,
+            audioTracks = memTracks,
+            winnerSource = "mem_cache",
+            needsUnthrottledUpgrade = false,
+          )
+        }
+        diskCache
+          ?.getIfFresh<CachedExtractedStreams>(
+            "stream_bundle:${videoId}_$modeSuffix",
+            STREAM_CACHE_TTL_MS,
+          )
+          ?.takeIf { bundle ->
+            now < bundle.expiresAtMs &&
+              bundle.tracks.any {
+                it.streamUrl.startsWith("http", ignoreCase = true) &&
+                  !YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl)
+              }
+          }
+          ?.let { diskBundle ->
+            val validDisk =
+              diskBundle.tracks.filter { it.streamUrl.startsWith("http", ignoreCase = true) }
+            audioTracksCache[cacheKey] = validDisk to diskBundle.expiresAtMs
+            if (diskBundle.videoTracks.isNotEmpty()) {
+              videoTracksCache[videoId] = diskBundle.videoTracks to diskBundle.expiresAtMs
+            }
+            val picked =
+              preferredTrackKey?.let { pk -> validDisk.firstOrNull { it.trackKey == pk } }
+                ?: validDisk.firstOrNull()
+            return@withContext PlaybackStreamBundle(
+              audioTrack = picked,
+              videoTracks = diskBundle.videoTracks,
+              audioTracks = validDisk,
+              winnerSource = "disk_cache",
+              needsUnthrottledUpgrade = false,
+            )
+          }
+      }
+
+      val hasDirectPoTOrAuth =
+        sessionManager.isAccountLinked() || !sessionManager.getCachedPoToken(videoId).isNullOrBlank()
+      // Un-PoTokened ANDROID_VR/IOS URLs return HTTP 403 past the head window across audio & video
+      // rungs, so when unlinked without a cached PoToken, always prefer unthrottled NewPipe first
+      // and only hedge InnerTube after a longer grace delay.
+      val startNewPipeFirst = preferWebCipher || !hasDirectPoTOrAuth
+      val effectiveHedgeDelayMs = if (startNewPipeFirst) maxOf(hedgeDelayMs, 1_500L) else hedgeDelayMs
+      val winner = CompletableDeferred<PlaybackStreamBundle?>()
+
+      // Launch hedged lanes on graphIoScope (NOT structured coroutineScope) so the exact
+      // millisecond the faster lane wins, tap-to-play returns immediately without waiting for
+      // a slower blocking OkHttp/NewPipe read on the losing lane to unwind.
+      val jobA =
+        graphIoScope.launch {
+          if (startNewPipeFirst) {
+            runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
+            val tracks = getCachedAudioTracks(videoId, dataSaver)
+            if (tracks.isNotEmpty()) {
+              val picked =
+                preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
+                  ?: tracks.firstOrNull()
+              winner.complete(
+                PlaybackStreamBundle(
+                  audioTrack = picked,
+                  videoTracks = getCachedVideoTracks(videoId),
+                  audioTracks = tracks,
+                  winnerSource = "NEWPIPE",
+                  needsUnthrottledUpgrade = false,
+                )
+              )
+            }
+          } else {
+            val ok =
+              runCatching {
+                  fetchAndWarmViaMultiClientInnerTube(
+                    videoId = videoId,
+                    useCriticalClient = true,
+                    allowBlockingPoToken = false,
+                    allowBlockingSts = false,
+                    fastNativeOnly = false,
+                  )
+                }
+                .getOrDefault(false)
+            if (ok) {
+              val tracks = getCachedAudioTracks(videoId, dataSaver)
+              if (tracks.isNotEmpty()) {
+                val picked =
+                  preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
+                    ?: tracks.firstOrNull()
+                val needsUpgrade =
+                  picked != null &&
+                    YouTubeStreamResolver.isPoTokenGatedClientUrl(picked.streamUrl)
+                winner.complete(
+                  PlaybackStreamBundle(
+                    audioTrack = picked,
+                    videoTracks = getCachedVideoTracks(videoId),
+                    audioTracks = tracks,
+                    winnerSource = innerTube.getLastPlayerWinner(videoId) ?: "INNERTUBE",
+                    needsUnthrottledUpgrade = needsUpgrade,
+                  )
+                )
+              }
+            }
+          }
+        }
+
+      val jobB =
+        graphIoScope.launch {
+          kotlinx.coroutines.delay(effectiveHedgeDelayMs.coerceIn(100L, 2_500L))
+          if (winner.isCompleted) return@launch
+          if (startNewPipeFirst) {
+            val ok =
+              runCatching {
+                  fetchAndWarmViaMultiClientInnerTube(
+                    videoId = videoId,
+                    useCriticalClient = true,
+                    allowBlockingPoToken = false,
+                    allowBlockingSts = false,
+                    fastNativeOnly = false,
+                  )
+                }
+                .getOrDefault(false)
+            if (ok) {
+              val tracks = getCachedAudioTracks(videoId, dataSaver)
+              if (tracks.isNotEmpty()) {
+                val picked =
+                  preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
+                    ?: tracks.firstOrNull()
+                val needsUpgrade =
+                  picked != null &&
+                    YouTubeStreamResolver.isPoTokenGatedClientUrl(picked.streamUrl)
+                winner.complete(
+                  PlaybackStreamBundle(
+                    audioTrack = picked,
+                    videoTracks = getCachedVideoTracks(videoId),
+                    audioTracks = tracks,
+                    winnerSource = "${innerTube.getLastPlayerWinner(videoId) ?: "INNERTUBE"}_hedge",
+                    needsUnthrottledUpgrade = needsUpgrade,
+                  )
+                )
+              }
+            }
+          } else {
+            runCatching { fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = false) }
+            val tracks = getCachedAudioTracks(videoId, dataSaver)
+            if (tracks.isNotEmpty()) {
+              val picked =
+                preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
+                  ?: tracks.firstOrNull()
+              winner.complete(
+                PlaybackStreamBundle(
+                  audioTrack = picked,
+                  videoTracks = getCachedVideoTracks(videoId),
+                  audioTracks = tracks,
+                  winnerSource = "NEWPIPE_hedge",
+                  needsUnthrottledUpgrade = false,
+                )
+              )
+            }
+          }
+        }
+
+      val jobFallbackWatcher =
+        graphIoScope.launch {
+          jobA.join()
+          jobB.join()
+          if (!winner.isCompleted) {
+            val ok =
+              runCatching {
+                  fetchAndWarmViaMultiClientInnerTube(
+                    videoId = videoId,
+                    useCriticalClient = true,
+                    allowBlockingPoToken = false,
+                    allowBlockingSts = false,
+                    fastNativeOnly = false,
+                  )
+                }
+                .getOrDefault(false)
+            val tracks = if (ok) getCachedAudioTracks(videoId, dataSaver) else emptyList()
+            if (tracks.isNotEmpty()) {
+              val picked =
+                preferredTrackKey?.let { pk -> tracks.firstOrNull { it.trackKey == pk } }
+                  ?: tracks.firstOrNull()
+              winner.complete(
+                PlaybackStreamBundle(
+                  audioTrack = picked,
+                  videoTracks = getCachedVideoTracks(videoId),
+                  audioTracks = tracks,
+                  winnerSource = "${innerTube.getLastPlayerWinner(videoId) ?: "INNERTUBE"}_fallback",
+                  needsUnthrottledUpgrade =
+                    picked != null &&
+                      YouTubeStreamResolver.isPoTokenGatedClientUrl(picked.streamUrl),
+                )
+              )
+            } else {
+              winner.complete(null)
+            }
+          }
+        }
+
+      val resolved =
+        try {
+          withTimeoutOrNull(8_000L) { winner.await() }
+        } finally {
+          jobA.cancel()
+          jobB.cancel()
+          jobFallbackWatcher.cancel()
+        }
+      resolved
+        ?: throw IllegalStateException(
+          "No playable audio stream found for $videoId" +
+            (innerTube.getLastPlayerFailureReason(videoId)?.let { " ($it)" }.orEmpty())
+        )
+    }
+
   /**
    * Atomically refreshes BOTH fresh audio & video streams for fast error recovery in <1s,
    * prioritizing unthrottled ciphered streams (NewPipe `VISIONOS`/`WEB`) when PoToken is absent so
    * mid-stream seeks and Audio -> Video switches never hit 403 past the initial byte window.
+   * Never wipes newly resolved audio tracks when checking video availability.
    */
   suspend fun resolveFreshPlaybackBundle(
     videoIdOrSlug: String,
@@ -6691,40 +6981,22 @@ class YouTubeSpokenClient(
       val effectivePreferCipher =
         preferWebCipher ||
           (!sessionManager.isAccountLinked() && sessionManager.getCachedPoToken(videoId).isNullOrBlank())
-      val tracks =
+      val firstBundle =
         runCatching {
-            resolveAudioTracks(
+            resolvePlaybackBundleHedged(
               videoIdOrSlug = videoIdOrSlug,
               dataSaver = dataSaver,
               forceRefresh = true,
-              preferLegacyFallbackFirst = effectivePreferCipher,
+              preferredTrackKey = preferredTrackKey,
+              preferWebCipher = effectivePreferCipher,
+              hedgeDelayMs = 200L,
             )
           }
-          .getOrDefault(emptyList())
-      val audio =
-        if (!preferredTrackKey.isNullOrBlank()) {
-          tracks.firstOrNull { it.trackKey == preferredTrackKey } ?: tracks.firstOrNull()
-        } else {
-          tracks.firstOrNull()
-        }
-      val warmedVideos = getCachedVideoTracks(videoIdOrSlug)
-      val warmedNeedRefresh =
-        warmedVideos.isEmpty() ||
-          warmedVideos.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
-      val videos =
-        if (!warmedNeedRefresh) {
-          warmedVideos
-        } else {
-          runCatching {
-              resolveVideoTracks(
-                videoIdOrSlug = videoIdOrSlug,
-                forceRefresh = true,
-                preferLegacyFallbackFirst = effectivePreferCipher,
-              )
-            }
-            .getOrDefault(emptyList())
-        }
-      PlaybackStreamBundle(audioTrack = audio, videoTracks = videos)
+          .getOrNull()
+      if (firstBundle != null && firstBundle.audioTrack != null) {
+        return@withContext firstBundle
+      }
+      PlaybackStreamBundle(audioTrack = null, videoTracks = getCachedVideoTracks(videoIdOrSlug))
     }
 
   suspend fun resolveMuxedVideoStreamUrl(videoIdOrSlug: String): String? =
@@ -7961,7 +8233,7 @@ class YouTubeSpokenClient(
       val baseMeta =
         existingMeta
           ?: run {
-            val streamInfo = fetchStreamInfoSingleFlight(videoId)
+            val streamInfo = fetchStreamInfoSingleFlight(videoId, preserveExistingStreams = true)
             videoAboutCache[videoId] ?: cacheAboutFromStreamInfo(videoId, streamInfo)
           }
 
@@ -8239,11 +8511,24 @@ class YouTubeSpokenClient(
   // Direct Multi-Client InnerTube Integration (Tier 1 -> Tier 4)
   // =========================================================================
 
-  private suspend fun fetchAndWarmViaMultiClientInnerTube(videoId: String): Boolean =
+  private suspend fun fetchAndWarmViaMultiClientInnerTube(
+    videoId: String,
+    useCriticalClient: Boolean = false,
+    allowBlockingPoToken: Boolean = true,
+    allowBlockingSts: Boolean = true,
+    fastNativeOnly: Boolean = false,
+  ): Boolean =
     withContext(Dispatchers.IO) {
       val useAuth = sessionManager.isAccountLinked() && (prefs?.youtubeSyncReadEnabled != false)
       val res =
-        innerTube.fetchPlayerWithFallback(videoId = videoId, useAuthCookies = useAuth)
+        innerTube.fetchPlayerWithFallback(
+          videoId = videoId,
+          useAuthCookies = useAuth,
+          useCriticalClient = useCriticalClient,
+          allowBlockingPoToken = allowBlockingPoToken,
+          allowBlockingSts = allowBlockingSts,
+          fastNativeOnly = fastNativeOnly,
+        )
           ?: return@withContext false
       val now = System.currentTimeMillis()
       val firstAudio = res.audioTracks.firstOrNull()?.streamUrl
@@ -8252,9 +8537,13 @@ class YouTubeSpokenClient(
         (firstAudio ?: firstVideo)?.let { extractExpireAtMs(it) } ?: (now + STREAM_CACHE_TTL_MS)
 
       val dsTracks = res.dataSaverAudioTracks.ifEmpty { res.audioTracks.sortedBy { it.bitrateBps } }
+      val skipDiskPersistPoTGated =
+        res.audioTracks.isNotEmpty() &&
+          res.audioTracks.all { YouTubeStreamResolver.isPoTokenGatedClientUrl(it.streamUrl) }
       if (res.audioTracks.isNotEmpty()) {
         audioTracksCache["${videoId}_tracks_hq"] = res.audioTracks to expMs
         audioTracksCache["${videoId}_tracks_ds"] = dsTracks to expMs
+        lastStreamWinnerByVideoId[videoId] = innerTube.getLastPlayerWinner(videoId) ?: "INNERTUBE"
       }
       if (res.videoTracks.isNotEmpty()) {
         videoTracksCache[videoId] = res.videoTracks to expMs
@@ -8268,17 +8557,19 @@ class YouTubeSpokenClient(
           res.storyboardSpec,
         )
       }
-      diskCache?.let { dc ->
-        graphIoScope.launch {
-          if (res.audioTracks.isNotEmpty()) {
-            dc.put(
-              "stream_bundle:${videoId}_hq",
-              CachedExtractedStreams(res.audioTracks, res.videoTracks, expMs),
-            )
-            dc.put(
-              "stream_bundle:${videoId}_ds",
-              CachedExtractedStreams(dsTracks, res.videoTracks, expMs),
-            )
+      if (!skipDiskPersistPoTGated) {
+        diskCache?.let { dc ->
+          graphIoScope.launch {
+            if (res.audioTracks.isNotEmpty()) {
+              dc.put(
+                "stream_bundle:${videoId}_hq",
+                CachedExtractedStreams(res.audioTracks, res.videoTracks, expMs),
+              )
+              dc.put(
+                "stream_bundle:${videoId}_ds",
+                CachedExtractedStreams(dsTracks, res.videoTracks, expMs),
+              )
+            }
           }
         }
       }

@@ -53,15 +53,21 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
       )
     }
     val oshoClient: OshoWorldClient by lazy {
-      OshoWorldClient(this@OshoStreamApp, database.oshoDao(), apiHttpClient)
+      OshoWorldClient(
+        this@OshoStreamApp,
+        database.oshoDao(),
+        com.oshostream.app.player.PlaybackNetworkModule.backgroundEnrichmentHttpClient,
+      )
     }
     val youtubeClient: YouTubeSpokenClient by lazy {
       YouTubeSpokenClient(
-        oshoClient.httpClient,
-        preferences,
-        database.oshoDao(),
-        diskCache,
-        this@OshoStreamApp,
+        httpClient = oshoClient.httpClient,
+        prefs = preferences,
+        dao = database.oshoDao(),
+        diskCache = diskCache,
+        appContext = this@OshoStreamApp,
+        criticalHttpClient =
+          com.oshostream.app.player.PlaybackNetworkModule.criticalResolverHttpClient,
       )
     }
     val transcriptRepository: TranscriptRepository by lazy {
@@ -210,24 +216,9 @@ class OshoStreamApp : Application(), ImageLoaderFactory {
 
   private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-  // Dedicated OkHttp lane for YouTube/OshoWorld API + stream resolution so scrolling Coil
-  // thumbnails or speculative warmers cannot starve tap-to-play requests.
-  private val apiHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .dns(com.oshostream.app.data.remote.ResilientDns)
-      .dispatcher(
-        Dispatcher().apply {
-          maxRequests = 32
-          maxRequestsPerHost = 10
-        }
-      )
-      .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-      .retryOnConnectionFailure(true)
-      .connectTimeout(6, TimeUnit.SECONDS)
-      .readTimeout(15, TimeUnit.SECONDS)
-      .followRedirects(true)
-      .build()
-  }
+  // Kept for backward compatibility; core lanes live in PlaybackNetworkModule.
+  private val apiHttpClient: OkHttpClient
+    get() = com.oshostream.app.player.PlaybackNetworkModule.backgroundEnrichmentHttpClient
 
   private val imageHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()

@@ -110,11 +110,39 @@ class OshoPlaybackService : MediaLibraryService() {
   private var preloadManager: DefaultPreloadManager? = null
   private var videoCapReleaseJob: Job? = null
   private var audioCapReleaseJob: Job? = null
+  private var autoVideoAttachJob: Job? = null
   @Volatile private var pendingAudioRampMediaId: String? = null
+  @Volatile private var pendingAutoVideoMediaId: String? = null
+  @Volatile private var pendingAutoVideoCapHeight: Int = 1080
+  @Volatile private var pendingAutoVideoPinExact: Boolean = false
+  @Volatile private var pendingAutoVideoStartPosMs: Long = 0L
+  @Volatile private var reserveNoOffloadForVideo: Boolean = false
+  private var perfGeneration: Long = 0L
+  private var perfMediaId: String = ""
+  private var perfTapElapsedMs: Long = 0L
+  private var perfPlayIssuedElapsedMs: Long = 0L
+  private var perfFirstAudioByteMs: Long = -1L
+  private var perfReadyMs: Long = -1L
+  private var perfVidAttachMs: Long = -1L
+  private var perfVidFirstFrameMs: Long = -1L
+  private var perfReloadCount: Int = 0
+  private var perfCacheLabel: String = "NONE"
+  private var perfResolverWinner: String = "local"
+  private var perfSummaryLogged: Boolean = false
+  private var lastLoadedMediaId: String? = null
   private var wifiLock: WifiManager.WifiLock? = null
   private var bitmapLoader: CoilBitmapLoader? = null
   private val preResolvedStreamUrls = ConcurrentHashMap<String, String>()
   private val inFlightPreRefreshes = ConcurrentHashMap.newKeySet<String>()
+  private val failedVideoItagsByEpisode = ConcurrentHashMap<String, MutableSet<Int>>()
+  private val failedVideoHeightsByEpisode = ConcurrentHashMap<String, MutableSet<Int>>()
+  private val forceH264ByEpisode = ConcurrentHashMap.newKeySet<String>()
+  @Volatile private var pendingVideoUnlockMediaId: String? = null
+  @Volatile private var currentPlayingMediaId: String? = null
+  @Volatile private var videoStartupStartedAtMs: Long = 0L
+  @Volatile private var activeNetClass: AdaptiveAbrPolicy.NetworkClass =
+    AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED
+  @Volatile private var activeBandwidthMeter: DefaultBandwidthMeter? = null
   @Volatile private var isVideoLoadProfileActive: Boolean = false
   @Volatile private var isLocalOrCachedActive: Boolean = false
 
@@ -139,6 +167,7 @@ class OshoPlaybackService : MediaLibraryService() {
     const val EXTRA_SEPARATE_VIDEO_MPD_URI = "cadence_separate_video_mpd_uri"
     const val EXTRA_MUXED_VIDEO_FALLBACK_URL = "cadence_muxed_video_fallback_url"
     const val EXTRA_AUDIO_CACHE_KEY = "cadence_audio_cache_key"
+    const val EXTRA_FAST_RUNG_CACHE_KEY = "cadence_fast_rung_cache_key"
 
     fun preloadNextItems(items: List<Pair<MediaItem, Long>>) {
       val mgr = activePreloadManager ?: return
@@ -172,12 +201,31 @@ class OshoPlaybackService : MediaLibraryService() {
     const val CMD_SET_VIDEO_MODE = "com.oshostream.app.SET_VIDEO_MODE"
     const val CMD_SET_VIDEO_QUALITY = "com.oshostream.app.SET_VIDEO_QUALITY"
     const val CMD_PREPARE_AUDIO_FAST_START = "com.oshostream.app.PREPARE_AUDIO_FAST_START"
+    const val CMD_START_PLAYBACK_BUNDLE = "com.oshostream.app.START_PLAYBACK_BUNDLE"
     const val CMD_SET_TRIM_SILENCE_MODE = "com.oshostream.app.SET_TRIM_SILENCE_MODE"
     const val ARG_ENABLED = "enabled"
     const val ARG_REOPEN_OFFLOAD = "reopen_offload"
     const val ARG_PIN_EXACT_VIDEO = "pin_exact_video"
     const val ARG_MAX_AUDIO_BITRATE = "max_audio_bitrate"
     const val ARG_MEDIA_ID = "media_id"
+    const val ARG_MEDIA_URI = "media_uri"
+    const val ARG_MEDIA_MIME_TYPE = "media_mime_type"
+    const val ARG_MEDIA_CACHE_KEY = "media_cache_key"
+    const val ARG_FAST_RUNG_CACHE_KEY = "fast_rung_cache_key"
+    const val ARG_MEDIA_TITLE = "media_title"
+    const val ARG_MEDIA_ARTIST = "media_artist"
+    const val ARG_MEDIA_ALBUM = "media_album"
+    const val ARG_MEDIA_ARTWORK_URI = "media_artwork_uri"
+    const val ARG_START_POSITION_MS = "start_position_ms"
+    const val ARG_PLAYBACK_SPEED = "playback_speed"
+    const val ARG_WANT_VIDEO_AFTER_AUDIBLE = "want_video_after_audible"
+    const val ARG_IS_HEAD_CACHED = "is_head_cached"
+    const val ARG_PERF_GEN = "perf_gen"
+    const val ARG_PERF_TAP_ELAPSED_MS = "perf_tap_elapsed_ms"
+    const val ARG_PERF_CACHE_LABEL = "perf_cache_label"
+    const val ARG_PERF_WINNER = "perf_winner"
+    const val ARG_SEPARATE_VIDEO_MPD_URI = "separate_video_mpd_uri"
+    const val ARG_MUXED_VIDEO_FALLBACK_URL = "muxed_video_fallback_url"
     const val ARG_TRIM_MODE = "trim_mode"
     const val ARG_VIDEO_HEIGHT = "video_height"
     const val ARG_EQ_BANDS = "eq_bands"
@@ -321,26 +369,9 @@ class OshoPlaybackService : MediaLibraryService() {
         }
       }
 
-    // Dedicated isolated OkHttp Dispatcher + ConnectionPool exclusively for ExoPlayer active
-    // media range requests so background metadata, transcripts, SponsorBlock, or prewarm traffic
-    // can never contend with audio/video startup bytes.
-    val playbackHttpClient =
-      okhttp3.OkHttpClient.Builder()
-        .dns(com.oshostream.app.data.remote.ResilientDns)
-        .dispatcher(
-          okhttp3.Dispatcher().apply {
-            maxRequests = 24
-            maxRequestsPerHost = 12
-          }
-        )
-        .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
-        .retryOnConnectionFailure(true)
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .addInterceptor(ExoCacheProvider.youtubeCdnHeaderInterceptor())
-        .build()
+    // Shared isolated PlaybackCdnPool OkHttpClient so prewarmPlaybackCdnHost() warms the exact
+    // same ConnectionPool ExoPlayer uses for audio/video startup bytes.
+    val playbackHttpClient = PlaybackNetworkModule.playbackHttpClient
 
     val cacheDataSourceFactory =
       ExoCacheProvider.buildDataSourceFactory(
@@ -471,13 +502,60 @@ class OshoPlaybackService : MediaLibraryService() {
 
     val seekBackMs = (app.preferences.skipBackSec * 1000L).coerceIn(5_000L, 60_000L)
     val seekFwdMs = (app.preferences.skipForwardSec * 1000L).coerceIn(5_000L, 60_000L)
+    val initNetClass = detectNetworkClass()
+    activeNetClass = initNetClass
+    val initLinkKbps = readLinkDownstreamKbps()
+    val initPersistedEma =
+      if (initNetClass == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
+        app.preferences.lastWifiBandwidthBps
+      } else {
+        app.preferences.lastCellularBandwidthBps
+      }
+    val initBitrateBps =
+      AdaptiveAbrPolicy.estimateInitialBitrateBps(
+        networkClass = initNetClass,
+        persistedEmaBps = initPersistedEma,
+        linkDownstreamKbps = initLinkKbps,
+      )
+    android.util.Log.i(
+      "CadenceAbr",
+      "init net=$initNetClass linkKbps=$initLinkKbps persistedEma=$initPersistedEma seedBps=$initBitrateBps",
+    )
     val bandwidthMeter =
-      DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(800_000L).build()
+      DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(initBitrateBps).build()
+    activeBandwidthMeter = bandwidthMeter
+    var lastEmaPersistAtMs = 0L
+    bandwidthMeter.addEventListener(android.os.Handler(android.os.Looper.getMainLooper())) {
+      elapsedMs,
+      bytesTransferred,
+      bitrateEstimate ->
+      if (bytesTransferred >= 64L * 1024L && elapsedMs >= 100L && bitrateEstimate > 0L) {
+        val now = System.currentTimeMillis()
+        if (now - lastEmaPersistAtMs >= 5_000L) {
+          lastEmaPersistAtMs = now
+          val nc = detectNetworkClass()
+          activeNetClass = nc
+          if (nc == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
+            app.preferences.lastWifiBandwidthBps =
+              AdaptiveAbrPolicy.updateEmaBitrateBps(
+                app.preferences.lastWifiBandwidthBps,
+                bitrateEstimate,
+              )
+          } else if (nc != AdaptiveAbrPolicy.NetworkClass.DATA_SAVER) {
+            app.preferences.lastCellularBandwidthBps =
+              AdaptiveAbrPolicy.updateEmaBitrateBps(
+                app.preferences.lastCellularBandwidthBps,
+                bitrateEstimate,
+              )
+          }
+        }
+      }
+    }
     val adaptiveFactory =
       AdaptiveTrackSelection.Factory(
-        /* minDurationForQualityIncreaseMs = */ 1_500,
-        /* maxDurationForQualityDecreaseMs = */ 6_000,
-        /* minDurationToRetainAfterDiscardMs = */ 6_000,
+        /* minDurationForQualityIncreaseMs = */ 1_200,
+        /* maxDurationForQualityDecreaseMs = */ 5_000,
+        /* minDurationToRetainAfterDiscardMs = */ 4_000,
         /* bandwidthFraction = */ 0.85f,
       )
 
@@ -494,6 +572,48 @@ class OshoPlaybackService : MediaLibraryService() {
           return ((loadErrorInfo.errorCount - 1L).coerceAtLeast(0L) * 350L + 250L).coerceAtMost(
             1_000L
           )
+        }
+
+        override fun getFallbackSelectionFor(
+          fallbackOptions: LoadErrorHandlingPolicy.FallbackOptions,
+          loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo,
+        ): LoadErrorHandlingPolicy.FallbackSelection? {
+          val httpErr = loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException
+          val isTrackLevelError =
+            loadErrorInfo.mediaLoadData.trackType == C.TRACK_TYPE_VIDEO ||
+              httpErr?.responseCode in setOf(403, 404, 410) ||
+              loadErrorInfo.errorCount >= 2
+          if (
+            isTrackLevelError &&
+              fallbackOptions.isFallbackAvailable(LoadErrorHandlingPolicy.FALLBACK_TYPE_TRACK)
+          ) {
+            val failedFormat = loadErrorInfo.mediaLoadData.trackFormat
+            val failedHeight = failedFormat?.height ?: 0
+            val failedItag =
+              failedFormat?.id?.removePrefix("v_")?.toIntOrNull()
+            val curId = currentPlayingMediaId
+            if (!curId.isNullOrBlank() && loadErrorInfo.mediaLoadData.trackType == C.TRACK_TYPE_VIDEO) {
+              if (failedItag != null && failedItag > 0) {
+                failedVideoItagsByEpisode
+                  .getOrPut(curId) { ConcurrentHashMap.newKeySet() }
+                  .add(failedItag)
+              }
+              if (failedHeight > 0) {
+                failedVideoHeightsByEpisode
+                  .getOrPut(curId) { ConcurrentHashMap.newKeySet() }
+                  .add(failedHeight)
+              }
+            }
+            android.util.Log.w(
+              "CadenceAbr",
+              "track_fallback type=${loadErrorInfo.mediaLoadData.trackType} itag=$failedItag h=${failedHeight}p code=${httpErr?.responseCode} excludeMs=${AdaptiveAbrPolicy.TRACK_EXCLUSION_MS}",
+            )
+            return LoadErrorHandlingPolicy.FallbackSelection(
+              LoadErrorHandlingPolicy.FALLBACK_TYPE_TRACK,
+              AdaptiveAbrPolicy.TRACK_EXCLUSION_MS,
+            )
+          }
+          return super.getFallbackSelectionFor(fallbackOptions, loadErrorInfo)
         }
       }
 
@@ -627,6 +747,24 @@ class OshoPlaybackService : MediaLibraryService() {
     preloadManager = preloadBuilder.build().also { activePreloadManager = it }
 
     player.addListener(OshoAudioFocusListener(this, player))
+    player.addAnalyticsListener(
+      object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onLoadStarted(
+          eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+          loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+          mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+          if (
+            perfFirstAudioByteMs < 0L &&
+              perfPlayIssuedElapsedMs > 0L &&
+              mediaLoadData.trackType == C.TRACK_TYPE_AUDIO
+          ) {
+            perfFirstAudioByteMs =
+              (android.os.SystemClock.elapsedRealtime() - perfPlayIssuedElapsedMs).coerceAtLeast(0L)
+          }
+        }
+      }
+    )
     player.addListener(
       object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -644,7 +782,13 @@ class OshoPlaybackService : MediaLibraryService() {
 
         override fun onRenderedFirstFrame() {
           player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let { id ->
+            if (id == perfMediaId && perfVidFirstFrameMs < 0L && perfPlayIssuedElapsedMs > 0L) {
+              perfVidFirstFrameMs =
+                (android.os.SystemClock.elapsedRealtime() - perfPlayIssuedElapsedMs).coerceAtLeast(0L)
+              logPerfSummaryIfReady("vid_frame1")
+            }
             _firstVideoFrameMediaIdFlow.value = id
+            unlockVideoCeilingIfPending(player, id, trigger = "first_frame")
           }
         }
 
@@ -667,13 +811,33 @@ class OshoPlaybackService : MediaLibraryService() {
               isRecoveringStream = false
               publishDspExtras()
             }
+            val curId = player.currentMediaItem?.mediaId
+            if (curId == perfMediaId && perfReadyMs < 0L && perfPlayIssuedElapsedMs > 0L) {
+              perfReadyMs =
+                (android.os.SystemClock.elapsedRealtime() - perfPlayIssuedElapsedMs).coerceAtLeast(0L)
+              if (pendingAutoVideoMediaId != curId) {
+                logPerfSummaryIfReady("ready_audio")
+              }
+            }
+            // Buffer-gated audio ramp: unlock full HQ Opus/AAC ceiling once ahead buffer >= 2.5s
+            // (with 3.5s safety cap) so slow links start immediately without stalling.
             val rampTarget = pendingAudioRampMediaId
-            if (rampTarget != null && player.currentMediaItem?.mediaId == rampTarget) {
+            if (rampTarget != null && curId == rampTarget) {
               pendingAudioRampMediaId = null
               audioCapReleaseJob?.cancel()
               audioCapReleaseJob =
                 serviceScope.launch {
-                  delay(1_200L)
+                  var waitedMs = 0L
+                  while (
+                    activeExoPlayer === player &&
+                      player.currentMediaItem?.mediaId == rampTarget &&
+                      waitedMs < 3_500L
+                  ) {
+                    val bufAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                    if (isLocalOrCachedActive || bufAhead >= 2_500L) break
+                    delay(120L)
+                    waitedMs += 120L
+                  }
                   if (activeExoPlayer === player) {
                     player.trackSelectionParameters =
                       player.trackSelectionParameters
@@ -683,6 +847,7 @@ class OshoPlaybackService : MediaLibraryService() {
                   }
                 }
             }
+            maybeAttachPendingVideoAfterAudible(player)
             if (retryCount > 0 && lastRetryAtMs > 0L) {
               val elapsed = System.currentTimeMillis() - lastRetryAtMs
               if (elapsed >= 15_000L) {
@@ -715,22 +880,32 @@ class OshoPlaybackService : MediaLibraryService() {
           } else {
             releaseWifiLock()
           }
+          if (isPlaying) {
+            maybeAttachPendingVideoAfterAudible(player)
+          }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
           val newId = mediaItem?.mediaId ?: ""
+          currentPlayingMediaId = newId.ifBlank { null }
           if (_firstVideoFrameMediaIdFlow.value != newId) {
             _firstVideoFrameMediaIdFlow.value = null
           }
           val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
-          val cKey =
-            mediaItem?.localConfiguration?.customCacheKey
+          val extras = mediaItem?.mediaMetadata?.extras
+          val baseCacheKey =
+            extras?.getString(EXTRA_AUDIO_CACHE_KEY)
+              ?: mediaItem?.localConfiguration?.customCacheKey
               ?: ExoCacheProvider.lookupStreamCacheKey(uriStr)
+          val fastRungKey = extras?.getString(EXTRA_FAST_RUNG_CACHE_KEY)
           isLocalOrCachedActive =
             uriStr.startsWith("file:") ||
               uriStr.startsWith("content:") ||
-              (!cKey.isNullOrBlank() &&
-                ExoCacheProvider.hasHeadPacketCached(this@OshoPlaybackService, cKey))
+              ExoCacheProvider.hasAnyHeadCached(
+                this@OshoPlaybackService,
+                baseCacheKey = baseCacheKey,
+                fastRungCacheKey = fastRungKey,
+              )
           if (player.isPlaying && !isLocalOrCachedActive) acquireWifiLock() else releaseWifiLock()
           val nextIndex = player.currentMediaItemIndex + 1
           if (nextIndex in 0 until player.mediaItemCount) {
@@ -754,6 +929,7 @@ class OshoPlaybackService : MediaLibraryService() {
             lastRetryMediaId = newId
             retryCount = 0
             lastVideoErrorFallback = false
+            pendingVideoUnlockMediaId = null
             if (isRecoveringStream) {
               isRecoveringStream = false
               publishDspExtras()
@@ -854,14 +1030,72 @@ class OshoPlaybackService : MediaLibraryService() {
                   }
                 }
 
-                // On attempts 1-2, preserve Video Mode cleanly using fresh matching audio+video
+                // Record any currently selected failing video rung so retries never keep
+                // hitting the exact same broken 240p/360p representation.
+                if (isVideoModeActive) {
+                  val selectedVidGroup =
+                    player.currentTracks.groups.firstOrNull {
+                      it.type == C.TRACK_TYPE_VIDEO && it.isSelected
+                    }
+                  if (selectedVidGroup != null) {
+                    for (ti in 0 until selectedVidGroup.length) {
+                      if (selectedVidGroup.isTrackSelected(ti)) {
+                        val fmt = selectedVidGroup.getTrackFormat(ti)
+                        val badItag = fmt.id?.removePrefix("v_")?.toIntOrNull()
+                        if (badItag != null && badItag > 0) {
+                          failedVideoItagsByEpisode
+                            .getOrPut(mediaId) { ConcurrentHashMap.newKeySet() }
+                            .add(badItag)
+                        }
+                        if (fmt.height > 0) {
+                          failedVideoHeightsByEpisode
+                            .getOrPut(mediaId) { ConcurrentHashMap.newKeySet() }
+                            .add(fmt.height)
+                        }
+                      }
+                    }
+                  }
+                  if (attempt >= 2) {
+                    forceH264ByEpisode.add(mediaId)
+                  }
+                }
+                val excludedItags = failedVideoItagsByEpisode[mediaId].orEmpty()
+                val failedHeights = failedVideoHeightsByEpisode[mediaId].orEmpty()
+                val useH264Only = forceH264ByEpisode.contains(mediaId)
+                val retryVideos =
+                  if (bundle.videoTracks.isNotEmpty()) {
+                    AdaptiveAbrPolicy.filterRetryVideoTracks(
+                      videoTracks = bundle.videoTracks,
+                      excludedItags = excludedItags,
+                      preferH264Only = useH264Only,
+                      include240p = (app.preferences.streamQualityMode == "saver"),
+                    ).ifEmpty {
+                      AdaptiveAbrPolicy.filterRetryVideoTracks(
+                        videoTracks = bundle.videoTracks,
+                        excludedItags = emptySet(),
+                        preferH264Only = useH264Only,
+                        include240p = false,
+                      )
+                    }
+                  } else emptyList()
+                val retryMinH =
+                  if (isVideoModeActive && retryVideos.isNotEmpty()) {
+                    AdaptiveAbrPolicy.computeRetryMinHeight(retryVideos, failedHeights)
+                  } else 0
+                android.util.Log.i(
+                  "CadenceAbr",
+                  "recovery_attempt gen=$attempt id=$mediaId excluded=$excludedItags failedH=$failedHeights h264Only=$useH264Only retryMinH=${retryMinH}p rungs=${retryVideos.map { it.height }}",
+                )
+
+                // On attempts 1-2, preserve Video Mode cleanly using filtered healthy video rungs
+                // (never re-clamping back down to a failed 240p/360p rung).
                 if (
                   isVideoModeActive &&
                     attempt <= 2 &&
                     freshAudio != null &&
-                    bundle.videoTracks.isNotEmpty()
+                    retryVideos.isNotEmpty()
                 ) {
-                  bundle.videoTracks.forEach { vt ->
+                  retryVideos.forEach { vt ->
                     ExoCacheProvider.registerUncachedVideoUrl(vt.streamUrl)
                     ExoCacheProvider.registerVideoEpisodeKey(vt.streamUrl, mediaId)
                   }
@@ -871,14 +1105,14 @@ class OshoPlaybackService : MediaLibraryService() {
                       ?: 0L
                   val hasMixedContainer =
                     (freshAudio.mimeType == "audio/webm") !=
-                      bundle.videoTracks.any { it.mimeType == "video/webm" }
+                      retryVideos.any { it.mimeType == "video/webm" }
                   val dualUri =
                     if (!hasMixedContainer) {
-                      DashManifestBuilder.buildDualDataUri(freshAudio, bundle.videoTracks, effDur)
+                      DashManifestBuilder.buildDualDataUri(freshAudio, retryVideos, effDur)
                     } else null
                   val sepVideoUri =
                     if (dualUri == null) {
-                      DashManifestBuilder.buildVideoDataUri(bundle.videoTracks, effDur)
+                      DashManifestBuilder.buildVideoDataUri(retryVideos, effDur)
                     } else null
                   val cleanExtras =
                     (curItem.mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()).apply {
@@ -890,6 +1124,15 @@ class OshoPlaybackService : MediaLibraryService() {
                     }
                   if (dualUri != null) {
                     lastVideoErrorFallback = false
+                    updateVideoTrackSelection(
+                      player = player,
+                      enabled = true,
+                      capHeight = maxVideoHeight,
+                      reopenOffload = false,
+                      pinExactResolution = false,
+                      skipAutoClamp = true,
+                      minHeightOverride = retryMinH,
+                    )
                     val refreshed =
                       curItem
                         .buildUpon()
@@ -908,6 +1151,15 @@ class OshoPlaybackService : MediaLibraryService() {
                   }
                   if (sepVideoUri != null) {
                     lastVideoErrorFallback = false
+                    updateVideoTrackSelection(
+                      player = player,
+                      enabled = true,
+                      capHeight = maxVideoHeight,
+                      reopenOffload = false,
+                      pinExactResolution = false,
+                      skipAutoClamp = true,
+                      minHeightOverride = retryMinH,
+                    )
                     val audioUri =
                       DashManifestBuilder.buildDataUri(freshAudio, effDur)
                         ?: Uri.parse(freshAudio.streamUrl)
@@ -1049,6 +1301,7 @@ class OshoPlaybackService : MediaLibraryService() {
               .add(SessionCommand(CMD_SET_VIDEO_MODE, Bundle.EMPTY))
               .add(SessionCommand(CMD_SET_VIDEO_QUALITY, Bundle.EMPTY))
               .add(SessionCommand(CMD_PREPARE_AUDIO_FAST_START, Bundle.EMPTY))
+              .add(SessionCommand(CMD_START_PLAYBACK_BUNDLE, Bundle.EMPTY))
               .add(SessionCommand(CMD_SET_TRIM_SILENCE_MODE, Bundle.EMPTY))
               .build()
           return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -1178,6 +1431,15 @@ class OshoPlaybackService : MediaLibraryService() {
               val capH = args.getInt(ARG_VIDEO_HEIGHT, maxVideoHeight)
               val reopenOffload = args.getBoolean(ARG_REOPEN_OFFLOAD, true)
               val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+              val explicitMediaId = args.getString(ARG_MEDIA_ID)?.takeIf { it.isNotBlank() }
+              if (explicitMediaId != null) {
+                currentPlayingMediaId = explicitMediaId
+              }
+              if (!enable) {
+                autoVideoAttachJob?.cancel()
+                pendingAutoVideoMediaId = null
+                reserveNoOffloadForVideo = false
+              }
               updateVideoTrackSelection(
                 player,
                 enabled = enable,
@@ -1185,6 +1447,7 @@ class OshoPlaybackService : MediaLibraryService() {
                 reopenOffload = reopenOffload,
                 pinExactResolution = pinExact,
                 resetRetryState = true,
+                explicitMediaId = explicitMediaId,
               )
               return Futures.immediateFuture(
                 SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
@@ -1238,6 +1501,10 @@ class OshoPlaybackService : MediaLibraryService() {
               return Futures.immediateFuture(
                 SessionResult(SessionResult.RESULT_SUCCESS, buildTelemetryBundle())
               )
+            }
+            CMD_START_PLAYBACK_BUNDLE -> {
+              handleStartPlaybackBundle(player, args)
+              return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
           }
           return super.onCustomCommand(session, controller, customCommand, args)
@@ -1675,6 +1942,56 @@ class OshoPlaybackService : MediaLibraryService() {
       else -> "Phone Speaker"
     }
 
+  private fun detectNetworkClass(): AdaptiveAbrPolicy.NetworkClass {
+    val hostApp = application as OshoStreamApp
+    if (hostApp.preferences.streamQualityMode == "saver") {
+      return AdaptiveAbrPolicy.NetworkClass.DATA_SAVER
+    }
+    return runCatching {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val net = cm?.activeNetwork
+        val caps = net?.let { cm.getNetworkCapabilities(it) }
+        when {
+          caps == null -> AdaptiveAbrPolicy.NetworkClass.CELLULAR_SLOW
+          !cm.isActiveNetworkMetered ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ->
+            AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED
+          caps.linkDownstreamBandwidthKbps >= 6_000 ->
+            AdaptiveAbrPolicy.NetworkClass.CELLULAR_FAST
+          else -> AdaptiveAbrPolicy.NetworkClass.CELLULAR_SLOW
+        }
+      }
+      .getOrDefault(AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED)
+  }
+
+  private fun readLinkDownstreamKbps(): Int =
+    runCatching {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        cm?.activeNetwork?.let { cm.getNetworkCapabilities(it)?.linkDownstreamBandwidthKbps } ?: 0
+      }
+      .getOrDefault(0)
+
+  @OptIn(UnstableApi::class)
+  private fun unlockVideoCeilingIfPending(player: ExoPlayer, mediaId: String, trigger: String) {
+    val pending = pendingVideoUnlockMediaId ?: return
+    if (pending != mediaId || !isVideoModeActive || activeExoPlayer !== player) return
+    pendingVideoUnlockMediaId = null
+    videoCapReleaseJob?.cancel()
+    val elapsed = (System.currentTimeMillis() - videoStartupStartedAtMs).coerceAtLeast(0L)
+    val releaseBuilder = player.trackSelectionParameters.buildUpon()
+    if (maxVideoHeight > 0) {
+      releaseBuilder.setMaxVideoSize(3840, maxVideoHeight).setMinVideoSize(0, 0)
+    } else {
+      releaseBuilder.clearVideoSizeConstraints()
+    }
+    player.trackSelectionParameters = releaseBuilder.build()
+    android.util.Log.i(
+      "CadenceAbr",
+      "frame1_unlock trigger=$trigger id=$mediaId +${elapsed}ms unlockedCapH=${if (maxVideoHeight > 0) maxVideoHeight else 2160}",
+    )
+  }
+
   @OptIn(UnstableApi::class)
   private fun updateVideoTrackSelection(
     player: ExoPlayer,
@@ -1683,6 +2000,9 @@ class OshoPlaybackService : MediaLibraryService() {
     reopenOffload: Boolean,
     pinExactResolution: Boolean = false,
     resetRetryState: Boolean = false,
+    skipAutoClamp: Boolean = false,
+    minHeightOverride: Int = 0,
+    explicitMediaId: String? = null,
   ) {
     val wasEnabled = isVideoModeActive
     isVideoModeActive = enabled
@@ -1699,57 +2019,78 @@ class OshoPlaybackService : MediaLibraryService() {
     maxVideoHeight = capHeight.coerceAtLeast(0)
     if (!enabled) {
       currentVideoHeight = 0
+      pendingVideoUnlockMediaId = null
       videoCapReleaseJob?.cancel()
     }
 
-    // Fast-start ABR ramp on Video start / Audio -> Video toggle: force lowest video rung
-    // (<= 360p) for the first segment (~1.5s) regardless of network speed so frame 1 paints
-    // instantly with zero stall, then unlock full 1080p/2160p ABR ceiling cleanly.
+    // Network-aware fast-start ABR cap: starts at 720p on fast Wi-Fi/5G, 480p on 4G, 360p on
+    // slow/saver (never forcing broken 240p on healthy networks), then unlocks full device
+    // ceiling immediately on onRenderedFirstFrame().
+    val netClass = detectNetworkClass()
+    val hostApp = application as OshoStreamApp
+    activeNetClass = netClass
+    val liveEstBps =
+      activeBandwidthMeter?.bitrateEstimate?.takeIf { it > 0L }
+        ?: AdaptiveAbrPolicy.estimateInitialBitrateBps(
+          networkClass = netClass,
+          persistedEmaBps =
+            if (netClass == AdaptiveAbrPolicy.NetworkClass.WIFI_UNMETERED) {
+              hostApp.preferences.lastWifiBandwidthBps
+            } else {
+              hostApp.preferences.lastCellularBandwidthBps
+            },
+          linkDownstreamKbps = readLinkDownstreamKbps(),
+        )
+    val startupCapH =
+      AdaptiveAbrPolicy.selectStartupMaxHeight(netClass, liveEstBps, maxVideoHeight)
     val isAutoSwitchStart =
-      enabled && !wasEnabled && !pinExactResolution && (maxVideoHeight == 0 || maxVideoHeight > 360)
-    val initialHeightCap = if (isAutoSwitchStart) 360 else maxVideoHeight
+      enabled &&
+        !wasEnabled &&
+        !pinExactResolution &&
+        !skipAutoClamp &&
+        (maxVideoHeight == 0 || maxVideoHeight > startupCapH)
+    val initialHeightCap = if (isAutoSwitchStart) startupCapH else maxVideoHeight
 
     val builder =
       player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
     if (initialHeightCap > 0) {
-      val maxW = if (isAutoSwitchStart) 854 else 3840
+      val maxW = if (isAutoSwitchStart) (initialHeightCap * 16) / 9 + 16 else 3840
       builder.setMaxVideoSize(maxW, initialHeightCap)
-      if (pinExactResolution && enabled) {
-        builder.setMinVideoSize(0, (initialHeightCap * 0.85f).toInt())
-      } else {
-        builder.setMinVideoSize(0, 0)
-      }
+      val minH =
+        when {
+          pinExactResolution && enabled -> (initialHeightCap * 0.85f).toInt()
+          minHeightOverride > 0 && enabled -> minHeightOverride.coerceAtMost(initialHeightCap)
+          else -> 0
+        }
+      builder.setMinVideoSize(0, minH)
+    } else if (minHeightOverride > 0 && enabled) {
+      builder.setMinVideoSize(0, minHeightOverride).setMaxVideoSize(3840, 2160)
     } else {
       builder.clearVideoSizeConstraints()
     }
     player.trackSelectionParameters = builder.build()
 
     if (isAutoSwitchStart) {
+      val curId = explicitMediaId ?: currentPlayingMediaId ?: player.currentMediaItem?.mediaId
+      pendingVideoUnlockMediaId = curId
+      videoStartupStartedAtMs = System.currentTimeMillis()
+      android.util.Log.i(
+        "CadenceAbr",
+        "startup_cap id=$curId net=$netClass estBps=$liveEstBps startupCapH=${startupCapH}p targetCapH=${maxVideoHeight}p",
+      )
       videoCapReleaseJob?.cancel()
       videoCapReleaseJob =
         serviceScope.launch {
-          // Wait until first segment buffers & renders, or max 1.5s, then unlock full ABR ceiling.
-          var waitedMs = 0L
-          while (
-            waitedMs < 1_500L &&
-              activeExoPlayer === player &&
-              isVideoModeActive &&
-              player.playbackState != Player.STATE_READY
-          ) {
-            delay(150L)
-            waitedMs += 150L
-          }
-          delay(1_500L)
-          if (isVideoModeActive && activeExoPlayer === player) {
-            val releaseBuilder = player.trackSelectionParameters.buildUpon()
-            if (maxVideoHeight > 0) {
-              releaseBuilder.setMaxVideoSize(3840, maxVideoHeight).setMinVideoSize(0, 0)
-            } else {
-              releaseBuilder.clearVideoSizeConstraints()
-            }
-            player.trackSelectionParameters = releaseBuilder.build()
+          // Safety timeout only in case video surface is detached (e.g. minimized audio-first).
+          // Keep generous (5s) so 720p renders frame 1 before upgrading to 1080p/1440p.
+          delay(5_000L)
+          if (!curId.isNullOrBlank() && player.isPlaying) {
+            unlockVideoCeilingIfPending(player, curId, trigger = "safety_timeout")
           }
         }
+    } else {
+      pendingVideoUnlockMediaId = null
+      videoCapReleaseJob?.cancel()
     }
 
     // Never call player.seekTo(curPos) on Audio <-> Video toggle: keeping AudioTrack intact
@@ -1760,13 +2101,221 @@ class OshoPlaybackService : MediaLibraryService() {
   }
 
   @OptIn(UnstableApi::class)
+  private fun handleStartPlaybackBundle(player: ExoPlayer, args: Bundle) {
+    val mediaId = args.getString(ARG_MEDIA_ID).orEmpty()
+    val uriStr = args.getString(ARG_MEDIA_URI).orEmpty()
+    if (mediaId.isBlank() || uriStr.isBlank()) return
+
+    val mimeType = args.getString(ARG_MEDIA_MIME_TYPE)?.takeIf { it.isNotBlank() }
+    val baseCacheKey = args.getString(ARG_MEDIA_CACHE_KEY)?.takeIf { it.isNotBlank() }
+    val fastRungCacheKey = args.getString(ARG_FAST_RUNG_CACHE_KEY)?.takeIf { it.isNotBlank() }
+    val title = args.getString(ARG_MEDIA_TITLE).orEmpty()
+    val artist = args.getString(ARG_MEDIA_ARTIST).orEmpty()
+    val album = args.getString(ARG_MEDIA_ALBUM).orEmpty()
+    val artworkUriStr = args.getString(ARG_MEDIA_ARTWORK_URI)?.takeIf { it.isNotBlank() }
+    val sepVideoMpdUri = args.getString(ARG_SEPARATE_VIDEO_MPD_URI)?.takeIf { it.isNotBlank() }
+    val muxedFallbackUrl = args.getString(ARG_MUXED_VIDEO_FALLBACK_URL)?.takeIf { it.isNotBlank() }
+    val startPosMs = args.getLong(ARG_START_POSITION_MS, 0L).coerceAtLeast(0L)
+    val speed = args.getFloat(ARG_PLAYBACK_SPEED, 1.0f).coerceIn(0.5f, 2.5f)
+    val wantVideoAfterAudible = args.getBoolean(ARG_WANT_VIDEO_AFTER_AUDIBLE, false)
+    val videoCapHeight = args.getInt(ARG_VIDEO_HEIGHT, maxVideoHeight).coerceAtLeast(0)
+    val pinExact = args.getBoolean(ARG_PIN_EXACT_VIDEO, false)
+    val maxAudioBitrate = args.getInt(ARG_MAX_AUDIO_BITRATE, Int.MAX_VALUE)
+    val isHeadCached = args.getBoolean(ARG_IS_HEAD_CACHED, false)
+    val incomingGen = args.getLong(ARG_PERF_GEN, 0L)
+
+    if (lastLoadedMediaId == mediaId && incomingGen == perfGeneration && perfGeneration > 0L) {
+      perfReloadCount++
+    } else {
+      perfGeneration = incomingGen
+      perfMediaId = mediaId
+      perfTapElapsedMs = args.getLong(ARG_PERF_TAP_ELAPSED_MS, 0L)
+      perfPlayIssuedElapsedMs = android.os.SystemClock.elapsedRealtime()
+      perfFirstAudioByteMs = -1L
+      perfReadyMs = -1L
+      perfVidAttachMs = -1L
+      perfVidFirstFrameMs = -1L
+      perfReloadCount = 0
+      perfCacheLabel = args.getString(ARG_PERF_CACHE_LABEL).orEmpty().ifBlank { "NONE" }
+      perfResolverWinner = args.getString(ARG_PERF_WINNER).orEmpty().ifBlank { "local" }
+      perfSummaryLogged = false
+    }
+    lastLoadedMediaId = mediaId
+    currentPlayingMediaId = mediaId
+    isLocalOrCachedActive = isHeadCached || uriStr.startsWith("file:") || uriStr.startsWith("content:")
+    reserveNoOffloadForVideo = wantVideoAfterAudible
+
+    // Audio-First invariant: ALWAYS start on audioLoadControl with TRACK_TYPE_VIDEO disabled so
+    // ExoPlayer fetches 0 video bytes before first audible PCM sample.
+    autoVideoAttachJob?.cancel()
+    audioCapReleaseJob?.cancel()
+    retryJob?.cancel()
+    retryResetJob?.cancel()
+    retryCount = 0
+    lastVideoErrorFallback = false
+    isVideoLoadProfileActive = false
+    isVideoModeActive = false
+    currentVideoHeight = 0
+    maxVideoHeight = videoCapHeight
+    pendingVideoUnlockMediaId = null
+    videoCapReleaseJob?.cancel()
+
+    if (wantVideoAfterAudible) {
+      pendingAutoVideoMediaId = mediaId
+      pendingAutoVideoCapHeight = videoCapHeight
+      pendingAutoVideoPinExact = pinExact
+      pendingAutoVideoStartPosMs = startPosMs
+    } else {
+      pendingAutoVideoMediaId = null
+    }
+
+    val paramsBuilder =
+      player.trackSelectionParameters
+        .buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+        .setMaxAudioBitrate(if (maxAudioBitrate in 1 until Int.MAX_VALUE) maxAudioBitrate else Int.MAX_VALUE)
+    if (maxAudioBitrate in 1 until Int.MAX_VALUE) {
+      pendingAudioRampMediaId = mediaId
+      audioCapReleaseJob =
+        serviceScope.launch {
+          delay(4_500L)
+          if (activeExoPlayer === player) {
+            pendingAudioRampMediaId = null
+            player.trackSelectionParameters =
+              player.trackSelectionParameters.buildUpon().setMaxAudioBitrate(Int.MAX_VALUE).build()
+          }
+        }
+    } else {
+      pendingAudioRampMediaId = null
+    }
+    val pcmProcessingActive =
+      audioProcessor.isAnyProcessingEnabled() || trimSilenceProcessor.isEnabled()
+    val allowOffload = !pcmProcessingActive && !wantVideoAfterAudible
+    lastAllowOffload = allowOffload
+    paramsBuilder.setAudioOffloadPreferences(
+      TrackSelectionParameters.AudioOffloadPreferences.Builder()
+        .setAudioOffloadMode(
+          if (allowOffload) {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+          } else {
+            AUDIO_OFFLOAD_MODE_DISABLED
+          }
+        )
+        .setIsSpeedChangeSupportRequired(true)
+        .setIsGaplessSupportRequired(true)
+        .build()
+    )
+    player.trackSelectionParameters = paramsBuilder.build()
+
+    val extras =
+      Bundle().apply {
+        if (!baseCacheKey.isNullOrBlank()) putString(EXTRA_AUDIO_CACHE_KEY, baseCacheKey)
+        if (!fastRungCacheKey.isNullOrBlank()) putString(EXTRA_FAST_RUNG_CACHE_KEY, fastRungCacheKey)
+        if (!sepVideoMpdUri.isNullOrBlank()) putString(EXTRA_SEPARATE_VIDEO_MPD_URI, sepVideoMpdUri)
+        if (!muxedFallbackUrl.isNullOrBlank()) putString(EXTRA_MUXED_VIDEO_FALLBACK_URL, muxedFallbackUrl)
+      }
+    val metadata =
+      MediaMetadata.Builder()
+        .setTitle(title)
+        .setArtist(artist.ifBlank { "Cadence" })
+        .setAlbumTitle(album)
+        .setExtras(extras)
+        .apply { if (artworkUriStr != null) setArtworkUri(Uri.parse(artworkUriStr)) }
+        .build()
+    val item =
+      MediaItem.Builder()
+        .setMediaId(mediaId)
+        .setUri(Uri.parse(uriStr))
+        .setMediaMetadata(metadata)
+        .apply {
+          if (mimeType != null) setMimeType(mimeType)
+          else if (!baseCacheKey.isNullOrBlank()) setCustomCacheKey(baseCacheKey)
+        }
+        .build()
+    player.setMediaItem(item, startPosMs)
+    player.setPlaybackSpeed(speed)
+    player.prepare()
+    player.play()
+  }
+
+  /**
+   * Seamlessly enables `TRACK_TYPE_VIDEO` inside the already-prepared dual-MPD/MergingMediaSource
+   * the moment real audio playback is confirmed — 0 ms AudioTrack interruption, 0 reloads.
+   */
+  @OptIn(UnstableApi::class)
+  private fun maybeAttachPendingVideoAfterAudible(player: ExoPlayer) {
+    val targetId = pendingAutoVideoMediaId ?: return
+    if (player.currentMediaItem?.mediaId != targetId) return
+    if (autoVideoAttachJob?.isActive == true) return
+    autoVideoAttachJob =
+      serviceScope.launch {
+        var waitedMs = 0L
+        var audibleReady = false
+        while (
+          activeExoPlayer === player &&
+            pendingAutoVideoMediaId == targetId &&
+            player.currentMediaItem?.mediaId == targetId &&
+            waitedMs < 4_000L
+        ) {
+          val bufAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+          val posAdvance = (player.currentPosition - pendingAutoVideoStartPosMs).coerceAtLeast(0L)
+          val audibleOk =
+            player.playbackState == Player.STATE_READY &&
+              player.isPlaying &&
+              (isLocalOrCachedActive || posAdvance >= 80L || bufAhead >= 800L)
+          if (audibleOk) {
+            audibleReady = true
+            break
+          }
+          delay(40L)
+          waitedMs += 40L
+        }
+        if (
+          !audibleReady ||
+            activeExoPlayer !== player ||
+            pendingAutoVideoMediaId != targetId ||
+            player.currentMediaItem?.mediaId != targetId
+        ) {
+          // Keep pendingAutoVideoMediaId armed until playback actually becomes READY & playing.
+          return@launch
+        }
+        pendingAutoVideoMediaId = null
+        perfVidAttachMs =
+          if (perfPlayIssuedElapsedMs > 0L) {
+            (android.os.SystemClock.elapsedRealtime() - perfPlayIssuedElapsedMs).coerceAtLeast(0L)
+          } else -1L
+        updateVideoTrackSelection(
+          player = player,
+          enabled = true,
+          capHeight = pendingAutoVideoCapHeight,
+          reopenOffload = false,
+          pinExactResolution = pendingAutoVideoPinExact,
+          explicitMediaId = targetId,
+        )
+      }
+  }
+
+  private fun logPerfSummaryIfReady(trigger: String) {
+    if (perfSummaryLogged || perfMediaId.isBlank() || perfPlayIssuedElapsedMs <= 0L) return
+    perfSummaryLogged = true
+    val tapToPlay =
+      if (perfTapElapsedMs > 0L) (perfPlayIssuedElapsedMs - perfTapElapsedMs).coerceAtLeast(0L) else -1L
+    val totalAudible =
+      if (tapToPlay >= 0L && perfReadyMs >= 0L) tapToPlay + perfReadyMs else -1L
+    android.util.Log.i(
+      "CadencePlayPerf",
+      "v2 gen=$perfGeneration slug=$perfMediaId trigger=$trigger cache=$perfCacheLabel winner=$perfResolverWinner tap->play=${tapToPlay}ms play->firstByte=${perfFirstAudioByteMs}ms play->ready=${perfReadyMs}ms total->ready=${totalAudible}ms play->vidAttach=${perfVidAttachMs}ms play->vidFrame1=${perfVidFirstFrameMs}ms reloads=$perfReloadCount",
+    )
+  }
+
+  @OptIn(UnstableApi::class)
   private fun updateAudioOffload(player: ExoPlayer, reopenOnPcmSwitch: Boolean) {
     val pcmProcessingActive =
       audioProcessor.isAnyProcessingEnabled() || trimSilenceProcessor.isEnabled()
     val dspStateChanged = lastPcmProcessingActive != pcmProcessingActive
     lastPcmProcessingActive = pcmProcessingActive
 
-    val allowOffload = !pcmProcessingActive && !isVideoModeActive
+    val allowOffload = !pcmProcessingActive && !isVideoModeActive && !reserveNoOffloadForVideo
     lastAllowOffload = allowOffload
 
     val offloadMode =
@@ -1928,6 +2477,7 @@ class OshoPlaybackService : MediaLibraryService() {
     preloadedMediaItemById.clear()
     runCatching { preloadManager?.release() }
     preloadManager = null
+    autoVideoAttachJob?.cancel()
     videoCapReleaseJob?.cancel()
     audioCapReleaseJob?.cancel()
     activeExoPlayer = null

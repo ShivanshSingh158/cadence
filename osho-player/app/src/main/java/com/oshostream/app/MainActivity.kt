@@ -135,7 +135,10 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     latestIntent.value = intent
-    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    val isTabletDevice = resources.configuration.smallestScreenWidthDp >= 600
+    requestedOrientation =
+      if (isTabletDevice) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -616,8 +619,8 @@ fun CadenceRoot(
   val defaultDockInset =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
       when {
-        windowMetrics.useNavigationRail && hasActiveEpisode -> 88.dp
-        windowMetrics.useNavigationRail -> 16.dp
+        windowMetrics.useNavigationRail && hasActiveEpisode -> 96.dp
+        windowMetrics.useNavigationRail -> 18.dp
         hasActiveEpisode -> 140.dp
         else -> 72.dp
       }
@@ -637,8 +640,8 @@ fun CadenceRoot(
       maxOf(
         if (hasActiveEpisode) measuredDockHeightDp else 0.dp,
         if (hasActiveEpisode)
-          88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+          96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 18.dp,
       )
     } else {
       maxOf(
@@ -823,32 +826,29 @@ fun CadenceRoot(
           if (!windowMetrics.useNavigationRail || hasActiveEpisode) {
             Box(
               modifier =
-                Modifier.align(
-                    if (windowMetrics.useNavigationRail) Alignment.BottomEnd
-                    else Alignment.BottomCenter
+                Modifier.align(Alignment.BottomCenter)
+                  .fillMaxWidth()
+                  .background(
+                    Brush.verticalGradient(
+                      0.0f to Color.Transparent,
+                      0.26f to CadenceTheme.colors.canvas.copy(alpha = 0.56f),
+                      0.58f to CadenceTheme.colors.canvas.copy(alpha = 0.88f),
+                      1.0f to CadenceTheme.colors.canvas,
+                    )
                   )
+                  .navigationBarsPadding()
                   .let { m ->
                     if (windowMetrics.useNavigationRail) {
-                      m.widthIn(max = 500.dp)
-                        .fillMaxWidth()
-                        .padding(end = 24.dp, start = 24.dp, bottom = 14.dp)
-                    } else {
-                      m.fillMaxWidth()
-                        .background(
-                          Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.22f to CadenceTheme.colors.canvas.copy(alpha = 0.52f),
-                            0.48f to CadenceTheme.colors.canvas.copy(alpha = 0.88f),
-                            0.70f to CadenceTheme.colors.canvas.copy(alpha = 0.96f),
-                            1.0f to CadenceTheme.colors.canvas,
-                          )
-                        )
-                    }
+                      m.padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 6.dp)
+                    } else m
                   }
-                  .navigationBarsPadding()
-                  .onGloballyPositioned { coords -> measuredDockHeightPx = coords.size.height }
+                  .onGloballyPositioned { coords -> measuredDockHeightPx = coords.size.height },
+              contentAlignment = Alignment.BottomCenter,
             ) {
-              Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+              Column(
+                modifier =
+                  Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+              ) {
                 AnimatedVisibility(
                   visible = hasActiveEpisode,
                   enter =
@@ -2063,6 +2063,8 @@ private fun MiniPlayerRoute(
     onRetryPlayback = vm.playerController::retryPlayback,
     onClearError = vm.playerController::clearError,
     onSkipBack = vm.playerController::skipBackward,
+    onSkipForward = vm.playerController::skipForward,
+    onSetVideoMode = vm.playerController::setVideoModeEnabled,
     onQuickBookmark = {
       val capturedPos =
         vm.playerController.playbackTicks.value.positionMs.takeIf { it > 0L }
@@ -2105,12 +2107,23 @@ private fun NowPlayingSheetRoute(
   val activity = context as? Activity
   val playerState by vm.playerController.uiState.collectAsStateWithLifecycle()
   val ep = playerState.currentEpisode ?: return
+  val playerWindowMetrics = rememberCadenceWindowMetrics()
+  val isTabletDevice = playerWindowMetrics.isTablet
   var manualFullscreen by remember(ep.slug) { mutableStateOf<Boolean?>(null) }
 
-  DisposableEffect(isSheetExpanded, playerState.isVideoMode, manualFullscreen, isInPipMode) {
+  DisposableEffect(
+    isSheetExpanded,
+    playerState.isVideoMode,
+    manualFullscreen,
+    isInPipMode,
+    isTabletDevice,
+  ) {
     val desired =
       when {
         isInPipMode -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        isTabletDevice && manualFullscreen == true && isSheetExpanded && playerState.isVideoMode ->
+          ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        isTabletDevice -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         !isSheetExpanded -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         !playerState.isVideoMode -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         manualFullscreen == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -2121,7 +2134,7 @@ private fun NowPlayingSheetRoute(
       }
     activity?.requestedOrientation = desired
     onDispose {
-      if (!isInPipMode) {
+      if (!isInPipMode && !isTabletDevice) {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
       }
     }
@@ -2209,6 +2222,7 @@ private fun NowPlayingSheetRoute(
     },
     onSetVideoQualityCap = vm.playerController::setVideoQualityCap,
     isInPipMode = isInPipMode,
+    isFullscreenRequested = manualFullscreen == true,
     onEnterPip = onEnterPip,
     onToggleFullscreen = { manualFullscreen = true },
     onExitFullscreen = { manualFullscreen = false },

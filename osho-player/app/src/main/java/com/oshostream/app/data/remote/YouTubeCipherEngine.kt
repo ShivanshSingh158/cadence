@@ -143,6 +143,10 @@ class YouTubeCipherEngine(
     return bundle?.signatureTimestamp ?: DEFAULT_SIGNATURE_TIMESTAMP
   }
 
+  /** Non-blocking cached/default STS lookup for tap-to-play hot path (never fetches `base.js`). */
+  fun getCachedOrDefaultSignatureTimestamp(): Int =
+    cachedBundle?.signatureTimestamp ?: DEFAULT_SIGNATURE_TIMESTAMP
+
   suspend fun warmPlayerConfig() {
     ensureSolverBundle()
   }

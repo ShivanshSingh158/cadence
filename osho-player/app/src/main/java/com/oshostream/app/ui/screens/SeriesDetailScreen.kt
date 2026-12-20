@@ -837,19 +837,25 @@ fun SeriesDetailScreen(
             modifier =
               Modifier.fillMaxWidth()
                 .onGloballyPositioned { heroHeightPx = it.size.height }
-                .background(
-                  Brush.verticalGradient(
-                    0.0f to lerp(OshoColors.SurfaceCardL1, headerTop, 0.30f),
-                    0.62f to OshoColors.SurfaceCardL1.copy(alpha = 0.48f),
-                    1.0f to BgBlack,
-                  )
-                )
+                .let { m ->
+                  if (windowMetrics.useTwoPane) {
+                    m
+                  } else {
+                    m.background(
+                      Brush.verticalGradient(
+                        0.0f to lerp(OshoColors.SurfaceCardL1, headerTop, 0.30f),
+                        0.62f to OshoColors.SurfaceCardL1.copy(alpha = 0.48f),
+                        1.0f to BgBlack,
+                      )
+                    )
+                  }
+                }
                 .then(
                   if (includeStatusPad) {
                     Modifier.statusBarsPadding()
                       .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
                   } else {
-                    Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp, bottom = 12.dp)
                   }
                 ),
             horizontalAlignment = Alignment.Start,
@@ -944,8 +950,116 @@ fun SeriesDetailScreen(
               }
             }
 
-            // Row 1: Identity Lockup with Inline Follow Pill
-            Row(
+            // Row 1: Identity Lockup — vertical editorial stack on two-pane tablets so long
+            // channel/series names never break mid-word; compact inline lockup on phones.
+            val cleanTitleText = DisplayMetaFormatter.sanitizeTitle(detail.series.title)
+            val handleCleanText = detail.channelHandle?.takeIf { it.startsWith("@") }
+            val subShortText =
+              formatSubscriberCountText(detail.subscriberCount)
+                .removeSuffix(" subscribers")
+                .takeIf { it.isNotBlank() }
+            val countLabelText = "$trueCatalogCount videos"
+            val channelMetaText =
+              listOfNotNull(handleCleanText, subShortText, countLabelText).joinToString("  ·  ")
+            if (windowMetrics.useTwoPane) {
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.Start,
+              ) {
+                if (isPlaylist) {
+                  Box(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(artShape)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), artShape)
+                        .background(OshoColors.SurfaceCardL1)
+                  ) {
+                    AsyncImage(
+                      model = detail.series.imageUrl,
+                      contentDescription = detail.series.title,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize(),
+                    )
+                    Text(
+                      text = trueCatalogCount.toString(),
+                      color = Color.White,
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.Bold,
+                      style = OshoTypography.tabular,
+                      modifier =
+                        Modifier.align(Alignment.BottomEnd)
+                          .padding(8.dp)
+                          .clip(RoundedCornerShape(6.dp))
+                          .background(Color.Black.copy(alpha = 0.82f))
+                          .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                  }
+                } else {
+                  Box(
+                    modifier =
+                      Modifier.size(if (isChannel) 92.dp else 108.dp)
+                        .clip(artShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), artShape)
+                        .background(OshoColors.SurfaceCardL1)
+                  ) {
+                    DiscourseArtwork(
+                      imageUrl = detail.series.imageUrl,
+                      sourceType = detail.series.sourceType,
+                      fallbackTitle = detail.series.title,
+                      modifier = Modifier.fillMaxSize(),
+                      cornerRadius = artCorner,
+                    )
+                  }
+                }
+                Text(
+                  text = cleanTitleText,
+                  color = Color.White,
+                  fontSize = 23.sp,
+                  fontWeight = FontWeight.Bold,
+                  lineHeight = 28.sp,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text =
+                    if (isChannel) channelMetaText
+                    else
+                      when {
+                        isPlaylist -> "$trueCatalogCount videos  ·  Playlist series"
+                        detail.series.slug.startsWith("yts:") -> "Audiobook Editions"
+                        isBook -> "Audiobook"
+                        else ->
+                          "${detail.series.language.lowercase().replaceFirstChar { it.uppercase() }}  ·  $trueCatalogCount talks"
+                      },
+                  color = OshoColors.TextSecondary,
+                  fontSize = 12.5.sp,
+                  style = OshoTypography.tabular,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                HeroInlineFollowPill(followed = heroHeaderFollowed, onClick = onHeroFollowClick)
+                if (isSyncingDelta || isSearchingChannel) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 2.dp),
+                  ) {
+                    CircularProgressIndicator(
+                      color = OshoColors.AccentGlow,
+                      strokeWidth = 1.6.dp,
+                      modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                      text = if (isSearchingChannel) "Searching episodes…" else "Syncing latest…",
+                      color = OshoColors.TextSecondary,
+                      fontSize = 11.5.sp,
+                    )
+                  }
+                }
+              }
+            } else Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1392,8 +1506,17 @@ fun SeriesDetailScreen(
               modifier =
                 Modifier.width(348.dp)
                   .fillMaxHeight()
+                  .background(
+                    Brush.verticalGradient(
+                      0.0f to lerp(OshoColors.SurfaceCardL1, headerTop, 0.28f),
+                      0.45f to OshoColors.SurfaceCardL1.copy(alpha = 0.32f),
+                      0.82f to BgBlack,
+                      1.0f to BgBlack,
+                    )
+                  )
                   .verticalScroll(rememberScrollState())
-                  .padding(bottom = bottomBarClearance + 24.dp)
+                  .padding(horizontal = 8.dp)
+                  .padding(bottom = LocalBottomDockInset.current + 28.dp)
             ) {
               CadenceDetailTopBar(
                 title = detail.series.title,
@@ -1409,22 +1532,130 @@ fun SeriesDetailScreen(
               )
               seriesInlineSearchPanel()
               seriesHeroBlock(false)
-              DetailTabsStrip(
-                tabs = dynamicTabs,
-                selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
-              )
-              if (isSyncingDelta || isSearchingChannel) {
-                LinearProgressIndicator(
-                  color = OshoColors.AccentPrimary,
-                  trackColor = Color.Transparent,
-                  modifier = Modifier.fillMaxWidth().height(2.dp),
-                )
+
+              val leftBio = remember(detail.description) { detail.description.trim() }
+              if (leftBio.isNotBlank()) {
+                Column(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 10.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.6.dp)
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(
+                    text = "About",
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text = leftBio,
+                    color = OshoColors.TextSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  val aboutTabIdx = dynamicTabs.indexOf("About")
+                  if (aboutTabIdx >= 0) {
+                    Text(
+                      text = "Read full bio →",
+                      color = OshoColors.AccentGlow,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Medium,
+                      modifier =
+                        Modifier.padding(top = 2.dp)
+                          .clip(RoundedCornerShape(6.dp))
+                          .clickable { selectedTab = aboutTabIdx }
+                          .padding(vertical = 2.dp),
+                    )
+                  }
+                }
+              }
+
+              if (detail.relatedPlaylists.isNotEmpty()) {
+                Column(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.6.dp)
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "Shows & Playlists",
+                      color = Color.White.copy(alpha = 0.90f),
+                      fontSize = 12.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                    val showsIdx = dynamicTabs.indexOf("Shows")
+                    if (showsIdx >= 0) {
+                      Text(
+                        text = "See all (${detail.relatedPlaylists.size})",
+                        color = OshoColors.AccentGlow,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { selectedTab = showsIdx },
+                      )
+                    }
+                  }
+                  detail.relatedPlaylists.distinctBy { it.slug }.take(3).forEach { pl ->
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .clip(RoundedCornerShape(10.dp))
+                          .background(Color.White.copy(alpha = 0.04f))
+                          .clickable { onOpenSeriesPlaylist(pl) }
+                          .padding(horizontal = 10.dp, vertical = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      DiscourseArtwork(
+                        imageUrl = pl.imageUrl,
+                        sourceType = pl.sourceType,
+                        fallbackTitle = pl.title,
+                        modifier = Modifier.size(width = 48.dp, height = 28.dp),
+                        cornerRadius = 5,
+                      )
+                      Text(
+                        text = DisplayMetaFormatter.sanitizeTitle(pl.title),
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                }
               }
             }
           }
-          Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            LazyColumn(
+          Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            if (windowMetrics.useTwoPane) {
+              Box(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .height(54.dp)
+                    .padding(start = 12.dp, end = 20.dp),
+                contentAlignment = Alignment.BottomStart,
+              ) {
+                DetailTabsStrip(
+                  tabs = dynamicTabs,
+                  selectedTab = selectedTab,
+                  onSelectTab = { selectedTab = it },
+                )
+              }
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+              LazyColumn(
               state = listState,
               contentPadding =
                 PaddingValues(
@@ -1804,7 +2035,7 @@ fun SeriesDetailScreen(
                         }
 
                         if (completedInSeries > 0 || downloadedInSeries > 0) {
-                          HorizontalDivider(color = OshoColors.DividerHairline.copy(alpha = 0.65f))
+                          Spacer(modifier = Modifier.height(6.dp))
                           Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2068,52 +2299,12 @@ fun SeriesDetailScreen(
                           )
                     ) {
                       if (!useNumericBadge) {
-                        // Channel / Podcast Row with 3-Mode Smart Frame + Squircle Play
-                        Row(
-                          modifier = Modifier.fillMaxWidth(),
-                          verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                          if (multiSelectMode) {
-                            Icon(
-                              imageVector =
-                                if (isSelectedBatch) Icons.Default.CheckBox
-                                else Icons.Default.CheckBoxOutlineBlank,
-                              contentDescription = "Select episode",
-                              tint = if (isSelectedBatch) Color.White else OshoColors.TextSecondary,
-                              modifier = Modifier.padding(end = 10.dp).size(22.dp),
-                            )
+                        // Channel / Podcast Row: crisp compact horizontal layout on two-pane
+                        // tablets (no stretched blank boxes), stacked editorial card on phones.
+                        val editorialTitle =
+                          remember(ep.slug, ep.title) {
+                            DisplayMetaFormatter.sanitizeTitle(decodeHtmlEntities(ep.title))
                           }
-                          if (showThumb) {
-                            OshoSmartFrame(
-                              imageUrl = ep.imageUrl,
-                              sourceType = ep.sourceType,
-                              fallbackTitle = detail.series.title,
-                              cornerRadius = OshoRadius.Thumb,
-                              isCurrent = isCurrent,
-                              isPlaying = isPlayingCurrent,
-                              targetSizePx = 180,
-                              modifier = Modifier.size(width = 108.dp, height = 68.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                          }
-                          val editorialTitle =
-                            remember(ep.slug, ep.title) {
-                              DisplayMetaFormatter.sanitizeTitle(decodeHtmlEntities(ep.title))
-                            }
-                          Text(
-                            text = editorialTitle,
-                            color =
-                              if (isCurrent) CadenceTheme.colors.accent
-                              else CadenceTheme.colors.textPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 19.sp,
-                            modifier = Modifier.weight(1f),
-                          )
-                        }
-
                         val cleanDesc =
                           remember(ep.description) {
                             cleanEpisodeNotes(ep.description)
@@ -2121,18 +2312,6 @@ fun SeriesDetailScreen(
                               .replace(COLLAPSE_WS_REGEX, " ")
                               .trim()
                           }
-                        if (cleanDesc.isNotBlank()) {
-                          Spacer(modifier = Modifier.height(8.dp))
-                          Text(
-                            text = cleanDesc,
-                            color = OshoColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.5.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                          )
-                        }
-
                         val smartDate =
                           remember(ep.publishedDate) { formatSmartEpisodeDate(ep.publishedDate) }
                         val timePart =
@@ -2148,64 +2327,226 @@ fun SeriesDetailScreen(
                             append(timePart)
                           }
                         }
-                        val hasMetaOrProgress =
-                          metaLine.isNotBlank() ||
-                            isCompleted ||
-                            isCurrent ||
-                            (prog != null && prog.durationMs > 0)
-                        if (hasMetaOrProgress) {
-                          Spacer(modifier = Modifier.height(6.dp))
+
+                        if (windowMetrics.useTwoPane) {
+                          Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                          ) {
+                            if (multiSelectMode) {
+                              Icon(
+                                imageVector =
+                                  if (isSelectedBatch) Icons.Default.CheckBox
+                                  else Icons.Default.CheckBoxOutlineBlank,
+                                contentDescription = "Select episode",
+                                tint =
+                                  if (isSelectedBatch) Color.White else OshoColors.TextSecondary,
+                                modifier = Modifier.size(22.dp),
+                              )
+                            }
+                            if (showThumb) {
+                              OshoSmartFrame(
+                                imageUrl = ep.imageUrl,
+                                sourceType = ep.sourceType,
+                                fallbackTitle = detail.series.title,
+                                cornerRadius = OshoRadius.Thumb,
+                                isCurrent = isCurrent,
+                                isPlaying = isPlayingCurrent,
+                                targetSizePx = 240,
+                                modifier = Modifier.size(width = 132.dp, height = 74.dp),
+                              )
+                            }
+                            Column(
+                              modifier = Modifier.weight(1f),
+                              verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                              Text(
+                                text = editorialTitle,
+                                color =
+                                  if (isCurrent) CadenceTheme.colors.accent
+                                  else CadenceTheme.colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 19.sp,
+                              )
+                              if (cleanDesc.isNotBlank()) {
+                                Text(
+                                  text = cleanDesc,
+                                  color = OshoColors.TextSecondary,
+                                  fontSize = 12.sp,
+                                  lineHeight = 16.sp,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis,
+                                )
+                              }
+                              Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                              ) {
+                                if (metaLine.isNotBlank()) {
+                                  Text(
+                                    text = metaLine,
+                                    color =
+                                      if (prog != null && !isCompleted)
+                                        Color.White.copy(alpha = 0.88f)
+                                      else OshoColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    style = OshoTypography.tabular,
+                                    maxLines = 1,
+                                  )
+                                }
+                                if (isCompleted) {
+                                  if (metaLine.isNotBlank())
+                                    Text(" • ", color = OshoColors.TextSecondary, fontSize = 11.5.sp)
+                                  Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = OshoColors.SuccessEmerald,
+                                    modifier = Modifier.size(12.dp),
+                                  )
+                                  Spacer(modifier = Modifier.width(3.dp))
+                                  Text("Played", color = OshoColors.SuccessEmerald, fontSize = 11.5.sp)
+                                } else if (isCurrent || (prog != null && prog.durationMs > 0)) {
+                                  val staticRatio =
+                                    if (prog != null && prog.durationMs > 0) {
+                                      (prog.positionMs.toFloat() / prog.durationMs).coerceIn(0f, 1f)
+                                    } else 0f
+                                  Box(
+                                    modifier =
+                                      Modifier.padding(
+                                          start = if (metaLine.isNotBlank()) 10.dp else 0.dp
+                                        )
+                                        .widthIn(max = 180.dp)
+                                        .weight(1f)
+                                  ) {
+                                    LiveEpisodeProgressStrip(
+                                      isCurrent = isCurrent,
+                                      staticRatio = staticRatio,
+                                      playbackTicks = playbackTicks,
+                                    )
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          Spacer(modifier = Modifier.height(4.dp))
+                        } else {
                           Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                           ) {
-                            if (metaLine.isNotBlank()) {
-                              Text(
-                                text = metaLine,
-                                color =
-                                  if (prog != null && !isCompleted) Color.White.copy(alpha = 0.88f)
-                                  else OshoColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                style = OshoTypography.tabular,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            if (multiSelectMode) {
+                              Icon(
+                                imageVector =
+                                  if (isSelectedBatch) Icons.Default.CheckBox
+                                  else Icons.Default.CheckBoxOutlineBlank,
+                                contentDescription = "Select episode",
+                                tint =
+                                  if (isSelectedBatch) Color.White else OshoColors.TextSecondary,
+                                modifier = Modifier.padding(end = 10.dp).size(22.dp),
                               )
                             }
-                            if (isCompleted) {
-                              if (metaLine.isNotBlank())
-                                Text(" • ", color = OshoColors.TextSecondary, fontSize = 12.sp)
-                              Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = OshoColors.SuccessEmerald,
-                                modifier = Modifier.size(13.dp),
+                            if (showThumb) {
+                              OshoSmartFrame(
+                                imageUrl = ep.imageUrl,
+                                sourceType = ep.sourceType,
+                                fallbackTitle = detail.series.title,
+                                cornerRadius = OshoRadius.Thumb,
+                                isCurrent = isCurrent,
+                                isPlaying = isPlayingCurrent,
+                                targetSizePx = 180,
+                                modifier = Modifier.size(width = 108.dp, height = 68.dp),
                               )
-                              Spacer(modifier = Modifier.width(3.dp))
-                              Text("Played", color = OshoColors.SuccessEmerald, fontSize = 12.sp)
-                            } else if (isCurrent || (prog != null && prog.durationMs > 0)) {
-                              val staticRatio =
-                                if (prog != null && prog.durationMs > 0) {
-                                  (prog.positionMs.toFloat() / prog.durationMs).coerceIn(0f, 1f)
-                                } else 0f
-                              Box(
-                                modifier =
-                                  Modifier.padding(
-                                      start = if (metaLine.isNotBlank()) 10.dp else 0.dp
-                                    )
-                                    .weight(1f)
-                              ) {
-                                LiveEpisodeProgressStrip(
-                                  isCurrent = isCurrent,
-                                  staticRatio = staticRatio,
-                                  playbackTicks = playbackTicks,
+                              Spacer(modifier = Modifier.width(12.dp))
+                            }
+                            Text(
+                              text = editorialTitle,
+                              color =
+                                if (isCurrent) CadenceTheme.colors.accent
+                                else CadenceTheme.colors.textPrimary,
+                              fontSize = 14.5.sp,
+                              fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
+                              lineHeight = 19.sp,
+                              modifier = Modifier.weight(1f),
+                            )
+                          }
+
+                          if (cleanDesc.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                              text = cleanDesc,
+                              color = OshoColors.TextSecondary,
+                              fontSize = 12.5.sp,
+                              lineHeight = 17.5.sp,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
+
+                          val hasMetaOrProgress =
+                            metaLine.isNotBlank() ||
+                              isCompleted ||
+                              isCurrent ||
+                              (prog != null && prog.durationMs > 0)
+                          if (hasMetaOrProgress) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                              modifier = Modifier.fillMaxWidth(),
+                              verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                              if (metaLine.isNotBlank()) {
+                                Text(
+                                  text = metaLine,
+                                  color =
+                                    if (prog != null && !isCompleted)
+                                      Color.White.copy(alpha = 0.88f)
+                                    else OshoColors.TextSecondary,
+                                  fontSize = 12.sp,
+                                  fontWeight = FontWeight.Medium,
+                                  style = OshoTypography.tabular,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis,
                                 )
+                              }
+                              if (isCompleted) {
+                                if (metaLine.isNotBlank())
+                                  Text(" • ", color = OshoColors.TextSecondary, fontSize = 12.sp)
+                                Icon(
+                                  Icons.Default.CheckCircle,
+                                  contentDescription = null,
+                                  tint = OshoColors.SuccessEmerald,
+                                  modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Played", color = OshoColors.SuccessEmerald, fontSize = 12.sp)
+                              } else if (isCurrent || (prog != null && prog.durationMs > 0)) {
+                                val staticRatio =
+                                  if (prog != null && prog.durationMs > 0) {
+                                    (prog.positionMs.toFloat() / prog.durationMs).coerceIn(0f, 1f)
+                                  } else 0f
+                                Box(
+                                  modifier =
+                                    Modifier.padding(
+                                        start = if (metaLine.isNotBlank()) 10.dp else 0.dp
+                                      )
+                                      .weight(1f)
+                                ) {
+                                  LiveEpisodeProgressStrip(
+                                    isCurrent = isCurrent,
+                                    staticRatio = staticRatio,
+                                    playbackTicks = playbackTicks,
+                                  )
+                                }
                               }
                             }
                           }
+                          Spacer(modifier = Modifier.height(10.dp))
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
                         // Balanced Left-to-Right Podcast Action Row: Utility Icons Left | Primary
                         // Play Right
                         Row(
@@ -2883,6 +3224,7 @@ fun SeriesDetailScreen(
             }
 
             // 3-slot detail top bar (48 dp Back, collapsed title, 48 dp More) + docked section tabs
+            }
           }
         }
         if (!windowMetrics.useTwoPane) {

@@ -88,9 +88,14 @@ object YouTubeStreamResolver {
     tracks: List<VideoTrackOption>,
     maxHeight: Int = 2160,
     preferVp9: Boolean = true,
+    include240p: Boolean = true,
   ): List<VideoTrackOption> {
     if (tracks.isEmpty()) return emptyList()
-    val eligible = tracks.filter { it.height in 240..maxHeight }
+    val minHeight = if (include240p) 240 else 360
+    val eligible =
+      tracks.filter { it.height in minHeight..maxHeight }.ifEmpty {
+        tracks.filter { it.height in 240..maxHeight }
+      }
     if (eligible.isEmpty()) return emptyList()
 
     val byHeight = eligible.groupBy { it.height }

@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -301,6 +302,7 @@ class InnerTubeClient(
   private val sessionManager: InnerTubeSessionManager,
   internal val cipherEngine: YouTubeCipherEngine = YouTubeCipherEngine(httpClient),
   private val supportsHardwareVp9: () -> Boolean = ::detectHardwareVp9Support,
+  private val criticalHttpClient: OkHttpClient = httpClient,
 ) {
   private data class WatchTimeSessionState(
     val cpn: String,
@@ -313,12 +315,18 @@ class InnerTubeClient(
     coerceInputValues = true
   }
   private val lastPlayerFailureReasonByVideoId = ConcurrentHashMap<String, String>()
+  private val lastPlayerWinnerByVideoId = ConcurrentHashMap<String, String>()
+  private val watchNextCache = ConcurrentHashMap<String, Pair<InnerTubeNextResult, Long>>()
+  private val inFlightWatchNext = ConcurrentHashMap<String, CompletableDeferred<InnerTubeNextResult>>()
   private val clientFailureCounts = ConcurrentHashMap<String, Int>()
   private val clientCooldownUntilMs = ConcurrentHashMap<String, Long>()
   private val watchTimeSessionByVideoId = ConcurrentHashMap<String, WatchTimeSessionState>()
 
   fun getLastPlayerFailureReason(videoId: String): String? =
     lastPlayerFailureReasonByVideoId[videoId]?.takeIf { it.isNotBlank() }
+
+  fun getLastPlayerWinner(videoId: String): String? =
+    lastPlayerWinnerByVideoId[videoId]?.takeIf { it.isNotBlank() }
 
   internal fun isClientInCooldown(
     profile: InnerTubeClientProfile,
@@ -405,40 +413,96 @@ class InnerTubeClient(
     continuation: String? = null,
     useMusicRemix: Boolean = false,
     useAuthCookies: Boolean = false,
+    forceRefresh: Boolean = false,
   ): InnerTubeNextResult =
     withContext(Dispatchers.IO) {
-      val primaryProfile =
-        if (useMusicRemix) InnerTubeClientProfile.WEB_REMIX else InnerTubeClientProfile.WEB
-      suspend fun runAttempt(
-        profile: InnerTubeClientProfile,
-        withAuth: Boolean,
-      ): InnerTubeNextResult? {
-        val root =
-          executeInnerTubePost(profile = profile, endpoint = "next", useAuthCookies = withAuth) {
-            if (!continuation.isNullOrBlank()) {
-              put("continuation", continuation)
-            } else {
-              put("videoId", videoId)
-              if (!playlistId.isNullOrBlank()) put("playlistId", playlistId)
-            }
-          } ?: return null
-        return parseWatchNextJson(root, seedVideoId = videoId)
+      val cacheKey =
+        "$videoId|${playlistId.orEmpty()}|${continuation.orEmpty()}|$useMusicRemix|$useAuthCookies"
+      val now = System.currentTimeMillis()
+      // Share a single `/next` HTTP round-trip across Up Next, Related Graph, and Heatmap/Chapters
+      // when continuation is empty (initial page for a video).
+      if (continuation.isNullOrBlank() && !forceRefresh) {
+        watchNextCache[cacheKey]?.let { (cached, ts) ->
+          if (now - ts < WATCH_NEXT_CACHE_TTL_MS) {
+            return@withContext cached
+          }
+        }
+        inFlightWatchNext[cacheKey]?.let { existing ->
+          return@withContext existing.await()
+        }
+        val created = CompletableDeferred<InnerTubeNextResult>()
+        val raced = inFlightWatchNext.putIfAbsent(cacheKey, created)
+        if (raced != null) return@withContext raced.await()
+        try {
+          val fetched =
+            fetchWatchNextUncached(
+              videoId = videoId,
+              playlistId = playlistId,
+              continuation = continuation,
+              useMusicRemix = useMusicRemix,
+              useAuthCookies = useAuthCookies,
+            )
+          if (fetched.items.isNotEmpty() || fetched.heatMarkers.isNotEmpty()) {
+            if (watchNextCache.size > 64) watchNextCache.clear()
+            watchNextCache[cacheKey] = fetched to System.currentTimeMillis()
+          }
+          created.complete(fetched)
+          return@withContext fetched
+        } catch (t: Throwable) {
+          created.completeExceptionally(t)
+          throw t
+        } finally {
+          inFlightWatchNext.remove(cacheKey, created)
+        }
       }
-
-      val first = runAttempt(primaryProfile, useAuthCookies)
-      if (first != null && (first.items.isNotEmpty() || first.heatMarkers.isNotEmpty())) {
-        return@withContext first
-      }
-      if (useAuthCookies && continuation.isNullOrBlank()) {
-        val anonFallback = runAttempt(primaryProfile, false)
-        if (anonFallback != null && anonFallback.items.isNotEmpty()) return@withContext anonFallback
-      }
-      if (continuation.isNullOrBlank()) {
-        val mwebFallback = runAttempt(InnerTubeClientProfile.MWEB, false)
-        if (mwebFallback != null && mwebFallback.items.isNotEmpty()) return@withContext mwebFallback
-      }
-      first ?: InnerTubeNextResult()
+      fetchWatchNextUncached(
+        videoId = videoId,
+        playlistId = playlistId,
+        continuation = continuation,
+        useMusicRemix = useMusicRemix,
+        useAuthCookies = useAuthCookies,
+      )
     }
+
+  private suspend fun fetchWatchNextUncached(
+    videoId: String,
+    playlistId: String?,
+    continuation: String?,
+    useMusicRemix: Boolean,
+    useAuthCookies: Boolean,
+  ): InnerTubeNextResult {
+    val primaryProfile =
+      if (useMusicRemix) InnerTubeClientProfile.WEB_REMIX else InnerTubeClientProfile.WEB
+    suspend fun runAttempt(
+      profile: InnerTubeClientProfile,
+      withAuth: Boolean,
+    ): InnerTubeNextResult? {
+      val root =
+        executeInnerTubePost(profile = profile, endpoint = "next", useAuthCookies = withAuth) {
+          if (!continuation.isNullOrBlank()) {
+            put("continuation", continuation)
+          } else {
+            put("videoId", videoId)
+            if (!playlistId.isNullOrBlank()) put("playlistId", playlistId)
+          }
+        } ?: return null
+      return parseWatchNextJson(root, seedVideoId = videoId)
+    }
+
+    val first = runAttempt(primaryProfile, useAuthCookies)
+    if (first != null && (first.items.isNotEmpty() || first.heatMarkers.isNotEmpty())) {
+      return first
+    }
+    if (useAuthCookies && continuation.isNullOrBlank()) {
+      val anonFallback = runAttempt(primaryProfile, false)
+      if (anonFallback != null && anonFallback.items.isNotEmpty()) return anonFallback
+    }
+    if (continuation.isNullOrBlank()) {
+      val mwebFallback = runAttempt(InnerTubeClientProfile.MWEB, false)
+      if (mwebFallback != null && mwebFallback.items.isNotEmpty()) return mwebFallback
+    }
+    return first ?: InnerTubeNextResult()
+  }
 
   // -------------------------------------------------------------------------
   // 3. Direct Multi-Client `/youtubei/v1/player` + Storyboards
@@ -447,18 +511,31 @@ class InnerTubeClient(
   suspend fun fetchPlayerWithFallback(
     videoId: String,
     useAuthCookies: Boolean = false,
+    useCriticalClient: Boolean = false,
+    allowBlockingPoToken: Boolean = true,
+    allowBlockingSts: Boolean = true,
+    fastNativeOnly: Boolean = false,
+    requestTag: String? = null,
   ): InnerTubePlayerResult? =
     withContext(Dispatchers.IO) {
-      val baseVisitorData = sessionManager.getOrFetchVisitorData()
+      val baseVisitorData =
+        if (allowBlockingPoToken) sessionManager.getOrFetchVisitorData()
+        else sessionManager.getCachedVisitorData()
       val cachedPoToken = sessionManager.getCachedPoToken(videoId)
       if (cachedPoToken.isNullOrBlank()) {
         sessionManager.warmPoTokenInBackground(videoId)
       }
+      val activeClient = if (useCriticalClient) criticalHttpClient else httpClient
 
       // Expanded multi-client ladder covering native un-ciphered clients, TVHTML5,
       // embedded player, and web clients (with anonymous fallback if linked cookies are stale).
     val ladder: List<Pair<InnerTubeClientProfile, Boolean>> =
-      if (useAuthCookies && sessionManager.isAccountLinked()) {
+      if (fastNativeOnly) {
+        listOf(
+          InnerTubeClientProfile.ANDROID_VR to false,
+          InnerTubeClientProfile.IOS to false,
+        )
+      } else if (useAuthCookies && sessionManager.isAccountLinked()) {
         listOf(
           InnerTubeClientProfile.WEB to true,
           InnerTubeClientProfile.TVHTML5 to true,
@@ -506,7 +583,8 @@ class InnerTubeClient(
             profile == InnerTubeClientProfile.WEB_EMBEDDED_PLAYER
         val effectivePoToken =
           if (allowPoToken && isHtml5Client) {
-            cachedPoToken ?: sessionManager.getOrMintPoToken(videoId)
+            if (allowBlockingPoToken) cachedPoToken ?: sessionManager.getOrMintPoToken(videoId)
+            else cachedPoToken
           } else if (allowPoToken && profile == InnerTubeClientProfile.IOS) {
             cachedPoToken
           } else {
@@ -515,7 +593,9 @@ class InnerTubeClient(
         val activeSts =
           if (isHtml5Client) {
             cachedStsForHtml5
-              ?: cipherEngine.getSignatureTimestamp().also { cachedStsForHtml5 = it }
+              ?: (if (allowBlockingSts) cipherEngine.getSignatureTimestamp()
+                 else cipherEngine.getCachedOrDefaultSignatureTimestamp())
+                .also { cachedStsForHtml5 = it }
           } else {
             YouTubeCipherEngine.DEFAULT_SIGNATURE_TIMESTAMP
           }
@@ -527,6 +607,8 @@ class InnerTubeClient(
             useAuthCookies = allowAuthForClient,
             explicitVisitorData = visitorForAttempt,
             includeVisitorData = true,
+            clientOverride = activeClient,
+            requestTag = requestTag,
             onHttpError = { code -> httpStatusFailure = code },
           ) {
             put("videoId", videoId)
@@ -599,13 +681,14 @@ class InnerTubeClient(
           )
         if (res != null && res.audioTracks.isNotEmpty()) {
           lastPlayerFailureReasonByVideoId.remove(videoId)
+          lastPlayerWinnerByVideoId[videoId] = profile.clientName
           return@withContext res
         }
       }
 
       // If YouTube flagged the guest visitorData / PoToken, rotate session once and retry
       // clean unauthenticated ANDROID_VR and TVHTML5 before giving up.
-      if (sawSessionOrBotBlock) {
+      if (sawSessionOrBotBlock && !fastNativeOnly) {
         sessionManager.invalidateGuestSession()
         val freshVisitor = sessionManager.getOrFetchVisitorData(forceRefresh = true)
         for (profile in listOf(InnerTubeClientProfile.ANDROID_VR, InnerTubeClientProfile.TVHTML5)) {
@@ -618,6 +701,7 @@ class InnerTubeClient(
             )
           if (res != null && res.audioTracks.isNotEmpty()) {
             lastPlayerFailureReasonByVideoId.remove(videoId)
+            lastPlayerWinnerByVideoId[videoId] = "${profile.clientName}_retry"
             return@withContext res
           }
         }
@@ -996,6 +1080,8 @@ class InnerTubeClient(
     useAuthCookies: Boolean,
     explicitVisitorData: String? = null,
     includeVisitorData: Boolean = true,
+    clientOverride: OkHttpClient = httpClient,
+    requestTag: String? = null,
     onHttpError: ((Int) -> Unit)? = null,
     buildBody: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
   ): JsonObject? {
@@ -1036,6 +1122,9 @@ class InnerTubeClient(
         .header("Referer", "${profile.host}/")
         .header("X-YouTube-Client-Name", profile.clientNameHeaderId)
         .header("X-YouTube-Client-Version", version)
+    if (!requestTag.isNullOrBlank()) {
+      reqBuilder.tag(requestTag)
+    }
 
     if (!visitor.isNullOrBlank()) {
       reqBuilder.header("X-Goog-Visitor-Id", visitor)
@@ -1047,7 +1136,7 @@ class InnerTubeClient(
     val req = reqBuilder.build()
     for (attempt in 0..1) {
       try {
-        httpClient.newCall(req).execute().use { resp ->
+        clientOverride.newCall(req).execute().use { resp ->
           if (!resp.isSuccessful) {
             onHttpError?.invoke(resp.code)
             return null
@@ -1071,6 +1160,7 @@ class InnerTubeClient(
 
   companion object {
     private const val CLIENT_COOLDOWN_MS = 5L * 60_000L
+    private const val WATCH_NEXT_CACHE_TTL_MS = 10L * 60_000L
     private val CODECS_REGEX = Regex("""codecs="([^"]+)"""")
 
     @Volatile private var cachedHwVp9Support: Boolean? = null
@@ -1830,6 +1920,7 @@ class InnerTubeClient(
           videoTracks,
           maxHeight = 2160,
           preferVp9 = supportsHardwareVp9(),
+          include240p = false,
         ),
       captionBaseUrl = captionBaseUrl,
       storyboardSpec = storyboardSpec,
