@@ -1675,6 +1675,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private val _isLoadingYouTubeHomeChip = MutableStateFlow(false)
+  val isLoadingYouTubeHomeChip: StateFlow<Boolean> = _isLoadingYouTubeHomeChip.asStateFlow()
+
+  fun selectYouTubeHomeChip(chip: com.oshostream.app.data.model.YouTubeHomeChip) {
+    if (!youtubeClient.isPersonalYouTubeAuthActive()) return
+    val currentId = _recommendations.value.activeYouTubeHomeChipId
+    if (currentId == chip.id && chip.id != "all") return
+    _recommendations.update { it.copy(activeYouTubeHomeChipId = chip.id) }
+    _isLoadingYouTubeHomeChip.value = true
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        val followedIds = dao.getFollowedChannelsList().map { it.channelId }
+        val savedSlugs = dao.getSavedSeriesList().map { it.seriesSlug }
+        val seeds =
+          _recommendations.value.personalYouTubeFeed
+            .filter { it.slug.startsWith("ytv:") }
+            .take(3)
+            .map { it.slug }
+        val res =
+          youtubeClient.fetchPersonalizedHomeFeedForChip(
+            chip = chip,
+            followedChannelIds = followedIds,
+            followedSeriesSlugs = savedSlugs,
+            seedVideoIds = seeds,
+          )
+        if (res.episodes.isNotEmpty()) {
+          _recommendations.update { cur ->
+            cur.copy(
+              personalYouTubeFeed = res.episodes,
+              personalYouTubeChips = res.chips.ifEmpty { cur.personalYouTubeChips },
+              activeYouTubeHomeChipId = chip.id,
+              isPersonalYouTubeFeedActive = res.isFromAuthenticatedYouTube,
+            )
+          }
+        }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (_: Throwable) {} finally {
+        _isLoadingYouTubeHomeChip.value = false
+      }
+    }
+  }
+
   fun selectPodcastCategory(chip: YouTubePodcastCategoryChip?) {
     val current = _selectedPodcastCategory.value
     val target = if (chip == null || current?.id == chip.id) null else chip
@@ -2155,7 +2198,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       enqueueCloudSyncMutation(CloudSyncEngine.TYPE_DISLIKED, targetKey, false)
       // Also propagate YouTube /feedback ("Not interested") + optional Dislike signal if present
       val matchingToken =
-        (_recommendations.value.trendingPodcasts +
+        (_recommendations.value.personalYouTubeFeed +
+            _recommendations.value.trendingPodcasts +
             _recommendations.value.youtubeDiscourses +
             playerController.uiState.value.recommendedQueue)
           .firstOrNull { it.slug == targetKey || it.seriesSlug == targetKey }
@@ -6376,6 +6420,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       )
     }
     if (youtubeClient.sessionManager.isAccountLinked()) {
+      _settings.update {
+        it.copy(
+          youtubeAccountLinked = true,
+          youtubeAccountLabel = accountLabel.ifBlank { "YouTube Account" },
+        )
+      }
+      prefs.markRecommendationsDirty()
+      homeRecCache.clear()
+      refreshHome()
       syncYouTubeLibraryNow()
       showMessage("YouTube account connected")
     } else {
@@ -6398,6 +6451,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       runCatching { dao.clearYouTubeFeedbackQueue() }
       homeRecCache.clear()
       youtubeClient.clearRecommendationCaches()
+      _recommendations.update { cur ->
+        cur.copy(
+          personalYouTubeChips = emptyList(),
+          activeYouTubeHomeChipId = "all",
+          isPersonalYouTubeFeedActive = false,
+          personalYouTubeFeed = emptyList(),
+        )
+      }
+      refreshHome()
     }
     showMessage("YouTube account disconnected & cookies wiped")
   }

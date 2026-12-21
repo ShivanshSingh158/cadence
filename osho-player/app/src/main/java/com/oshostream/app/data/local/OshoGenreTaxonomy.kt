@@ -470,17 +470,15 @@ object OshoGenreTaxonomy {
         youtubeKeywords =
           listOf(
             "neuroscience",
-            "huberman",
-            "huberman lab",
             "dopamine",
             "circadian",
             "cognition",
             "neurobiology",
-            "lisa feldman",
+            "brain science",
           ),
         rssCategories = listOf("science", "health & fitness", "mental health"),
         youtubeCategories = listOf("Education", "Science & Technology"),
-        searchSeedEn = "huberman lab neuroscience brain cognition podcast",
+        searchSeedEn = "neuroscience brain cognition podcast",
         searchSeedHi = "neuroscience brain dopamine focus hindi podcast",
         adjacentGenreIds =
           listOf("deep_work_habits", "evolution_biology_longevity", "consciousness_perception"),
@@ -498,8 +496,6 @@ object OshoGenreTaxonomy {
             "gabor mate",
             "trauma",
             "attachment theory",
-            "healthygamergg",
-            "dr k",
             "emotional regulation",
             "relationships podcast",
           ),
@@ -572,15 +568,13 @@ object OshoGenreTaxonomy {
             "artificial intelligence",
             "ai",
             "agi",
-            "dwarkesh",
-            "lex fridman",
             "machine learning",
-            "andrej karpathy",
-            "demis hassabis",
+            "computer science",
+            "deep learning",
           ),
         rssCategories = listOf("technology", "science"),
         youtubeCategories = listOf("Science & Technology", "Education"),
-        searchSeedEn = "dwarkesh patel lex fridman artificial intelligence podcast",
+        searchSeedEn = "artificial intelligence deep learning interview podcast",
         searchSeedHi = "artificial intelligence future technology hindi podcast",
         adjacentGenreIds =
           listOf("founders_entrepreneurship", "neuroscience_cognition", "physics_cosmology"),
@@ -618,16 +612,15 @@ object OshoGenreTaxonomy {
         oshoKeywords = listOf("ecology", "science", "pattern"),
         youtubeKeywords =
           listOf(
-            "kurzgesagt",
-            "veritasium",
             "systems thinking",
             "complexity",
             "complexity science",
-            "santa fe institute",
+            "science explainer",
+            "documentary essay",
           ),
         rssCategories = listOf("science", "education"),
         youtubeCategories = listOf("Science & Technology", "Education"),
-        searchSeedEn = "veritasium systems complexity science documentary podcast",
+        searchSeedEn = "systems complexity science documentary podcast",
         searchSeedHi = "science systems explainer documentary hindi",
         adjacentGenreIds =
           listOf("physics_cosmology", "ai_compute_frontier", "geopolitics_macro_strategy"),
@@ -1251,9 +1244,6 @@ object OshoGenreClassifier {
       "J. Krishnamurti",
       "Alan Watts",
       "Naval Ravikant",
-      "Andrew Huberman",
-      "Lex Fridman",
-      "Dwarkesh Patel",
       "Dostoevsky",
       "Hermann Hesse",
       "Kahlil Gibran",
@@ -1265,8 +1255,6 @@ object OshoGenreClassifier {
       "Gabor Mate",
       "Cal Newport",
       "Morgan Housel",
-      "Sean Carroll",
-      "Dan Carlin",
       "Munshi Premchand",
       "Chanakya",
       "Seneca",
@@ -1412,12 +1400,7 @@ object OshoGenreClassifier {
         text.contains("conversation") ||
         text.contains("ft.") ||
         text.contains("featuring") ||
-        text.contains("panel") ||
-        text.contains("rogan") ||
-        text.contains("lex fridman") ||
-        text.contains("dwarkesh") ||
-        text.contains("shamani") ||
-        text.contains("kamath") -> SpokenFormat.LONGFORM_CONVERSATION
+        text.contains("panel") -> SpokenFormat.LONGFORM_CONVERSATION
       isOshoSeries ||
         text.contains("alan watts") ||
         text.contains("krishnamurti") ||
@@ -1426,10 +1409,7 @@ object OshoGenreClassifier {
         episodeCount >= 10 -> SpokenFormat.SOLO_DISCOURSE
       text.contains("with ") -> SpokenFormat.LONGFORM_CONVERSATION
       text.contains("documentary") ||
-        text.contains("video essay") ||
-        text.contains("fall of civilizations") ||
-        text.contains("veritasium") ||
-        text.contains("kurzgesagt") -> SpokenFormat.NARRATED_ESSAY
+        text.contains("video essay") -> SpokenFormat.NARRATED_ESSAY
       else -> SpokenFormat.PODCAST_EPISODE
     }
   }

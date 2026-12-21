@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap
 private val inFlightPalettePrewarms = ConcurrentHashMap.newKeySet<String>()
 private val paletteProbeSizes = listOf(160, 240, 280, 320, 360, 720)
 
-// Cadence Quiet Premium Palette (#09090B canvas, #121214/#19191D/#202025 surfaces, #8DB7FF accent)
+// Cadence Quiet Premium Palette (#0B0B0D canvas, #141418/#1E1E24/#24242C surfaces, #8DB7FF accent)
 val AppBlackBase = DarkCadenceColors.canvas
 val GlacierAbyss = DarkCadenceColors.surface1
 val GlacierOcean = DarkCadenceColors.surface2

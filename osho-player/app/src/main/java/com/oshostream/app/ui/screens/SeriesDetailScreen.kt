@@ -2715,7 +2715,7 @@ fun SeriesDetailScreen(
                                   else Icons.Default.PlayArrow,
                                 contentDescription =
                                   if (isCurrent && isPlayingCurrent) "Pause" else "Play",
-                                tint = if (isCurrent) Color(0xFF0B0B0D) else Color.White,
+                                tint = if (isCurrent) CadenceTheme.colors.onPrimaryCta else CadenceTheme.colors.textPrimary,
                                 modifier = Modifier.size(18.dp),
                               )
                             }
@@ -3161,7 +3161,7 @@ fun SeriesDetailScreen(
               ) {
                 if (showBackToTop) {
                   Surface(
-                    color = Color(0xFF191B22).copy(alpha = 0.95f),
+                    color = CadenceTheme.colors.surface2.copy(alpha = 0.95f),
                     shape = CircleShape,
                     shadowElevation = 8.dp,
                     border =
@@ -3199,7 +3199,7 @@ fun SeriesDetailScreen(
                 }
                 if (showJumpToPlaying) {
                   Surface(
-                    color = Color(0xFF1C2434).copy(alpha = 0.95f),
+                    color = CadenceTheme.colors.accentMuted.copy(alpha = 0.95f),
                     shape = CircleShape,
                     shadowElevation = 8.dp,
                     border =

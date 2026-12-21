@@ -169,6 +169,15 @@ data class YouTubePodcastCategoryChip(
 
 @Serializable
 @Immutable
+data class YouTubeHomeChip(
+  val id: String,
+  val label: String,
+  val continuationToken: String = "",
+  val isSelected: Boolean = false,
+)
+
+@Serializable
+@Immutable
 data class YouTubePodcastShelf(
   val title: String,
   val params: String = "",

@@ -74,10 +74,14 @@ fun CadenceScaffoldSheet(
   val maxSheetHeight = (screenHeightDp * 0.90f).dp
   val modalState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+  val effectiveSheetMaxWidth =
+    if (windowMetrics.sheetMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) 640.dp
+    else windowMetrics.sheetMaxWidth
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = modalState,
-    sheetMaxWidth = if (windowMetrics.isTablet) 640.dp else 640.dp,
+    sheetMaxWidth = effectiveSheetMaxWidth,
     containerColor = colors.surface3,
     contentColor = colors.textPrimary,
     scrimColor = colors.scrim,

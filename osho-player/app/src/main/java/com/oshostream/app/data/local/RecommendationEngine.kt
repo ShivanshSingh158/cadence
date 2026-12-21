@@ -166,6 +166,9 @@ data class HomeRecommendations(
   val podcastCategories: List<YouTubePodcastCategoryChip> = emptyList(),
   val podcastShelves: List<YouTubePodcastShelf> = emptyList(),
   val personalYouTubeFeed: List<DiscourseEpisode> = emptyList(),
+  val personalYouTubeChips: List<com.oshostream.app.data.model.YouTubeHomeChip> = emptyList(),
+  val activeYouTubeHomeChipId: String = "all",
+  val isPersonalYouTubeFeedActive: Boolean = false,
   val ytmPodcastShows: List<DiscourseSeries> = emptyList(),
   val cacheSchemaVersion: Int = 1,
   val refreshGeneration: Int = 0,
@@ -284,7 +287,7 @@ object RecommendationScoringBrain {
           listOf(
             "meditation",
             "mindfulness",
-            "huberman sleep",
+            "sleep science",
             "breathwork",
             "consciousness",
             "stillness",
@@ -371,7 +374,6 @@ object RecommendationScoringBrain {
             "psychology",
             "carl jung",
             "human behavior",
-            "huberman",
             "therapy",
             "trauma",
             "neuroscience",
@@ -451,15 +453,14 @@ object RecommendationScoringBrain {
         oshoKeywords = listOf("existence", "beyond", "science", "mystery"),
         youtubeKeywords =
           listOf(
-            "kurzgesagt",
-            "vox",
-            "lex fridman",
+            "science explainer",
             "physics",
             "cosmos",
+            "astronomy",
             "artificial intelligence",
             "ai",
           ),
-        searchSeedQuery = "lex fridman physics universe science",
+        searchSeedQuery = "physics cosmos science podcast",
         audiobookHint = "cosmos science philosophy physics",
         preferredTimeBuckets = setOf(1, 2),
       ),
@@ -507,8 +508,8 @@ object RecommendationScoringBrain {
         id = "modern_wisdom_longform",
         oshoKeywords = listOf("dialogue", "discourse", "inquiry", "questions"),
         youtubeKeywords =
-          listOf("modern wisdom", "chris williamson", "dwarkesh", "knowledge project", "huberman"),
-        searchSeedQuery = "modern wisdom long form interview philosophy",
+          listOf("long form interview", "deep conversation", "wisdom podcast", "ideas podcast"),
+        searchSeedQuery = "long form interview philosophy ideas podcast",
         audiobookHint = "thoughtful conversation essays philosophy",
         preferredTimeBuckets = setOf(1, 2),
       ),
@@ -517,7 +518,7 @@ object RecommendationScoringBrain {
         oshoKeywords = listOf("india", "gautam", "mahavira", "lao tzu", "upnishad", "history"),
         youtubeKeywords =
           listOf(
-            "fall of civilizations",
+            "world history",
             "ancient history",
             "vedic",
             "civilization podcast",
@@ -533,7 +534,7 @@ object RecommendationScoringBrain {
         youtubeKeywords =
           listOf(
             "neuroscience",
-            "huberman lab",
+            "brain science",
             "circadian",
             "dopamine",
             "deep focus",
@@ -3546,7 +3547,15 @@ class RecommendationEngine(
       val banditAlphaBetaMap = creatorBandits.associate { it.creatorKey to (it.alpha to it.beta) }
       var ytmCategoriesSnapshot: List<YouTubePodcastCategoryChip> = emptyList()
       var ytmShelvesSnapshot: List<YouTubePodcastShelf> = emptyList()
-      var personalFeedSnapshot: List<DiscourseEpisode> = emptyList()
+      val cachedPersonalHome =
+        if (prefs?.offlineModeEnabled != true && languageFilter != "osho" && languageFilter != "audiobooks") {
+          youtubeClient.getCachedPersonalizedHomeFeed()
+        } else null
+      var personalFeedSnapshot: List<DiscourseEpisode> = cachedPersonalHome?.episodes.orEmpty()
+      var personalChipsSnapshot: List<com.oshostream.app.data.model.YouTubeHomeChip> =
+        cachedPersonalHome?.chips.orEmpty()
+      var isPersonalYouTubeActiveSnapshot: Boolean =
+        cachedPersonalHome?.isFromAuthenticatedYouTube == true
       var ytmShowsSnapshot: List<DiscourseSeries> = emptyList()
       val seedTrending =
         cachedBundleSeed
@@ -3844,17 +3853,18 @@ class RecommendationEngine(
                 hub
               }
               val personalHomeFeedDeferred = async {
+                val isYtAuth = youtubeClient.isPersonalYouTubeAuthActive()
                 val res =
                   if (
                     prefs?.offlineModeEnabled == true ||
                       languageFilter == "osho" ||
                       languageFilter == "audiobooks"
                   ) {
-                    emptyList()
+                    com.oshostream.app.data.remote.YouTubeSpokenClient.PersonalHomeFeedResult()
                   } else {
                     runCatching {
-                        withTimeoutOrNull(2_200L) {
-                          youtubeClient.fetchPersonalizedHomeFeed(
+                        withTimeoutOrNull(if (isYtAuth) 6_000L else 2_200L) {
+                          youtubeClient.fetchPersonalizedHomeFeedBundle(
                             loadMore = false,
                             advanceOnRefresh = forceRefresh,
                             themeSeeds = topicQueriesForYt,
@@ -3866,19 +3876,30 @@ class RecommendationEngine(
                         }
                       }
                       .getOrNull()
-                      .orEmpty()
+                      ?: com.oshostream.app.data.remote.YouTubeSpokenClient.PersonalHomeFeedResult()
                   }
-                if (res.isNotEmpty()) {
-                  val rankedPersonal =
-                    res
-                      .filter { ep ->
-                        ep.slug !in disliked &&
-                          (isFromFollowedCreatorOrSeries(ep) ||
-                            !HomeScoringRanker.isEpisodeExcluded(ep, personalizationCtx))
-                      }
-                      .take(24)
-                  if (rankedPersonal.isNotEmpty()) {
-                    publishMutex.withLock { personalFeedSnapshot = rankedPersonal }
+                if (res.episodes.isNotEmpty()) {
+                  val filteredPersonal =
+                    if (res.isFromAuthenticatedYouTube) {
+                      // Preserve exact 80/20 YouTube-first native order; only exclude explicit dislikes.
+                      res.episodes
+                        .filter { ep -> ep.slug !in disliked && ep.seriesSlug !in disliked }
+                        .take(40)
+                    } else {
+                      res.episodes
+                        .filter { ep ->
+                          ep.slug !in disliked &&
+                            (isFromFollowedCreatorOrSeries(ep) ||
+                              !HomeScoringRanker.isEpisodeExcluded(ep, personalizationCtx))
+                        }
+                        .take(24)
+                    }
+                  if (filteredPersonal.isNotEmpty()) {
+                    publishMutex.withLock {
+                      personalFeedSnapshot = filteredPersonal
+                      if (res.chips.isNotEmpty()) personalChipsSnapshot = res.chips
+                      isPersonalYouTubeActiveSnapshot = res.isFromAuthenticatedYouTube
+                    }
                   }
                 }
                 res
@@ -4657,7 +4678,7 @@ class RecommendationEngine(
                       }
                     }
                     val hubEps = podcastHubDeferred.await()?.episodes.orEmpty()
-                    val personalEps = personalHomeFeedDeferred.await()
+                    val personalEps = personalHomeFeedDeferred.await().episodes
                     val freshLiveFeed = (personalEps + hubEps).distinctBy { it.slug }
                     val baseMerged =
                       HomeScoringRanker.mergeCandidatesPreservingOrder(
@@ -4889,34 +4910,65 @@ class RecommendationEngine(
               ytmShelvesSnapshot =
                 runCatching { podcastHubDeferred.await()?.shelves.orEmpty() }
                   .getOrDefault(emptyList())
-              personalFeedSnapshot =
-                runCatching {
-                    (personalHomeFeedDeferred.await() +
-                        channelEpsDeferred.await().filter { isFromFollowedCreatorOrSeries(it) } +
-                        podcastHubDeferred.await()?.episodes.orEmpty())
-                      .distinctBy { it.slug }
-                      .filter { ep ->
-                        ep.slug !in disliked &&
-                          ep.seriesSlug !in disliked &&
-                          (isFromFollowedCreatorOrSeries(ep) ||
-                            !HomeScoringRanker.isEpisodeExcluded(ep, personalizationCtx))
-                      }
-                      .sortedWith(
-                        compareByDescending<DiscourseEpisode> { isFromFollowedCreatorOrSeries(it) }
-                          .thenByDescending { ep ->
-                            HomeScoringRanker.computePersonalizationBoost(
-                              title = ep.title,
-                              creator = ep.seriesTitle,
-                              language = ep.language,
-                              genres = listOf(ep.primaryGenreId) + ep.subGenres,
-                              creatorId = ep.creatorHandle,
-                              ctx = personalizationCtx,
-                            )
-                          }
-                      )
-                      .take(24)
+              val personalBundle =
+                runCatching { personalHomeFeedDeferred.await() }.getOrNull()
+              if (personalBundle != null && personalBundle.isFromAuthenticatedYouTube && personalBundle.episodes.isNotEmpty()) {
+                // Connected YouTube account: preserve 80/20 YouTube-first order untouched (only
+                // strip explicit dislikes and optionally mix 1 fresh followed drop per 4 items if
+                // not already present).
+                val followedFresh =
+                  runCatching {
+                      channelEpsDeferred.await().filter { isFromFollowedCreatorOrSeries(it) }
+                    }
+                    .getOrDefault(emptyList())
+                val ytClean =
+                  personalBundle.episodes.filter { ep ->
+                    ep.slug !in disliked && ep.seriesSlug !in disliked
                   }
-                  .getOrDefault(emptyList())
+                val followedClean =
+                  followedFresh.filter { ep ->
+                    ep.slug !in disliked && ep.seriesSlug !in disliked
+                  }
+                personalFeedSnapshot =
+                  com.oshostream.app.data.remote.YouTubeSpokenClient.blendYouTubeFirst80_20(
+                    ytHome = ytClean,
+                    cadenceBoost = followedClean,
+                    targetLimit = 40,
+                  )
+                if (personalBundle.chips.isNotEmpty()) {
+                  personalChipsSnapshot = personalBundle.chips
+                }
+                isPersonalYouTubeActiveSnapshot = true
+              } else {
+                personalFeedSnapshot =
+                  runCatching {
+                      (personalBundle?.episodes.orEmpty() +
+                          channelEpsDeferred.await().filter { isFromFollowedCreatorOrSeries(it) } +
+                          podcastHubDeferred.await()?.episodes.orEmpty())
+                        .distinctBy { it.slug }
+                        .filter { ep ->
+                          ep.slug !in disliked &&
+                            ep.seriesSlug !in disliked &&
+                            (isFromFollowedCreatorOrSeries(ep) ||
+                              !HomeScoringRanker.isEpisodeExcluded(ep, personalizationCtx))
+                        }
+                        .sortedWith(
+                          compareByDescending<DiscourseEpisode> { isFromFollowedCreatorOrSeries(it) }
+                            .thenByDescending { ep ->
+                              HomeScoringRanker.computePersonalizationBoost(
+                                title = ep.title,
+                                creator = ep.seriesTitle,
+                                language = ep.language,
+                                genres = listOf(ep.primaryGenreId) + ep.subGenres,
+                                creatorId = ep.creatorHandle,
+                                ctx = personalizationCtx,
+                              )
+                            }
+                        )
+                        .take(24)
+                    }
+                    .getOrDefault(emptyList())
+              }
               ytmShowsSnapshot =
                 runCatching {
                     podcastHubDeferred
@@ -4953,6 +5005,12 @@ class RecommendationEngine(
                       ytmShelvesSnapshot.ifEmpty { currentSnapshot.podcastShelves },
                     personalYouTubeFeed =
                       personalFeedSnapshot.ifEmpty { currentSnapshot.personalYouTubeFeed },
+                    personalYouTubeChips =
+                      personalChipsSnapshot.ifEmpty { currentSnapshot.personalYouTubeChips },
+                    isPersonalYouTubeFeedActive =
+                      isPersonalYouTubeActiveSnapshot ||
+                        (youtubeClient.isPersonalYouTubeAuthActive() &&
+                          currentSnapshot.isPersonalYouTubeFeedActive),
                     ytmPodcastShows = ytmShowsSnapshot.ifEmpty { currentSnapshot.ytmPodcastShows },
                     cacheSchemaVersion = CURRENT_CACHE_SCHEMA_VERSION,
                     refreshGeneration = refreshNonce,
@@ -5287,6 +5345,12 @@ class RecommendationEngine(
                 ytmShelvesSnapshot.ifEmpty { currentSnapshot.podcastShelves },
               personalYouTubeFeed =
                 personalFeedSnapshot.ifEmpty { currentSnapshot.personalYouTubeFeed },
+              personalYouTubeChips =
+                personalChipsSnapshot.ifEmpty { currentSnapshot.personalYouTubeChips },
+              isPersonalYouTubeFeedActive =
+                isPersonalYouTubeActiveSnapshot ||
+                  (youtubeClient.isPersonalYouTubeAuthActive() &&
+                    currentSnapshot.isPersonalYouTubeFeedActive),
               ytmPodcastShows = ytmShowsSnapshot.ifEmpty { currentSnapshot.ytmPodcastShows },
               discoveredShows = discoveredShowSeries.ifEmpty { currentSnapshot.discoveredShows },
               trendingPodcasts =
@@ -6157,11 +6221,34 @@ class RecommendationEngine(
             )
           }
 
+      val isYtAuthActive = youtubeClient.isPersonalYouTubeAuthActive()
       val freshPersonalAppend =
-        nextPersonalized.filter { ep ->
-          ep.slug !in existingSlugs &&
-            RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys &&
-            !HomeScoringRanker.isEpisodeExcluded(ep, loadMoreCtx)
+        if (isYtAuthActive) {
+          val ytPage =
+            nextPersonalized.filter { ep ->
+              ep.slug !in existingSlugs &&
+                ep.slug !in disliked &&
+                ep.seriesSlug !in disliked &&
+                RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys
+            }
+          val boostPage =
+            (nextWatchNext + nextPodcasts).filter { ep ->
+              ep.slug !in existingSlugs &&
+                ep.slug !in disliked &&
+                ep.seriesSlug !in disliked &&
+                RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys
+            }
+          com.oshostream.app.data.remote.YouTubeSpokenClient.blendYouTubeFirst80_20(
+            ytHome = ytPage,
+            cadenceBoost = boostPage,
+            targetLimit = 24,
+          )
+        } else {
+          nextPersonalized.filter { ep ->
+            ep.slug !in existingSlugs &&
+              RecommendationScoringBrain.normalizeTitleDedupeKey(ep.title) !in existingTitleKeys &&
+              !HomeScoringRanker.isEpisodeExcluded(ep, loadMoreCtx)
+          }
         }
       val existingShowSlugs = currentSnapshot.ytmPodcastShows.map { it.slug }.toHashSet()
       val freshShowsAppend =
@@ -6237,6 +6324,8 @@ class RecommendationEngine(
       currentSnapshot.copy(
         trendingPodcasts = updatedTrending,
         personalYouTubeFeed = updatedPersonal,
+        isPersonalYouTubeFeedActive =
+          currentSnapshot.isPersonalYouTubeFeedActive || isYtAuthActive,
         ytmPodcastShows = updatedYtmShows,
         standoutOshoEpisodes = updatedOsho,
         quickListens = updatedQuick,

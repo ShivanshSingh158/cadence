@@ -51,7 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -853,7 +853,7 @@ fun CadenceRoot(
                       m.padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 6.dp)
                     } else m
                   }
-                  .onGloballyPositioned { coords -> measuredDockHeightPx = coords.size.height },
+                  .onSizeChanged { size -> measuredDockHeightPx = size.height },
               contentAlignment = Alignment.BottomCenter,
             ) {
               Column(
@@ -869,16 +869,18 @@ fun CadenceRoot(
                         slideInVertically(CadenceMotion.SheetSpringSpec) { it / 2 },
                   exit =
                     if (reducedMotion) fadeOut(tween(CadenceMotion.ReducedFadeMs))
-                    else
-                      fadeOut(tween(110, easing = CadenceMotion.ExitEase)) +
-                        slideOutVertically(tween(130, easing = CadenceMotion.ExitEase)) { it / 2 },
+                    else fadeOut(tween(130, easing = CadenceMotion.ExitEase)),
                 ) {
                   Box(
                     modifier =
                       Modifier.graphicsLayer {
                         val p = playerSheetProgress.value
-                        alpha = ((0.65f - p) / 0.65f).coerceIn(0f, 1f)
-                        translationY = p * 22f
+                        val t = ((0.65f - p) / 0.65f).coerceIn(0f, 1f)
+                        alpha = t
+                        translationY = p * 18f
+                        val s = 0.985f + (0.015f * t)
+                        scaleX = s
+                        scaleY = s
                       }
                   ) {
                     val allowMiniVideoSurface by
@@ -945,7 +947,21 @@ fun CadenceRoot(
                   scaleX = subtleScale
                   scaleY = subtleScale
                   transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                  alpha = (sheetOpenFrac / 0.25f).coerceIn(0f, 1f)
+                  alpha = (sheetOpenFrac / 0.22f).coerceIn(0f, 1f)
+                  val shouldRound = !isInPipMode && (sheetOpenFrac < 0.995f || dragBack > 0.5f)
+                  if (shouldRound) {
+                    val cornerProgress =
+                      ((1f - sheetOpenFrac) * 4f + (dragBack / 180f)).coerceIn(0f, 1f)
+                    shape =
+                      androidx.compose.foundation.shape.RoundedCornerShape(
+                        topStart = 28.dp * cornerProgress,
+                        topEnd = 28.dp * cornerProgress,
+                      )
+                    clip = true
+                  } else {
+                    shape = androidx.compose.ui.graphics.RectangleShape
+                    clip = false
+                  }
                 }
               }
           ) {
@@ -1144,6 +1160,7 @@ private fun HomeTabRoute(
   val isLoadingGenreExplore by vm.isLoadingGenreExplore.collectAsStateWithLifecycle()
   val userGenreWeights by vm.userGenreWeights.collectAsStateWithLifecycle()
   val selectedPodcastCategory by vm.selectedPodcastCategory.collectAsStateWithLifecycle()
+  val isLoadingYouTubeHomeChip by vm.isLoadingYouTubeHomeChip.collectAsStateWithLifecycle()
   val podcastCategoryResult by vm.podcastCategoryResult.collectAsStateWithLifecycle()
   val isLoadingPodcastCategory by vm.isLoadingPodcastCategory.collectAsStateWithLifecycle()
   val effectiveRecommendations =
@@ -1305,6 +1322,8 @@ private fun HomeTabRoute(
     selectedPodcastCategory = selectedPodcastCategory,
     isLoadingPodcastCategory = isLoadingPodcastCategory,
     onSelectPodcastCategory = vm::selectPodcastCategory,
+    isLoadingYouTubeHomeChip = isLoadingYouTubeHomeChip,
+    onSelectYouTubeHomeChip = vm::selectYouTubeHomeChip,
   )
   if (showAppSettingsSheet) {
     val streamCacheBytes by vm.streamCacheBytes.collectAsStateWithLifecycle()
@@ -2426,6 +2445,7 @@ private fun NowPlayingSheetRoute(
 @Composable
 private fun FocusModeRoute(vm: MainViewModel, onExitFocus: () -> Unit) {
   val playerState by vm.playerController.uiState.collectAsStateWithLifecycle()
+  val currentTranscript by vm.currentTranscript.collectAsStateWithLifecycle()
   FocusModeOverlay(
     state = playerState,
     onTogglePlay = vm.playerController::togglePlayPause,
@@ -2440,6 +2460,15 @@ private fun FocusModeRoute(vm: MainViewModel, onExitFocus: () -> Unit) {
       vm.playerController.addBookmark("Focus mode mark", capturedPos, playerState.currentEpisode)
     },
     onExitFocus = onExitFocus,
+    onSeek = vm.playerController::seekTo,
+    onChangeSpeed = vm.playerController::setPlaybackSpeed,
+    onSetSleepMinutes = vm.playerController::setSleepTimerMinutes,
+    onSetSleepEndOfChapter = vm.playerController::setSleepAtEndOfChapter,
+    onSetSleepEndOfEpisode = vm.playerController::setSleepAtEndOfEpisode,
+    onToggleSkipSilence = vm.playerController::toggleSkipSilence,
+    onPrevious = vm.playerController::playPreviousInQueue,
+    onNext = vm.playerController::playNextInQueue,
+    transcript = currentTranscript,
     playbackTicks = vm.playerController.playbackTicks,
   )
 }

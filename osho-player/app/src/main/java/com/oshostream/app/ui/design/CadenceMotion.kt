@@ -49,6 +49,8 @@ data class MotionPreferences(
 
   val pressedScale: Float
     get() = if (reducedMotion) 1f else 0.98f
+
+  fun animateDuration(ms: Int): Int = if (reducedMotion) 0 else ms
 }
 
 object CadenceMotion {
@@ -70,12 +72,23 @@ object CadenceMotion {
   val PushSpringSpec =
     spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.95f, stiffness = 480f)
   val TabSpringSpec = spring<Float>(dampingRatio = 0.94f, stiffness = 540f)
+  val IndicatorSpringSpec =
+    spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.88f, stiffness = 520f)
+  val GestureSettleSpring = spring<Float>(dampingRatio = 0.90f, stiffness = 480f)
+  val PressScaleSpec = spring<Float>(dampingRatio = 0.88f, stiffness = 580f)
+  val FadeSwapSpec: FiniteAnimationSpec<Float> = tween(durationMillis = StateMs, easing = CrispEase)
 
   fun <T> stateSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
     tween(durationMillis = if (reducedMotion) 0 else StateMs, easing = CrispEase)
 
   fun <T> fadeSpec(durationMs: Int = StateMs): FiniteAnimationSpec<T> =
     tween(durationMillis = durationMs, easing = CrispEase)
+
+  fun indicatorDpSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<androidx.compose.ui.unit.Dp> =
+    if (reducedMotion) tween(durationMillis = 0) else IndicatorSpringSpec
+
+  fun gestureFloatSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+    if (reducedMotion) tween(durationMillis = 0) else GestureSettleSpring
 }
 
 val LocalMotionPreferences = staticCompositionLocalOf { MotionPreferences() }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,15 +92,25 @@ fun OnboardingScreen(
     mutableLongStateOf(if (initialAttentionMs > 0L) initialAttentionMs else 2_400_000L)
   }
   val topicRows = remember { ONBOARDING_TOPIC_OPTIONS.chunked(2) }
+  val onboardingMetrics = com.oshostream.app.ui.design.rememberCadenceWindowMetrics()
   androidx.activity.compose.BackHandler(onBack = onSkip)
 
-  Column(
+  androidx.compose.foundation.layout.Box(
     modifier =
       Modifier.fillMaxSize()
         .background(OshoColors.CanvasObsidian)
         .statusBarsPadding()
-        .navigationBarsPadding()
+        .navigationBarsPadding(),
+    contentAlignment = Alignment.TopCenter,
   ) {
+    Column(
+      modifier =
+        if (onboardingMetrics.onboardingMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) {
+          Modifier.fillMaxSize()
+        } else {
+          Modifier.widthIn(max = onboardingMetrics.onboardingMaxWidth).fillMaxSize()
+        }
+    ) {
     // Top Header Row
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -427,5 +438,6 @@ fun OnboardingScreen(
         }
       }
     }
+  }
   }
 }

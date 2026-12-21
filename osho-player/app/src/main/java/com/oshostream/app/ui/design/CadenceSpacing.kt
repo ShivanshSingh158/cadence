@@ -73,6 +73,7 @@ data class CadenceWindowMetrics(
   val heightDp: Int,
   val isTablet: Boolean,
   val isLandscape: Boolean,
+  val isCompactHeight: Boolean,
   val useNavigationRail: Boolean,
   val useTwoPane: Boolean,
   val useTabletSplitPlayer: Boolean,
@@ -83,6 +84,9 @@ data class CadenceWindowMetrics(
   val libraryGridColumns: Int,
   val contentMaxWidth: Dp,
   val sheetMaxWidth: Dp,
+  val menuSheetMaxWidth: Dp,
+  val authFormMaxWidth: Dp,
+  val onboardingMaxWidth: Dp,
   val playerPortraitMaxWidth: Dp,
 )
 
@@ -100,6 +104,7 @@ fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
         else -> CadenceWindowWidthClass.COMPACT
       }
     val isLandscape = widthDp > heightDp
+    val isCompactHeight = heightDp < 740
     val isTablet = if (smallestWidthDp > 0) smallestWidthDp >= 600 else widthDp >= 600
     val useRail = widthDp >= 720 || (widthDp >= 600 && isLandscape)
     val useTwoPane = widthDp >= 840 || (widthDp >= 720 && widthDp > heightDp + 80)
@@ -110,6 +115,7 @@ fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
       heightDp = heightDp,
       isTablet = isTablet,
       isLandscape = isLandscape,
+      isCompactHeight = isCompactHeight,
       useNavigationRail = useRail,
       useTwoPane = useTwoPane,
       useTabletSplitPlayer = useTabletSplitPlayer,
@@ -139,9 +145,9 @@ fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
         },
       libraryGridColumns =
         when (widthClass) {
-          CadenceWindowWidthClass.EXPANDED -> 2
+          CadenceWindowWidthClass.EXPANDED -> 3
           CadenceWindowWidthClass.MEDIUM -> 2
-          CadenceWindowWidthClass.COMPACT -> 1
+          CadenceWindowWidthClass.COMPACT -> if (widthDp < 360) 1 else 2
         },
       contentMaxWidth =
         when (widthClass) {
@@ -150,6 +156,9 @@ fun rememberCadenceWindowMetrics(): CadenceWindowMetrics {
           CadenceWindowWidthClass.COMPACT -> Dp.Unspecified
         },
       sheetMaxWidth = if (isTablet) 640.dp else Dp.Unspecified,
+      menuSheetMaxWidth = if (isTablet) 540.dp else Dp.Unspecified,
+      authFormMaxWidth = if (widthClass == CadenceWindowWidthClass.COMPACT) Dp.Unspecified else 460.dp,
+      onboardingMaxWidth = if (widthClass == CadenceWindowWidthClass.COMPACT) Dp.Unspecified else 680.dp,
       playerPortraitMaxWidth = if (isTablet) 560.dp else Dp.Unspecified,
     )
   }

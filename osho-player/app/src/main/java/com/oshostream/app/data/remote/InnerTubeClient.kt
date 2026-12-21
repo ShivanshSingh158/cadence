@@ -7,6 +7,7 @@ import com.oshostream.app.data.model.ContentSource
 import com.oshostream.app.data.model.DiscourseEpisode
 import com.oshostream.app.data.model.DiscourseSeries
 import com.oshostream.app.data.model.EpisodeHeatmapPoint
+import com.oshostream.app.data.model.YouTubeHomeChip
 import com.oshostream.app.data.model.YouTubePodcastCategoryChip
 import com.oshostream.app.data.model.YouTubePodcastHubResult
 import com.oshostream.app.data.model.YouTubePodcastShelf
@@ -144,6 +145,7 @@ data class InnerTubeBrowseFeedResult(
   val continuationToken: String? = null,
   val orderedSearchItems: List<InnerTubeSearchItem> = emptyList(),
   val spellCorrection: SearchSpellCorrection? = null,
+  val homeChips: List<YouTubeHomeChip> = emptyList(),
 )
 
 enum class YouTubeSearchSort(val label: String, val protoValue: Int) {
@@ -2273,10 +2275,12 @@ class InnerTubeClient(
     val playlists = mutableListOf<DiscourseSeries>()
     val posts = mutableListOf<ChannelCommunityPost>()
     val orderedItems = mutableListOf<InnerTubeSearchItem>()
+    val homeChips = mutableListOf<YouTubeHomeChip>()
     val seenEpIds = HashSet<String>()
     val seenChIds = HashSet<String>()
     val seenPlIds = HashSet<String>()
     val seenPostIds = HashSet<String>()
+    val seenChipIds = HashSet<String>()
     var continuation: String? = null
     var correctedQuery: String? = null
     var originalQuery: String? = null
@@ -2339,6 +2343,39 @@ class InnerTubeClient(
                   .orEmpty()
               }
             if (sugg.isNotBlank()) didYouMeanQuery = sugg
+          }
+
+          el["feedFilterChipBarRenderer"]?.jsonObject?.get("contents")?.jsonArray?.forEach { chipEl ->
+            val chip = (chipEl as? JsonObject)?.get("chipCloudChipRenderer")?.jsonObject
+              ?: return@forEach
+            val label = extractRunsText(chip["text"]).trim()
+            if (label.isBlank() || label.equals("Shorts", ignoreCase = true)) return@forEach
+            val navEndpoint = chip["navigationEndpoint"]?.jsonObject
+            val token =
+              navEndpoint
+                ?.get("continuationCommand")
+                ?.jsonObject
+                ?.get("token")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?: chip["reloadContinuationData"]
+                  ?.jsonObject
+                  ?.get("continuation")
+                  ?.jsonPrimitive
+                  ?.contentOrNull
+                ?: ""
+            val isSelected = chip["isSelected"]?.jsonPrimitive?.contentOrNull.equals("true", ignoreCase = true)
+            val id = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "chip" }
+            if (seenChipIds.add(id)) {
+              homeChips.add(
+                YouTubeHomeChip(
+                  id = id,
+                  label = label,
+                  continuationToken = token,
+                  isSelected = isSelected,
+                )
+              )
+            }
           }
 
           el["backstagePostRenderer"]?.jsonObject?.let { post ->
@@ -2638,6 +2675,7 @@ class InnerTubeClient(
       continuationToken = continuation,
       orderedSearchItems = orderedItems,
       spellCorrection = spell,
+      homeChips = homeChips,
     )
   }
 

@@ -3057,51 +3057,111 @@ fun SearchScreen(
                   item(key = "hdr_res_ch") {
                     OshoSectionHeader("Podcasts & Channels (${channelResults.size})")
                   }
-                  itemsIndexed(
-                    channelResults,
-                    key = { idx, c -> "ch_${idx}_${c.slug}" },
-                    contentType = { _, _ -> "channel_card" },
-                  ) { _, ch ->
-                    val chId = ch.channelId ?: ch.slug.removePrefix("ytch:")
-                    val isFollowed = followedChannelIds.contains(chId)
-                    val resolvedAvatar =
-                      ch.imageUrl?.takeIf { it.isNotBlank() } ?: resolveChannelAvatar(chId)
-                    val resolvedCh =
-                      if (ch.imageUrl == resolvedAvatar) ch else ch.copy(imageUrl = resolvedAvatar)
-                    val chSub =
-                      ch.language.takeIf { it.isNotBlank() }
-                        ?: if (ch.slug.startsWith("rss:")) "Podcast RSS Feed"
-                        else "YouTube Spoken Channel"
-                    Column(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
-                      OshoUnifiedMediaRow(
-                        title = ch.title,
-                        subtitle = chSub,
-                        imageUrl = resolvedAvatar,
-                        sourceType = ContentSource.YOUTUBE_CHANNEL,
-                        isCurrent = isItemCurrent(ch),
-                        isPlaying = isItemCurrent(ch) && isPlayerPlaying,
-                        uniformSurface = false,
-                        preserveArtworkAspect = true,
-                        artworkSlug = ch.slug,
-                        badgeLabel = if (ch.slug.startsWith("rss:")) "RSS" else null,
-                        onClick = {
-                          focusManager.clearFocus()
-                          isSearchFocused = false
-                          onRecordSearchEntityHit(resolvedCh, false)
-                          onOpenSeries(resolvedCh)
-                        },
-                        trailingContent = {
-                          CadenceFollowButton(
-                            channelName = ch.title,
-                            isFollowed = isFollowed,
-                            onClick = { onToggleFollowChannel(chId, ch.title, resolvedAvatar) },
-                          )
-                        },
-                      )
-                      HorizontalDivider(
-                        modifier = Modifier.padding(start = 64.dp),
-                        color = CadenceTheme.colors.divider.copy(alpha = 0.45f),
-                      )
+                  if (searchWindowMetrics.useTwoPane) {
+                    val chPairs = channelResults.chunked(2)
+                    itemsIndexed(
+                      chPairs,
+                      key = { idx, pair -> "ch_pair_${idx}_${pair.first().slug}" },
+                      contentType = { _, _ -> "channel_card_pair" },
+                    ) { _, pair ->
+                      Row(
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .padding(horizontal = CadenceTheme.spacing.gutterWide),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                        pair.forEach { ch ->
+                          val chId = ch.channelId ?: ch.slug.removePrefix("ytch:")
+                          val isFollowed = followedChannelIds.contains(chId)
+                          val resolvedAvatar =
+                            ch.imageUrl?.takeIf { it.isNotBlank() } ?: resolveChannelAvatar(chId)
+                          val resolvedCh =
+                            if (ch.imageUrl == resolvedAvatar) ch
+                            else ch.copy(imageUrl = resolvedAvatar)
+                          val chSub =
+                            ch.language.takeIf { it.isNotBlank() }
+                              ?: if (ch.slug.startsWith("rss:")) "Podcast RSS Feed"
+                              else "YouTube Spoken Channel"
+                          Box(modifier = Modifier.weight(1f)) {
+                            OshoUnifiedMediaRow(
+                              title = ch.title,
+                              subtitle = chSub,
+                              imageUrl = resolvedAvatar,
+                              sourceType = ContentSource.YOUTUBE_CHANNEL,
+                              isCurrent = isItemCurrent(ch),
+                              isPlaying = isItemCurrent(ch) && isPlayerPlaying,
+                              uniformSurface = false,
+                              preserveArtworkAspect = true,
+                              artworkSlug = ch.slug,
+                              badgeLabel = if (ch.slug.startsWith("rss:")) "RSS" else null,
+                              onClick = {
+                                focusManager.clearFocus()
+                                isSearchFocused = false
+                                onRecordSearchEntityHit(resolvedCh, false)
+                                onOpenSeries(resolvedCh)
+                              },
+                              trailingContent = {
+                                CadenceFollowButton(
+                                  channelName = ch.title,
+                                  isFollowed = isFollowed,
+                                  onClick = {
+                                    onToggleFollowChannel(chId, ch.title, resolvedAvatar)
+                                  },
+                                )
+                              },
+                            )
+                          }
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                      }
+                    }
+                  } else {
+                    itemsIndexed(
+                      channelResults,
+                      key = { idx, c -> "ch_${idx}_${c.slug}" },
+                      contentType = { _, _ -> "channel_card" },
+                    ) { _, ch ->
+                      val chId = ch.channelId ?: ch.slug.removePrefix("ytch:")
+                      val isFollowed = followedChannelIds.contains(chId)
+                      val resolvedAvatar =
+                        ch.imageUrl?.takeIf { it.isNotBlank() } ?: resolveChannelAvatar(chId)
+                      val resolvedCh =
+                        if (ch.imageUrl == resolvedAvatar) ch else ch.copy(imageUrl = resolvedAvatar)
+                      val chSub =
+                        ch.language.takeIf { it.isNotBlank() }
+                          ?: if (ch.slug.startsWith("rss:")) "Podcast RSS Feed"
+                          else "YouTube Spoken Channel"
+                      Column(modifier = Modifier.padding(horizontal = OshoSpacing.ScreenGutter)) {
+                        OshoUnifiedMediaRow(
+                          title = ch.title,
+                          subtitle = chSub,
+                          imageUrl = resolvedAvatar,
+                          sourceType = ContentSource.YOUTUBE_CHANNEL,
+                          isCurrent = isItemCurrent(ch),
+                          isPlaying = isItemCurrent(ch) && isPlayerPlaying,
+                          uniformSurface = false,
+                          preserveArtworkAspect = true,
+                          artworkSlug = ch.slug,
+                          badgeLabel = if (ch.slug.startsWith("rss:")) "RSS" else null,
+                          onClick = {
+                            focusManager.clearFocus()
+                            isSearchFocused = false
+                            onRecordSearchEntityHit(resolvedCh, false)
+                            onOpenSeries(resolvedCh)
+                          },
+                          trailingContent = {
+                            CadenceFollowButton(
+                              channelName = ch.title,
+                              isFollowed = isFollowed,
+                              onClick = { onToggleFollowChannel(chId, ch.title, resolvedAvatar) },
+                            )
+                          },
+                        )
+                        HorizontalDivider(
+                          modifier = Modifier.padding(start = 64.dp),
+                          color = CadenceTheme.colors.divider.copy(alpha = 0.45f),
+                        )
+                      }
                     }
                   }
                 }
@@ -3113,41 +3173,92 @@ fun SearchScreen(
                       modifier = Modifier.padding(top = 6.dp),
                     )
                   }
-                  itemsIndexed(
-                    showPlaylistResults,
-                    key = { idx, s -> "show_${idx}_${s.slug}" },
-                    contentType = { _, _ -> "search_rich_card" },
-                  ) { _, item ->
-                    val isCurrent = isItemCurrent(item)
-                    SearchRichResultCard(
-                      series = item,
-                      subtitle =
-                        listOfNotNull(
-                            item.channelName?.takeIf { it.isNotBlank() },
-                            if (item.episodeCount > 0) "${item.episodeCount} episodes" else null,
-                          )
-                          .joinToString(" • ")
-                          .ifBlank { "Show playlist" },
-                      isSaved = savedSlugs.contains(item.slug),
-                      isDownloaded = downloadedSeriesSlugs.contains(item.slug),
-                      isCurrent = isCurrent,
-                      isPlaying = isCurrent && isPlayerPlaying,
-                      onOpen = {
-                        focusManager.clearFocus()
-                        isSearchFocused = false
-                        onRecordSearchEntityHit(item, false)
-                        onOpenSeries(item)
-                      },
-                      onPlayDirect = {
-                        focusManager.clearFocus()
-                        isSearchFocused = false
-                        onRecordSearchEntityHit(item, true)
-                        if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
-                      },
-                      onToggleSave = { onToggleSaveSeries(item) },
-                      onMoreOptions = { resultOptionsTarget = item },
-                      preferDirectPlayOnRowTap = false,
-                    )
+                  if (searchWindowMetrics.useTwoPane) {
+                    val showPairs = showPlaylistResults.chunked(2)
+                    itemsIndexed(
+                      showPairs,
+                      key = { idx, pair -> "show_pair_${idx}_${pair.first().slug}" },
+                      contentType = { _, _ -> "search_rich_card_pair" },
+                    ) { _, pair ->
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        pair.forEach { item ->
+                          val isCurrent = isItemCurrent(item)
+                          Box(modifier = Modifier.weight(1f)) {
+                            SearchRichResultCard(
+                              series = item,
+                              subtitle =
+                                listOfNotNull(
+                                    item.channelName?.takeIf { it.isNotBlank() },
+                                    if (item.episodeCount > 0) "${item.episodeCount} episodes"
+                                    else null,
+                                  )
+                                  .joinToString(" • ")
+                                  .ifBlank { "Show playlist" },
+                              isSaved = savedSlugs.contains(item.slug),
+                              isDownloaded = downloadedSeriesSlugs.contains(item.slug),
+                              isCurrent = isCurrent,
+                              isPlaying = isCurrent && isPlayerPlaying,
+                              onOpen = {
+                                focusManager.clearFocus()
+                                isSearchFocused = false
+                                onRecordSearchEntityHit(item, false)
+                                onOpenSeries(item)
+                              },
+                              onPlayDirect = {
+                                focusManager.clearFocus()
+                                isSearchFocused = false
+                                onRecordSearchEntityHit(item, true)
+                                if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
+                              },
+                              onToggleSave = { onToggleSaveSeries(item) },
+                              onMoreOptions = { resultOptionsTarget = item },
+                              preferDirectPlayOnRowTap = false,
+                            )
+                          }
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                      }
+                    }
+                  } else {
+                    itemsIndexed(
+                      showPlaylistResults,
+                      key = { idx, s -> "show_${idx}_${s.slug}" },
+                      contentType = { _, _ -> "search_rich_card" },
+                    ) { _, item ->
+                      val isCurrent = isItemCurrent(item)
+                      SearchRichResultCard(
+                        series = item,
+                        subtitle =
+                          listOfNotNull(
+                              item.channelName?.takeIf { it.isNotBlank() },
+                              if (item.episodeCount > 0) "${item.episodeCount} episodes" else null,
+                            )
+                            .joinToString(" • ")
+                            .ifBlank { "Show playlist" },
+                        isSaved = savedSlugs.contains(item.slug),
+                        isDownloaded = downloadedSeriesSlugs.contains(item.slug),
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlayerPlaying,
+                        onOpen = {
+                          focusManager.clearFocus()
+                          isSearchFocused = false
+                          onRecordSearchEntityHit(item, false)
+                          onOpenSeries(item)
+                        },
+                        onPlayDirect = {
+                          focusManager.clearFocus()
+                          isSearchFocused = false
+                          onRecordSearchEntityHit(item, true)
+                          if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
+                        },
+                        onToggleSave = { onToggleSaveSeries(item) },
+                        onMoreOptions = { resultOptionsTarget = item },
+                        preferDirectPlayOnRowTap = false,
+                      )
+                    }
                   }
                 }
 
@@ -3158,36 +3269,81 @@ fun SearchScreen(
                       modifier = Modifier.padding(top = 6.dp),
                     )
                   }
-                  itemsIndexed(
-                    audiobookResults,
-                    key = { idx, b -> "bk_${idx}_${b.slug}" },
-                    contentType = { _, _ -> "search_rich_card" },
-                  ) { _, item ->
-                    val isCurrent = isItemCurrent(item)
-                    val isDirect = isDirectPlayItem(item)
-                    SearchRichResultCard(
-                      series = item,
-                      subtitle = "${item.channelName ?: "Audiobook"} • ${item.language}",
-                      isSaved = savedSlugs.contains(item.slug),
-                      isDownloaded = downloadedSeriesSlugs.contains(item.slug),
-                      isCurrent = isCurrent,
-                      isPlaying = isCurrent && isPlayerPlaying,
-                      onOpen = {
-                        focusManager.clearFocus()
-                        isSearchFocused = false
-                        onRecordSearchEntityHit(item, false)
-                        onOpenSeries(item)
-                      },
-                      onPlayDirect = {
-                        focusManager.clearFocus()
-                        isSearchFocused = false
-                        onRecordSearchEntityHit(item, true)
-                        if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
-                      },
-                      onToggleSave = { onToggleSaveSeries(item) },
-                      onMoreOptions = { resultOptionsTarget = item },
-                      preferDirectPlayOnRowTap = isDirect,
-                    )
+                  if (searchWindowMetrics.useTwoPane) {
+                    val abPairs = audiobookResults.chunked(2)
+                    itemsIndexed(
+                      abPairs,
+                      key = { idx, pair -> "ab_pair_${idx}_${pair.first().slug}" },
+                      contentType = { _, _ -> "search_rich_card_pair" },
+                    ) { _, pair ->
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        pair.forEach { item ->
+                          val isCurrent = isItemCurrent(item)
+                          val isDirect = isDirectPlayItem(item)
+                          Box(modifier = Modifier.weight(1f)) {
+                            SearchRichResultCard(
+                              series = item,
+                              subtitle = "${item.channelName ?: "Audiobook"} • ${item.language}",
+                              isSaved = savedSlugs.contains(item.slug),
+                              isDownloaded = downloadedSeriesSlugs.contains(item.slug),
+                              isCurrent = isCurrent,
+                              isPlaying = isCurrent && isPlayerPlaying,
+                              onOpen = {
+                                focusManager.clearFocus()
+                                isSearchFocused = false
+                                onRecordSearchEntityHit(item, false)
+                                onOpenSeries(item)
+                              },
+                              onPlayDirect = {
+                                focusManager.clearFocus()
+                                isSearchFocused = false
+                                onRecordSearchEntityHit(item, true)
+                                if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
+                              },
+                              onToggleSave = { onToggleSaveSeries(item) },
+                              onMoreOptions = { resultOptionsTarget = item },
+                              preferDirectPlayOnRowTap = isDirect,
+                            )
+                          }
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                      }
+                    }
+                  } else {
+                    itemsIndexed(
+                      audiobookResults,
+                      key = { idx, b -> "bk_${idx}_${b.slug}" },
+                      contentType = { _, _ -> "search_rich_card" },
+                    ) { _, item ->
+                      val isCurrent = isItemCurrent(item)
+                      val isDirect = isDirectPlayItem(item)
+                      SearchRichResultCard(
+                        series = item,
+                        subtitle = "${item.channelName ?: "Audiobook"} • ${item.language}",
+                        isSaved = savedSlugs.contains(item.slug),
+                        isDownloaded = downloadedSeriesSlugs.contains(item.slug),
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlayerPlaying,
+                        onOpen = {
+                          focusManager.clearFocus()
+                          isSearchFocused = false
+                          onRecordSearchEntityHit(item, false)
+                          onOpenSeries(item)
+                        },
+                        onPlayDirect = {
+                          focusManager.clearFocus()
+                          isSearchFocused = false
+                          onRecordSearchEntityHit(item, true)
+                          if (isCurrent) onTogglePlayPause() else onPlaySeriesDirect(item)
+                        },
+                        onToggleSave = { onToggleSaveSeries(item) },
+                        onMoreOptions = { resultOptionsTarget = item },
+                        preferDirectPlayOnRowTap = isDirect,
+                      )
+                    }
                   }
                 }
 
@@ -3316,7 +3472,7 @@ fun SearchScreen(
                           val quoteOriginLabel =
                             when (hit.sourceOrigin) {
                               "WORD_ALIGNED" -> "Transcript"
-                              "OFFICIAL_CAPTIONS" -> "Official captions"
+                              "OFFICIAL_CAPTIONS" -> "Transcript"
                               else -> "Generated notes"
                             }
                           Text(

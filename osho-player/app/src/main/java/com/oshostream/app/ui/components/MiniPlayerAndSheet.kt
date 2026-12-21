@@ -2,6 +2,9 @@ package com.oshostream.app.ui.components
 
 import android.content.res.Configuration
 import android.graphics.RuntimeShader
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +35,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -73,6 +77,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -86,6 +92,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -126,6 +133,7 @@ import com.oshostream.app.player.PlaybackTickState
 import com.oshostream.app.player.PlayerUiState
 import com.oshostream.app.player.QueueRepeatMode
 import com.oshostream.app.player.TrimSilenceMode
+import com.oshostream.app.ui.design.CadenceMotion
 import com.oshostream.app.ui.design.CadenceTheme
 import com.oshostream.app.ui.design.LocalReducedMotion
 import com.oshostream.app.ui.design.cadenceBoundedWidth
@@ -430,12 +438,14 @@ fun MiniPlayerBar(
   val ep = state.currentEpisode ?: return
 
   val scope = rememberCoroutineScope()
+  val haptics = LocalHapticFeedback.current
   val density = LocalDensity.current
-  val expandThresholdPx = with(density) { 48.dp.toPx() }
-  val skipThresholdPx = with(density) { 56.dp.toPx() }
-  val verticalStartDeadzonePx = with(density) { 14.dp.toPx() }
+  val expandThresholdPx = with(density) { 44.dp.toPx() }
+  val skipThresholdPx = with(density) { 54.dp.toPx() }
+  val verticalStartDeadzonePx = with(density) { 12.dp.toPx() }
   val dragOffsetY = remember { Animatable(0f) }
   val dragOffsetX = remember { Animatable(0f) }
+  var skipHapticFired by remember { mutableStateOf(false) }
 
   val reducedMotion = LocalReducedMotion.current
   val interactionSource = remember { MutableInteractionSource() }
@@ -455,7 +465,7 @@ fun MiniPlayerBar(
   val playBtnPressed by playBtnInteraction.collectIsPressedAsState()
   val playBtnScale by
     animateFloatAsState(
-      targetValue = if (!reducedMotion && playBtnPressed) 0.97f else 1f,
+      targetValue = if (!reducedMotion && playBtnPressed) 0.92f else 1f,
       animationSpec =
         tween(
           durationMillis = if (reducedMotion) 0 else motion.pressMs,
@@ -464,60 +474,149 @@ fun MiniPlayerBar(
       label = "mini_play_scale",
     )
 
-  val cardShape = RoundedCornerShape(10.dp)
+  // Shared Spotify-style gestures: the floating pill stays anchored horizontally while the inner
+  // track title/meta smoothly slides & fades with a crisp haptic detent at skip threshold; pulling
+  // up lifts the pill subtly and opens the full Now Playing sheet.
+  val sharedMiniGestures =
+    Modifier.pointerInput(ep.slug, reducedMotion) {
+        var verticalAccum = 0f
+        var verticalLocked = false
+        detectVerticalDragGestures(
+          onDragStart = {
+            verticalAccum = 0f
+            verticalLocked = false
+          },
+          onVerticalDrag = { change, dragAmount ->
+            verticalAccum += dragAmount
+            if (!verticalLocked && kotlin.math.abs(verticalAccum) < verticalStartDeadzonePx) {
+              return@detectVerticalDragGestures
+            }
+            if (dragAmount < 0f || dragOffsetY.value < 0f) {
+              verticalLocked = true
+              change.consume()
+              scope.launch {
+                val nextY =
+                  (dragOffsetY.value + dragAmount * 0.65f).coerceIn(-expandThresholdPx * 1.3f, 0f)
+                dragOffsetY.snapTo(nextY)
+              }
+            }
+          },
+          onDragEnd = {
+            scope.launch {
+              val pulledUp = dragOffsetY.value <= -expandThresholdPx
+              dragOffsetY.animateTo(0f, CadenceMotion.gestureFloatSpec(reducedMotion))
+              if (pulledUp) onExpand()
+            }
+          },
+          onDragCancel = { scope.launch { dragOffsetY.snapTo(0f) } },
+        )
+      }
+      .pointerInput(ep.slug, reducedMotion) {
+        var horizAccum = 0f
+        var horizLocked = false
+        detectHorizontalDragGestures(
+          onDragStart = {
+            horizAccum = 0f
+            horizLocked = false
+            skipHapticFired = false
+          },
+          onHorizontalDrag = { change, dragAmount ->
+            horizAccum += dragAmount
+            if (!horizLocked && kotlin.math.abs(horizAccum) < verticalStartDeadzonePx * 1.5f) {
+              return@detectHorizontalDragGestures
+            }
+            horizLocked = true
+            change.consume()
+            val damped = (dragOffsetX.value + dragAmount * 0.72f).coerceIn(
+              -skipThresholdPx * 1.45f,
+              skipThresholdPx * 1.45f,
+            )
+            if (!skipHapticFired && kotlin.math.abs(damped) >= skipThresholdPx) {
+              skipHapticFired = true
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } else if (skipHapticFired && kotlin.math.abs(damped) < skipThresholdPx * 0.85f) {
+              skipHapticFired = false
+            }
+            scope.launch { dragOffsetX.snapTo(damped) }
+          },
+          onDragEnd = {
+            scope.launch {
+              val x = dragOffsetX.value
+              val dir =
+                when {
+                  x <= -skipThresholdPx -> -1
+                  x >= skipThresholdPx -> 1
+                  else -> 0
+                }
+              if (dir != 0 && !reducedMotion) {
+                val exitTarget = if (dir < 0) -skipThresholdPx * 2.1f else skipThresholdPx * 2.1f
+                dragOffsetX.animateTo(exitTarget, tween(110, easing = CadenceMotion.ExitEase))
+                if (dir < 0) onNext() else onPrevious()
+                dragOffsetX.snapTo(-exitTarget * 0.55f)
+                dragOffsetX.animateTo(0f, CadenceMotion.gestureFloatSpec(false))
+              } else {
+                dragOffsetX.animateTo(0f, CadenceMotion.gestureFloatSpec(reducedMotion))
+                if (dir < 0) onNext() else if (dir > 0) onPrevious()
+              }
+              skipHapticFired = false
+            }
+          },
+          onDragCancel = {
+            skipHapticFired = false
+            scope.launch { dragOffsetX.animateTo(0f, CadenceMotion.gestureFloatSpec(reducedMotion)) }
+          },
+        )
+      }
+
+  val pillGradientBrush =
+    Brush.horizontalGradient(
+      listOf(CadenceTheme.colors.surfaceGlassTop, CadenceTheme.colors.surfaceGlassBottom)
+    )
   val miniWindowMetrics = rememberCadenceWindowMetrics()
+  val swipeContentGraphics =
+    Modifier.graphicsLayer {
+      val dx = dragOffsetX.value
+      translationX = dx
+      val progress = (kotlin.math.abs(dx) / (skipThresholdPx * 1.6f)).coerceIn(0f, 1f)
+      alpha = 1f - (progress * 0.65f)
+    }
 
   if (miniWindowMetrics.useNavigationRail) {
-    val tabletPillShape = RoundedCornerShape(22.dp)
+    val tabletPillShape = RoundedCornerShape(16.dp)
     Box(
       modifier =
         modifier
           .fillMaxWidth()
           .height(66.dp)
+          .graphicsLayer {
+            translationY = dragOffsetY.value
+            scaleX = pressScale
+            scaleY = pressScale
+          }
           .clip(tabletPillShape)
-          .background(
-            Brush.horizontalGradient(
-              listOf(
-                CadenceTheme.colors.surface2.copy(alpha = 0.88f),
-                CadenceTheme.colors.surface1.copy(alpha = 0.84f),
-              )
-            )
-          )
-          .border(0.75.dp, Color.White.copy(alpha = 0.11f), tabletPillShape)
+          .background(pillGradientBrush)
+          .border(0.75.dp, CadenceTheme.colors.borderSubtle, tabletPillShape)
           .clickable(interactionSource = interactionSource, indication = null) {
             if (!state.errorMessage.isNullOrBlank()) onRetryPlayback() else onExpand()
           }
+          .then(sharedMiniGestures)
     ) {
-      // Soft inset bottom progress line instead of hard top bar edge
-      Box(
-        modifier =
-          Modifier.fillMaxWidth()
-            .align(Alignment.BottomCenter)
-            .padding(horizontal = 20.dp, vertical = 1.dp)
-      ) {
-        MiniPlayerProgressStrip(
-          playbackTicks = playbackTicks,
-          fallbackPosMs = state.positionMs,
-          fallbackDurMs = state.durationMs,
-        )
-      }
       Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize().padding(start = 0.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        // Left: Live video preview or artwork + episode title/meta
+        // Left: Edge-to-edge live video preview or artwork + episode title/meta
         Row(
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           if (state.isVideoMode && state.hasVideoStreams && allowVideoSurface) {
             Box(
               modifier =
-                Modifier.height(44.dp)
+                Modifier.fillMaxHeight()
                   .aspectRatio(16f / 9f)
-                  .clip(RoundedCornerShape(8.dp))
                   .background(Color.Black)
             ) {
               OshoVideoTextureBox(
@@ -535,19 +634,18 @@ fun MiniPlayerBar(
               fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
               isContainerLandscape = miniArtworkLandscape,
               slug = ep.slug,
-              cornerRadius = 8.dp,
+              cornerRadius = 0.dp,
               showHairline = false,
               modifier =
-                if (miniArtworkLandscape) Modifier.height(44.dp).aspectRatio(16f / 9f)
-                else Modifier.size(44.dp),
+                if (miniArtworkLandscape) Modifier.fillMaxHeight().aspectRatio(16f / 9f)
+                else Modifier.fillMaxHeight().aspectRatio(1f),
             )
           }
-          Column(modifier = Modifier.weight(1f)) {
+          Column(modifier = Modifier.weight(1f).clipToBounds().then(swipeContentGraphics)) {
             Text(
               text = DisplayMetaFormatter.sanitizeTitle(ep.title),
               color = CadenceTheme.colors.textPrimary,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
+              style = CadenceTheme.typography.mediaTitle,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -677,240 +775,194 @@ fun MiniPlayerBar(
           }
         }
       }
+      // Edge-to-edge bottom progress line clipped seamlessly by tablet pill
+      Box(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+        MiniPlayerProgressStrip(
+          playbackTicks = playbackTicks,
+          fallbackPosMs = state.positionMs,
+          fallbackDurMs = state.durationMs,
+        )
+      }
     }
     return
   }
 
+  // Phone floating rounded bar — edge-to-edge video/artwork thumb & bottom progress bar clipped
+  // cleanly by the rounded silhouette, Play/Pause ONLY + Spotify-style anchored swipe gestures.
+  val phonePillShape = RoundedCornerShape(16.dp)
   Box(
     modifier =
       modifier
         .fillMaxWidth()
-        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
-        .offset { IntOffset(dragOffsetX.value.roundToInt(), dragOffsetY.value.roundToInt()) }
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .height(60.dp)
         .graphicsLayer {
+          translationY = dragOffsetY.value
           scaleX = pressScale
           scaleY = pressScale
         }
-        .clip(cardShape)
-        .border(1.dp, CadenceTheme.colors.divider, cardShape)
-        .background(CadenceTheme.colors.surface2)
+        .clip(phonePillShape)
+        .background(pillGradientBrush)
+        .border(0.75.dp, CadenceTheme.colors.borderSubtle, phonePillShape)
         .clickable(interactionSource = interactionSource, indication = null) {
           if (!state.errorMessage.isNullOrBlank()) onRetryPlayback() else onExpand()
         }
-        .pointerInput(ep.slug, reducedMotion) {
-          var verticalAccum = 0f
-          var verticalLocked = false
-          detectVerticalDragGestures(
-            onDragStart = {
-              verticalAccum = 0f
-              verticalLocked = false
-            },
-            onVerticalDrag = { change, dragAmount ->
-              verticalAccum += dragAmount
-              if (!verticalLocked && kotlin.math.abs(verticalAccum) < verticalStartDeadzonePx) {
-                return@detectVerticalDragGestures
-              }
-              if (dragAmount < 0f || dragOffsetY.value < 0f) {
-                verticalLocked = true
-                change.consume()
-                scope.launch {
-                  val nextY =
-                    (dragOffsetY.value + dragAmount * 0.7f).coerceIn(-expandThresholdPx * 1.35f, 0f)
-                  dragOffsetY.snapTo(nextY)
-                }
-              }
-            },
-            onDragEnd = {
-              scope.launch {
-                val pulledUp = dragOffsetY.value <= -expandThresholdPx
-                dragOffsetY.animateTo(0f, if (reducedMotion) tween(0) else OshoMotion.DetentSpring)
-                if (pulledUp) onExpand()
-              }
-            },
-            onDragCancel = { scope.launch { dragOffsetY.snapTo(0f) } },
-          )
-        }
-        .pointerInput(ep.slug, reducedMotion) {
-          var horizAccum = 0f
-          var horizLocked = false
-          detectHorizontalDragGestures(
-            onDragStart = {
-              horizAccum = 0f
-              horizLocked = false
-            },
-            onHorizontalDrag = { change, dragAmount ->
-              horizAccum += dragAmount
-              if (!horizLocked && kotlin.math.abs(horizAccum) < verticalStartDeadzonePx * 2f) {
-                return@detectHorizontalDragGestures
-              }
-              horizLocked = true
-              change.consume()
-              scope.launch {
-                val nextX =
-                  (dragOffsetX.value + dragAmount * 0.65f).coerceIn(
-                    -skipThresholdPx * 1.4f,
-                    skipThresholdPx * 1.4f,
-                  )
-                dragOffsetX.snapTo(nextX)
-              }
-            },
-            onDragEnd = {
-              scope.launch {
-                val x = dragOffsetX.value
-                dragOffsetX.animateTo(0f, if (reducedMotion) tween(0) else OshoMotion.DetentSpring)
-                when {
-                  x <= -skipThresholdPx -> onNext()
-                  x >= skipThresholdPx -> onPrevious()
-                }
-              }
-            },
-            onDragCancel = { scope.launch { dragOffsetX.snapTo(0f) } },
-          )
-        }
+        .then(sharedMiniGestures)
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier.fillMaxSize().padding(start = 0.dp, end = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Row(
-        modifier = Modifier.fillMaxWidth().height(58.dp).padding(end = 6.dp),
+        modifier =
+          Modifier.weight(1f).fillMaxHeight().clickable(
+            interactionSource = interactionSource,
+            indication = null,
+          ) {
+            if (!state.errorMessage.isNullOrBlank()) {
+              onRetryPlayback()
+            } else {
+              onExpand()
+            }
+          },
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(
-          modifier =
-            Modifier.weight(1f).fillMaxHeight().clickable(
-              interactionSource = interactionSource,
-              indication = null,
-            ) {
-              if (!state.errorMessage.isNullOrBlank()) {
-                onRetryPlayback()
-              } else {
-                onExpand()
-              }
-            },
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (state.isVideoMode && state.hasVideoStreams && allowVideoSurface) {
-            Box(modifier = Modifier.fillMaxHeight().aspectRatio(16f / 9f).background(Color.Black)) {
-              OshoVideoTextureBox(
-                zoomFill = true,
-                isPlaying = state.isPlaying,
-                isVideoActive = true,
-                modifier = Modifier.fillMaxSize(),
-              )
-            }
-          } else {
-            val miniArtworkLandscape = isLandscapeVideoMedia(ep.sourceType, ep.slug, ep.imageUrl)
-            CadenceMediaAspectFrame(
-              imageUrl = ep.imageUrl,
-              sourceType = ep.sourceType,
-              fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
-              isContainerLandscape = miniArtworkLandscape,
-              slug = ep.slug,
-              cornerRadius = 0.dp,
-              showHairline = false,
-              modifier =
-                if (miniArtworkLandscape) {
-                  Modifier.fillMaxHeight().aspectRatio(16f / 9f)
-                } else {
-                  Modifier.fillMaxHeight().aspectRatio(1f)
-                },
-            )
-          }
-          Spacer(modifier = Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f).padding(end = 6.dp).clipToBounds()) {
-            Text(
-              text = DisplayMetaFormatter.sanitizeTitle(ep.title),
-              color = Color.White,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-              letterSpacing = 0.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.cadenceSlowMarquee(!reducedMotion),
-            )
-            Spacer(modifier = Modifier.height(1.dp))
-            val errMsg = state.errorMessage?.takeIf { it.isNotBlank() }
-            if (errMsg != null) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Default.ErrorOutline,
-                  contentDescription = null,
-                  tint = OshoColors.DestructiveCoral,
-                  modifier = Modifier.size(12.dp),
-                )
-                Text(
-                  text = "$errMsg • Tap retry",
-                  color = OshoColors.DestructiveCoral,
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.Medium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            } else {
-              MiniPlayerStatusSubtitle(
-                seriesTitle =
-                  formatNonRepeatingSubtitle(
-                    title = ep.title,
-                    seriesTitle = ep.seriesTitle,
-                    fallbackCreator =
-                      when (ep.sourceType) {
-                        ContentSource.OSHO_WORLD -> "Discourse"
-                        ContentSource.YOUTUBE_PLAYLIST -> "Playlist"
-                        ContentSource.YOUTUBE_CHANNEL -> "Podcast"
-                        ContentSource.YOUTUBE_VIDEO -> "Video"
-                      },
-                  ),
-                playbackSourceLabel = state.playbackSourceLabel,
-                activeRouteKey = state.activeRouteKey,
-                nextUpTitle =
-                  state.queue.dropWhile { it.slug != ep.slug }.drop(1).firstOrNull()?.title
-                    ?: state.recommendedQueue.firstOrNull()?.title,
-                sleepAtEndOfEpisode = state.sleepAtEndOfEpisode,
-                sleepAtEndOfChapter = state.sleepAtEndOfChapter,
-                playbackTicks = playbackTicks,
-              )
-            }
-          }
-        }
-        Spacer(modifier = Modifier.width(2.dp))
-        Box(
-          modifier =
-            Modifier.size(48.dp)
-              .graphicsLayer {
-                scaleX = playBtnScale
-                scaleY = playBtnScale
-              }
-              .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription =
-                  when {
-                    state.isBuffering -> "Buffering ${ep.title}"
-                    state.isPlaying -> "Pause ${ep.title}"
-                    else -> "Play ${ep.title}"
-                  }
-              }
-              .clip(CircleShape)
-              .clickable(interactionSource = playBtnInteraction, indication = null) {
-                onTogglePlay()
-              },
-          contentAlignment = Alignment.Center,
-        ) {
-          if (
-            state.isBuffering && !state.isPlaying && state.positionMs == 0L && !state.isVideoMode
+        if (state.isVideoMode && state.hasVideoStreams && allowVideoSurface) {
+          Box(
+            modifier =
+              Modifier.fillMaxHeight()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black)
           ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(20.dp),
-              color = Color.White,
-              strokeWidth = 2.dp,
+            OshoVideoTextureBox(
+              zoomFill = true,
+              isPlaying = state.isPlaying,
+              isVideoActive = true,
+              modifier = Modifier.fillMaxSize(),
             )
+          }
+        } else {
+          val miniArtworkLandscape = isLandscapeVideoMedia(ep.sourceType, ep.slug, ep.imageUrl)
+          CadenceMediaAspectFrame(
+            imageUrl = ep.imageUrl,
+            sourceType = ep.sourceType,
+            fallbackTitle = ep.seriesTitle.ifBlank { ep.title },
+            isContainerLandscape = miniArtworkLandscape,
+            slug = ep.slug,
+            cornerRadius = 0.dp,
+            showHairline = false,
+            modifier =
+              if (miniArtworkLandscape) {
+                Modifier.fillMaxHeight().aspectRatio(16f / 9f)
+              } else {
+                Modifier.fillMaxHeight().aspectRatio(1f)
+              },
+          )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+          modifier =
+            Modifier.weight(1f).padding(end = 8.dp).clipToBounds().then(swipeContentGraphics)
+        ) {
+          Text(
+            text = DisplayMetaFormatter.sanitizeTitle(ep.title),
+            color = CadenceTheme.colors.textPrimary,
+            style = CadenceTheme.typography.mediaTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.cadenceSlowMarquee(!reducedMotion),
+          )
+          Spacer(modifier = Modifier.height(1.dp))
+          val errMsg = state.errorMessage?.takeIf { it.isNotBlank() }
+          if (errMsg != null) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = null,
+                tint = CadenceTheme.colors.error,
+                modifier = Modifier.size(12.dp),
+              )
+              Text(
+                text = "$errMsg • Tap retry",
+                color = CadenceTheme.colors.error,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           } else {
-            OshoPlayPauseMorphIcon(isPlaying = state.isPlaying, color = Color.White, size = 26.dp)
+            MiniPlayerStatusSubtitle(
+              seriesTitle =
+                formatNonRepeatingSubtitle(
+                  title = ep.title,
+                  seriesTitle = ep.seriesTitle,
+                  fallbackCreator =
+                    when (ep.sourceType) {
+                      ContentSource.OSHO_WORLD -> "Discourse"
+                      ContentSource.YOUTUBE_PLAYLIST -> "Playlist"
+                      ContentSource.YOUTUBE_CHANNEL -> "Podcast"
+                      ContentSource.YOUTUBE_VIDEO -> "Video"
+                    },
+                ),
+              playbackSourceLabel = state.playbackSourceLabel,
+              activeRouteKey = state.activeRouteKey,
+              nextUpTitle =
+                state.queue.dropWhile { it.slug != ep.slug }.drop(1).firstOrNull()?.title
+                  ?: state.recommendedQueue.firstOrNull()?.title,
+              sleepAtEndOfEpisode = state.sleepAtEndOfEpisode,
+              sleepAtEndOfChapter = state.sleepAtEndOfChapter,
+              playbackTicks = playbackTicks,
+            )
           }
         }
       }
-
+      Spacer(modifier = Modifier.width(4.dp))
+      Box(
+        modifier =
+          Modifier.size(44.dp)
+            .graphicsLayer {
+              scaleX = playBtnScale
+              scaleY = playBtnScale
+            }
+            .semantics(mergeDescendants = true) {
+              role = Role.Button
+              contentDescription =
+                when {
+                  state.isBuffering -> "Buffering ${ep.title}"
+                  state.isPlaying -> "Pause ${ep.title}"
+                  else -> "Play ${ep.title}"
+                }
+            }
+            .clip(CircleShape)
+            .background(CadenceTheme.colors.primaryCta)
+            .clickable(interactionSource = playBtnInteraction, indication = null) {
+              onTogglePlay()
+            },
+        contentAlignment = Alignment.Center,
+      ) {
+        if (
+          state.isBuffering && !state.isPlaying && state.positionMs == 0L && !state.isVideoMode
+        ) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = CadenceTheme.colors.onPrimaryCta,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          OshoPlayPauseMorphIcon(
+            isPlaying = state.isPlaying,
+            color = CadenceTheme.colors.onPrimaryCta,
+            size = 24.dp,
+          )
+        }
+      }
+    }
+    // Edge-to-edge bottom progress line clipped seamlessly by the rounded bar
+    Box(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
       MiniPlayerProgressStrip(
         playbackTicks = playbackTicks,
         fallbackPosMs = state.positionMs,
@@ -1819,61 +1871,152 @@ fun NowPlayingSheet(
           }
           val playingFromLabel =
             if (isEpOsho) "PLAYING FROM DISCOURSES" else "PLAYING FROM PODCASTS"
-          Row(
-            modifier =
-              Modifier.let { m ->
-                  if (playerLayoutMetrics.useTabletSplitPlayer) m.fillMaxWidth()
-                  else m.widthIn(max = 1080.dp).fillMaxWidth()
-                }
-                .height(50.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            CadenceIconButton(
-              icon = Icons.Default.KeyboardArrowDown,
-              contentDescription = "Collapse player",
-              onClick = onDismiss,
-            )
-            Box(
-              modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-              contentAlignment = Alignment.Center,
+          val morphToCompactHeader =
+            isScrolledPastHero && !isSpotifyVideoMode && !playerLayoutMetrics.useTabletSplitPlayer
+          Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+              modifier =
+                Modifier.let { m ->
+                    if (playerLayoutMetrics.useTabletSplitPlayer) m.fillMaxWidth()
+                    else m.widthIn(max = 1080.dp).fillMaxWidth()
+                  }
+                  .height(52.dp)
+                  .padding(horizontal = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              if (modeItems.size > 1) {
-                PlayerStageModeSwitch(
-                  items = modeItems,
-                  selectedKey = activeStageMode,
-                  onSelect = { modeKey ->
-                    when (modeKey) {
-                      "art" -> if (state.isVideoMode) onSetVideoMode(false)
-                      "video" -> if (!state.isVideoMode) onSetVideoMode(true)
+              CadenceIconButton(
+                icon = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Collapse player",
+                onClick = onDismiss,
+              )
+              AnimatedContent(
+                targetState = morphToCompactHeader,
+                transitionSpec = {
+                  if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                  } else {
+                    (fadeIn(tween(180, easing = CadenceMotion.CrispEase)) +
+                      slideInVertically(tween(200, easing = CadenceMotion.CrispEase)) {
+                        if (targetState) it / 4 else -it / 4
+                      }) togetherWith
+                      (fadeOut(tween(120)) +
+                        slideOutVertically(tween(140)) {
+                          if (targetState) -it / 4 else it / 4
+                        })
+                  }
+                },
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                label = "player_header_morph",
+              ) { isCompact ->
+                if (isCompact) {
+                  val stickyTicks by playbackTicks.collectAsStateWithLifecycle()
+                  val sPos =
+                    if (stickyTicks.positionMs > 0L) stickyTicks.positionMs else state.positionMs
+                  val sDur =
+                    (if (stickyTicks.durationMs > 0L) stickyTicks.durationMs else state.durationMs)
+                      .coerceAtLeast(1L)
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { scope.launch { listState.animateScrollToItem(0) } }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    OshoSmartFrame(
+                      imageUrl = ep.imageUrl,
+                      sourceType = ep.sourceType,
+                      fallbackTitle = stickyCreatorLabel,
+                      cornerRadius = 6.dp,
+                      modifier = Modifier.size(34.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = cleanEditorialTitle(ep.title),
+                        color = CadenceTheme.colors.textPrimary,
+                        style = CadenceTheme.typography.mediaTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = "$stickyCreatorLabel • ${formatDuration(sPos)} / ${formatDuration(sDur)}",
+                        color = CadenceTheme.colors.textSecondary,
+                        style = CadenceTheme.typography.numericClock,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
                     }
-                  },
-                )
-              } else {
-                Text(
-                  text = playingFromLabel,
-                  style = CadenceTheme.typography.metadata,
-                  color = CadenceTheme.colors.textSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  textAlign = TextAlign.Center,
+                    Box(
+                      modifier =
+                        Modifier.size(34.dp)
+                          .clip(CircleShape)
+                          .background(CadenceTheme.colors.primaryCta)
+                          .clickable { onTogglePlay() },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      OshoPlayPauseMorphIcon(
+                        isPlaying = state.isPlaying,
+                        color = CadenceTheme.colors.onPrimaryCta,
+                        size = 19.dp,
+                      )
+                    }
+                  }
+                } else {
+                  Box(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (modeItems.size > 1) {
+                      PlayerStageModeSwitch(
+                        items = modeItems,
+                        selectedKey = activeStageMode,
+                        onSelect = { modeKey ->
+                          when (modeKey) {
+                            "art" -> if (state.isVideoMode) onSetVideoMode(false)
+                            "video" -> if (!state.isVideoMode) onSetVideoMode(true)
+                          }
+                        },
+                      )
+                    } else {
+                      Text(
+                        text = playingFromLabel,
+                        style = CadenceTheme.typography.metadata,
+                        color = CadenceTheme.colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                      )
+                    }
+                  }
+                }
+              }
+              Box(contentAlignment = Alignment.Center) {
+                if (downloadProgress != null) {
+                  CircularProgressIndicator(
+                    progress = { downloadProgress.coerceIn(0.08f, 1f) },
+                    modifier = Modifier.size(30.dp),
+                    color = CadenceTheme.colors.textPrimary,
+                    trackColor = CadenceTheme.colors.textPrimary.copy(alpha = 0.16f),
+                    strokeWidth = 2.dp,
+                  )
+                }
+                CadenceOverflowButton(
+                  itemTitle = cleanEditorialTitle(ep.title),
+                  onClick = { showPlayerOptionsSheet = true },
                 )
               }
             }
-            Box(contentAlignment = Alignment.Center) {
-              if (downloadProgress != null) {
-                CircularProgressIndicator(
-                  progress = { downloadProgress.coerceIn(0.08f, 1f) },
-                  modifier = Modifier.size(30.dp),
-                  color = CadenceTheme.colors.textPrimary,
-                  trackColor = CadenceTheme.colors.textPrimary.copy(alpha = 0.16f),
-                  strokeWidth = 2.dp,
-                )
-              }
-              CadenceOverflowButton(
-                itemTitle = cleanEditorialTitle(ep.title),
-                onClick = { showPlayerOptionsSheet = true },
+            androidx.compose.animation.AnimatedVisibility(
+              visible = morphToCompactHeader,
+              enter = fadeIn(tween(if (reducedMotion) 0 else 150)),
+              exit = fadeOut(tween(if (reducedMotion) 0 else 110)),
+            ) {
+              MiniPlayerProgressStrip(
+                playbackTicks = playbackTicks,
+                fallbackPosMs = state.positionMs,
+                fallbackDurMs = state.durationMs,
               )
             }
           }
@@ -1889,36 +2032,107 @@ fun NowPlayingSheet(
               if (reducedMotion) fadeOut(tween(0))
               else shrinkVertically(tween(220, easing = OshoMotion.CrispEase)) + fadeOut(tween(150)),
           ) {
-            Box(
+            Column(
               modifier =
                 Modifier.cadenceBoundedWidth(playerLayoutMetrics.playerPortraitMaxWidth)
                   .fillMaxWidth(),
-              contentAlignment = Alignment.Center,
+              horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-              if (isSheetVisible || isInPipMode) {
-                PortraitVideoStageWithCaptions(
-                  state = state,
-                  matchingTranscript = matchingTranscript,
-                  fallbackPositionMs = state.positionMs,
-                  videoSubtitlesEnabled = videoSubtitlesEnabled,
-                  subtitleTextSizeSp = subtitleTextSizeSp,
-                  pipEnabled = pipEnabled,
-                  playbackTicks = playbackTicks,
-                  onTogglePlay = onTogglePlay,
-                  onSkipBack = onSkipBack,
-                  onSkipForward = onSkipForward,
-                  onToggleFullscreen = onToggleFullscreen,
-                  onEnterPip = onEnterPip,
-                  onOpenQualitySheet = { showVideoQualitySheet = true },
-                  onToggleSubtitles = {
-                    onToggleVideoSubtitles()
-                    if (!videoSubtitlesEnabled) onRequestTranscript(true)
-                  },
-                  onOpenVideoSettings = { showVideoSettingsSheet = true },
-                  onHoldSpeedActive = onHoldSpeedActive,
-                )
-              } else {
-                Spacer(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+              Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (isSheetVisible || isInPipMode) {
+                  PortraitVideoStageWithCaptions(
+                    state = state,
+                    matchingTranscript = matchingTranscript,
+                    fallbackPositionMs = state.positionMs,
+                    videoSubtitlesEnabled = videoSubtitlesEnabled,
+                    subtitleTextSizeSp = subtitleTextSizeSp,
+                    pipEnabled = pipEnabled,
+                    playbackTicks = playbackTicks,
+                    onTogglePlay = onTogglePlay,
+                    onSkipBack = onSkipBack,
+                    onSkipForward = onSkipForward,
+                    onToggleFullscreen = onToggleFullscreen,
+                    onEnterPip = onEnterPip,
+                    onOpenQualitySheet = { showVideoQualitySheet = true },
+                    onToggleSubtitles = {
+                      onToggleVideoSubtitles()
+                      if (!videoSubtitlesEnabled) onRequestTranscript(true)
+                    },
+                    onOpenVideoSettings = { showVideoSettingsSheet = true },
+                    onHoldSpeedActive = onHoldSpeedActive,
+                  )
+                } else {
+                  Spacer(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                }
+              }
+              androidx.compose.animation.AnimatedVisibility(
+                visible = isScrolledPastHero,
+                enter =
+                  if (reducedMotion) fadeIn(tween(0))
+                  else
+                    expandVertically(tween(180, easing = CadenceMotion.CrispEase)) +
+                      fadeIn(tween(150)),
+                exit =
+                  if (reducedMotion) fadeOut(tween(0))
+                  else
+                    shrinkVertically(tween(150, easing = CadenceMotion.CrispEase)) +
+                      fadeOut(tween(110)),
+              ) {
+                val vidTicks by playbackTicks.collectAsStateWithLifecycle()
+                val vPos = if (vidTicks.positionMs > 0L) vidTicks.positionMs else state.positionMs
+                val vDur =
+                  (if (vidTicks.durationMs > 0L) vidTicks.durationMs else state.durationMs)
+                    .coerceAtLeast(1L)
+                Column(modifier = Modifier.fillMaxWidth().background(CadenceTheme.colors.canvas)) {
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .clickable { scope.launch { listState.animateScrollToItem(0) } }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = cleanEditorialTitle(ep.title),
+                        color = CadenceTheme.colors.textPrimary,
+                        style = CadenceTheme.typography.mediaTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = "$stickyCreatorLabel • ${formatDuration(vPos)} / ${formatDuration(vDur)}",
+                        color = CadenceTheme.colors.textSecondary,
+                        style = CadenceTheme.typography.numericClock,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    Box(
+                      modifier =
+                        Modifier.size(34.dp)
+                          .clip(CircleShape)
+                          .background(CadenceTheme.colors.primaryCta)
+                          .clickable { onTogglePlay() },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      OshoPlayPauseMorphIcon(
+                        isPlaying = state.isPlaying,
+                        color = CadenceTheme.colors.onPrimaryCta,
+                        size = 19.dp,
+                      )
+                    }
+                  }
+                  MiniPlayerProgressStrip(
+                    playbackTicks = playbackTicks,
+                    fallbackPosMs = state.positionMs,
+                    fallbackDurMs = state.durationMs,
+                  )
+                  HorizontalDivider(
+                    color = CadenceTheme.colors.borderSubtle,
+                    thickness = 0.6.dp,
+                  )
+                }
               }
             }
           }
@@ -2430,7 +2644,7 @@ fun NowPlayingSheet(
                             val sx = w * sFrac
                             val ex = (w * eFrac).coerceAtLeast(sx + 3f)
                             drawLine(
-                              color = Color(0xFFF59E0B).copy(alpha = 0.85f),
+                              color = com.oshostream.app.ui.design.DarkCadenceColors.warning.copy(alpha = 0.85f),
                               start = Offset(sx, cy),
                               end = Offset(ex, cy),
                               strokeWidth = (trackH + 1.5f),
@@ -2489,7 +2703,7 @@ fun NowPlayingSheet(
                               Modifier.offset { IntOffset(xPx, 0) }
                                 .size(width = wDp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF59E0B).copy(alpha = 0.85f))
+                                .background(CadenceTheme.colors.warning.copy(alpha = 0.85f))
                           )
                         }
                       }
@@ -2649,12 +2863,12 @@ fun NowPlayingSheet(
                     if (showAudioSeriesSub) {
                       Row(
                         modifier =
-                          Modifier.defaultMinSize(minHeight = 40.dp)
+                          Modifier.defaultMinSize(minHeight = 28.dp)
                             .clip(CadenceTheme.shapes.control)
                             .clickable(enabled = creatorSlug.isNotBlank()) {
                               onOpenCreatorSeries(creatorSlug)
                             }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                       ) {
@@ -2726,7 +2940,7 @@ fun NowPlayingSheet(
                     state.loudnessMode != LoudnessMode.OFF
 
                 val renderTransportAndUtilities: @Composable () -> Unit = {
-                  Spacer(modifier = Modifier.height(14.dp))
+                  Spacer(modifier = Modifier.height(9.dp))
                   // Centered 5-Slot Transport: [Speed] · [Rewind] · [Play/Pause] · [Forward] ·
                   // [Sleep]
                   Row(
@@ -3027,7 +3241,7 @@ fun NowPlayingSheet(
                     }
                   }
 
-                  Spacer(modifier = Modifier.height(12.dp))
+                  Spacer(modifier = Modifier.height(8.dp))
                   // Unboxed Quiet 5-Action Utility Row (Zero borders, Zero boxes)
                   Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -3076,10 +3290,10 @@ fun NowPlayingSheet(
                   }
                 }
 
-                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                  Spacer(modifier = Modifier.height(if (isSpotifyVideoMode) 12.dp else 8.dp))
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                  Spacer(modifier = Modifier.height(if (isSpotifyVideoMode) 8.dp else 6.dp))
                   renderTitleRow(true)
-                  Spacer(modifier = Modifier.height(8.dp))
+                  Spacer(modifier = Modifier.height(4.dp))
                   renderScrubberBlock(false)
 
                   if (!state.errorMessage.isNullOrBlank()) {
@@ -3108,7 +3322,7 @@ fun NowPlayingSheet(
                         )
                         Text(
                           text = state.errorMessage,
-                          color = Color(0xFFFFD8A8),
+                          color = CadenceTheme.colors.warning,
                           fontSize = 12.sp,
                           maxLines = 2,
                           overflow = TextOverflow.Ellipsis,
@@ -3247,7 +3461,7 @@ fun NowPlayingSheet(
                           .background(CadenceTheme.colors.surface1.copy(alpha = 0.56f))
                           .border(
                             0.6.dp,
-                            Color.White.copy(alpha = 0.06f),
+                            CadenceTheme.colors.borderSubtle,
                             RoundedCornerShape(20.dp),
                           )
                     ) {
@@ -3262,14 +3476,14 @@ fun NowPlayingSheet(
                               targetValue =
                                 if (selected) CadenceTheme.colors.textPrimary
                                 else CadenceTheme.colors.textSecondary,
-                              animationSpec = tween(if (reducedMotion) 0 else 180),
+                              animationSpec = CadenceMotion.stateSpec(reducedMotion),
                               label = "studio_tab_color",
                             )
-                          val indicatorAlpha by
-                            animateFloatAsState(
-                              targetValue = if (selected) 1f else 0f,
-                              animationSpec = tween(if (reducedMotion) 0 else 200),
-                              label = "studio_tab_indicator",
+                          val indicatorW by
+                            animateDpAsState(
+                              targetValue = if (selected) 36.dp else 0.dp,
+                              animationSpec = CadenceMotion.indicatorDpSpec(reducedMotion),
+                              label = "studio_tab_indicator_w",
                             )
                           Column(
                             modifier =
@@ -3285,25 +3499,26 @@ fun NowPlayingSheet(
                           ) {
                             Text(
                               text = label,
+                              style = CadenceTheme.typography.tabLabel,
                               color = tabColor,
-                              fontSize = 13.sp,
                               fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                               maxLines = 1,
                             )
                             Spacer(modifier = Modifier.height(9.dp))
                             Box(
                               modifier =
-                                Modifier.fillMaxWidth(0.56f)
+                                Modifier.width(indicatorW)
                                   .height(2.2.dp)
-                                  .graphicsLayer { alpha = indicatorAlpha }
                                   .clip(CircleShape)
-                                  .background(CadenceTheme.colors.accent)
+                                  .background(
+                                    if (selected) CadenceTheme.colors.accent else Color.Transparent
+                                  )
                             )
                           }
                         }
                       }
                       HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.06f),
+                        color = CadenceTheme.colors.borderSubtle,
                         thickness = 0.6.dp,
                       )
 
@@ -3638,244 +3853,134 @@ fun NowPlayingSheet(
                 Modifier.fillMaxWidth()
               }
 
-            // Section 1: Unboxed Next Up & Chapters directly on canvas (phone/portrait only;
-            // landscape tablets already display Up Next / Chapters / Transcript / About in the
-            // persistent right pane).
+            // Seamless unboxed vertical flow for phone & tablet portrait:
+            // Up Next -> Chapters (auto-scrolls single-line list) -> Transcript -> About -> Bookmarks.
+            // Tablet landscape keeps its side-by-side tabbed studio pane above.
             if (
               !playerLayoutMetrics.useTabletSplitPlayer &&
-                (manualUpcoming.isNotEmpty() ||
-                  recommendedUpcoming.isNotEmpty() ||
-                  state.chapters.size >= 2)
+                (manualUpcoming.isNotEmpty() || recommendedUpcoming.isNotEmpty())
             ) {
-              item(key = "below_up_next_card") {
-                val showChaptersTab = belowCardQueueTab == 1 && state.chapters.size >= 2
+              item(key = "below_up_next_card", contentType = "below_up_next") {
+                val allUpcoming =
+                  remember(manualUpcoming, recommendedUpcoming) {
+                    (manualUpcoming.map { it to true } + recommendedUpcoming.map { it to false })
+                      .distinctBy { it.first.slug }
+                  }
+                val shown = allUpcoming.take(4)
                 Column(modifier = belowSectionModifier) {
-                  HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.6.dp)
+                  HorizontalDivider(
+                    color = CadenceTheme.colors.borderSubtle,
+                    thickness = 0.6.dp,
+                  )
                   Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                   ) {
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                      if (state.chapters.size >= 2) {
-                        Row(
-                          horizontalArrangement = Arrangement.spacedBy(16.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                          listOf(0 to "Up next", 1 to "Chapters (${state.chapters.size})")
-                            .forEach { (tabIdx, tabLabel) ->
-                              val selected =
-                                (belowCardQueueTab == tabIdx) || (tabIdx == 0 && !showChaptersTab)
-                              Column(
-                                modifier =
-                                  Modifier.clip(RoundedCornerShape(4.dp))
-                                    .clickable { belowCardQueueTab = tabIdx }
-                                    .padding(vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                              ) {
-                                Text(
-                                  text = tabLabel,
-                                  color = if (selected) Color.White else OshoColors.TextSecondary,
-                                  fontSize = 14.sp,
-                                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Box(
-                                  modifier =
-                                    Modifier.width(if (selected) 32.dp else 0.dp)
-                                      .height(2.dp)
-                                      .clip(CircleShape)
-                                      .background(
-                                        if (selected) OshoColors.AccentGlow else Color.Transparent
-                                      )
-                                )
-                              }
-                            }
-                        }
-                      } else {
-                        Text(
-                          text = "Up next",
-                          color = Color.White,
-                          fontSize = 15.sp,
-                          fontWeight = FontWeight.Bold,
-                        )
-                      }
+                      Text(
+                        text = "Up Next",
+                        color = CadenceTheme.colors.textPrimary,
+                        style = CadenceTheme.typography.sectionTitle,
+                      )
                       Row(
                         modifier =
                           Modifier.clip(RoundedCornerShape(6.dp))
                             .clickable {
-                              if (showChaptersTab) {
-                                showChaptersDialog = true
-                              } else {
-                                playerDetailsTab = PlayerDetailsTab.UP_NEXT
-                                showQueueDialog = true
-                              }
+                              playerDetailsTab = PlayerDetailsTab.UP_NEXT
+                              showQueueDialog = true
                             }
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
                         Text(
-                          text = if (showChaptersTab) "All chapters" else "Open queue",
-                          color = OshoColors.AccentGlow,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.SemiBold,
+                          text = "Open queue",
+                          color = CadenceTheme.colors.accent,
+                          style = CadenceTheme.typography.chipLabel,
                         )
                         Icon(
                           imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                           contentDescription = null,
-                          tint = OshoColors.AccentGlow,
-                          modifier = Modifier.size(15.dp),
+                          tint = CadenceTheme.colors.accent,
+                          modifier = Modifier.size(16.dp),
                         )
                       }
                     }
 
-                    if (showChaptersTab) {
-                      val ticks by playbackTicks.collectAsStateWithLifecycle()
-                      val liveChapterPos =
-                        if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
-                      val activeIdx =
-                        state.chapters
-                          .indexOfLast { liveChapterPos >= it.startPositionMs }
-                          .coerceAtLeast(0)
-                      val windowStart =
-                        (activeIdx - 1).coerceIn(0, (state.chapters.size - 1).coerceAtLeast(0))
-                      val previewChapters = state.chapters.drop(windowStart).take(4)
-                      Column {
-                        previewChapters.forEachIndexed { offset, chap ->
-                          val actualIdx = windowStart + offset
-                          val isCurrent = actualIdx == activeIdx
-                          Row(
+                    Column {
+                      shown.forEachIndexed { idx, (item, isManual) ->
+                        val isVidThumb =
+                          isLandscapeVideoMedia(item.sourceType, item.slug, item.imageUrl)
+                        Row(
+                          modifier =
+                            Modifier.fillMaxWidth()
+                              .clip(RoundedCornerShape(10.dp))
+                              .clickable {
+                                if (isManual) onPlayQueueItem(item)
+                                else onPlayRecommendedQueueItem(item)
+                              }
+                              .padding(vertical = 8.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                          CadenceMediaAspectFrame(
+                            imageUrl = item.imageUrl,
+                            sourceType = item.sourceType,
+                            fallbackTitle = item.seriesTitle.ifBlank { item.title },
+                            isContainerLandscape = isVidThumb,
+                            slug = item.slug,
+                            cornerRadius = 7.dp,
+                            showHairline = false,
                             modifier =
-                              Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                  if (isCurrent) OshoColors.AccentGlowSoft else Color.Transparent
-                                )
-                                .clickable { onSeek(chap.startPositionMs) }
-                                .padding(horizontal = 8.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                          ) {
+                              if (isVidThumb) Modifier.width(64.dp).aspectRatio(16f / 9f)
+                              else Modifier.size(44.dp),
+                          )
+                          Column(modifier = Modifier.weight(1f)) {
                             Text(
-                              text = formatDuration(chap.startPositionMs),
-                              color =
-                                if (isCurrent) OshoColors.AccentGlow else OshoColors.TextSecondary,
-                              fontSize = 12.sp,
-                              fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                              style = OshoTypography.tabular,
-                            )
-                            Text(
-                              text = cleanEditorialTitle(chap.title),
-                              color = if (isCurrent) Color.White else OshoColors.TextPrimary,
-                              fontSize = 13.5.sp,
-                              fontWeight =
-                                if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                              text = DisplayMetaFormatter.sanitizeTitle(item.title),
+                              color = CadenceTheme.colors.textPrimary,
+                              style = CadenceTheme.typography.mediaTitle,
                               maxLines = 1,
                               overflow = TextOverflow.Ellipsis,
-                              modifier = Modifier.weight(1f),
                             )
-                          }
-                          if (!isCurrent && offset < previewChapters.lastIndex) {
-                            HorizontalDivider(
-                              color = Color.White.copy(alpha = 0.05f),
-                              thickness = 0.5.dp,
-                            )
-                          }
-                        }
-                      }
-                    } else {
-                      val combinedUpcoming =
-                        remember(manualUpcoming, recommendedUpcoming) {
-                          (manualUpcoming.map { it to true } +
-                              recommendedUpcoming.map { it to false })
-                            .take(4)
-                        }
-                      Column {
-                        combinedUpcoming.forEachIndexed { idx, (item, isManual) ->
-                          Row(
-                            modifier =
-                              Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                  if (isManual) onPlayQueueItem(item)
-                                  else onPlayRecommendedQueueItem(item)
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                          ) {
-                            OshoSmartFrame(
-                              imageUrl = item.imageUrl,
-                              sourceType = item.sourceType,
-                              fallbackTitle = item.title,
-                              cornerRadius = 6.dp,
-                              modifier = Modifier.size(44.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            val durText = formatMediaDuration(item.durationText, item.durationMs)
+                            val sub =
+                              listOfNotNull(
+                                  cleanEditorialTitle(item.seriesTitle).takeIf { it.isNotBlank() },
+                                  durText.takeIf { it.isNotBlank() },
+                                )
+                                .joinToString(" • ")
+                            if (sub.isNotBlank()) {
                               Text(
-                                text = cleanEditorialTitle(item.title),
-                                color = Color.White,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = sub,
+                                color = CadenceTheme.colors.textSecondary,
+                                style = CadenceTheme.typography.metadata,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                               )
-                              val dur = formatMediaDuration(item.durationText, item.durationMs)
-                              val sub =
-                                listOfNotNull(
-                                    cleanEditorialTitle(item.seriesTitle).takeIf {
-                                      it.isNotBlank()
-                                    },
-                                    dur.takeIf { it.isNotBlank() },
-                                  )
-                                  .joinToString(" • ")
-                              if (sub.isNotBlank()) {
-                                Text(
-                                  text = sub,
-                                  color = OshoColors.TextSecondary,
-                                  fontSize = 11.5.sp,
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis,
-                                )
-                              }
                             }
-                            Icon(
-                              imageVector =
-                                if (idx == 0) Icons.Default.PlayArrow
-                                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                              contentDescription = if (idx == 0) "Play Next" else null,
-                              tint =
-                                if (idx == 0) OshoColors.AccentGlow else OshoColors.TextSecondary,
-                              modifier = Modifier.size(18.dp),
-                            )
                           }
-                          if (idx < combinedUpcoming.lastIndex) {
-                            HorizontalDivider(
-                              modifier = Modifier.padding(start = 56.dp),
-                              color = Color.White.copy(alpha = 0.05f),
-                              thickness = 0.5.dp,
-                            )
-                          }
+                          Icon(
+                            imageVector =
+                              if (idx == 0) Icons.Default.PlayArrow
+                              else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = if (idx == 0) "Play Next" else null,
+                            tint =
+                              if (idx == 0) CadenceTheme.colors.accent
+                              else CadenceTheme.colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                          )
                         }
-                      }
-                      val totalUpcoming = manualUpcoming.size + recommendedUpcoming.size
-                      if (totalUpcoming > 4) {
-                        Text(
-                          text = "View all $totalUpcoming in queue",
-                          color = OshoColors.AccentGlow,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.SemiBold,
-                          modifier =
-                            Modifier.clip(RoundedCornerShape(8.dp))
-                              .clickable {
-                                playerDetailsTab = PlayerDetailsTab.UP_NEXT
-                                showQueueDialog = true
-                              }
-                              .padding(vertical = 4.dp),
-                        )
+                        if (idx < shown.lastIndex) {
+                          HorizontalDivider(
+                            modifier = Modifier.padding(start = if (isVidThumb) 76.dp else 56.dp),
+                            color = CadenceTheme.colors.borderSubtle.copy(alpha = 0.55f),
+                            thickness = 0.5.dp,
+                          )
+                        }
                       }
                     }
                   }
@@ -3883,10 +3988,264 @@ fun NowPlayingSheet(
               }
             }
 
-            // Section 2: Unboxed Transcript Focal Band (only shown when transcript exists;
-            // auto-scrolls smoothly)
+            // Section 2: Full single-line auto-scrolling Chapters directly below Up Next
+            if (!playerLayoutMetrics.useTabletSplitPlayer && state.chapters.size >= 2) {
+              item(key = "below_chapters_card", contentType = "below_chapters") {
+                val canvasBase = CadenceTheme.colors.canvas
+                val ticks by playbackTicks.collectAsStateWithLifecycle()
+                val liveChapterPos =
+                  if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
+                val activeIdx =
+                  remember(state.chapters, liveChapterPos) {
+                    state.chapters
+                      .indexOfLast { liveChapterPos >= it.startPositionMs }
+                      .coerceAtLeast(0)
+                  }
+                val isScrollable = state.chapters.size > 4
+                val inlineChaptersState =
+                  rememberLazyListState(
+                    initialFirstVisibleItemIndex = (activeIdx - 1).coerceAtLeast(0)
+                  )
+                var autoFollowChapters by remember(ep.slug) { mutableStateOf(true) }
+                LaunchedEffect(inlineChaptersState.isScrollInProgress) {
+                  if (inlineChaptersState.isScrollInProgress) {
+                    autoFollowChapters = false
+                  }
+                }
+                LaunchedEffect(activeIdx, ep.slug, autoFollowChapters) {
+                  if (isScrollable && autoFollowChapters && activeIdx in state.chapters.indices) {
+                    runCatching {
+                      val targetIdx = (activeIdx - 1).coerceAtLeast(0)
+                      if (reducedMotion) inlineChaptersState.scrollToItem(targetIdx)
+                      else inlineChaptersState.animateScrollToItem(targetIdx)
+                    }
+                  }
+                }
+
+                Column(modifier = belowSectionModifier) {
+                  HorizontalDivider(
+                    color = CadenceTheme.colors.borderSubtle,
+                    thickness = 0.6.dp,
+                  )
+                  Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Text(
+                          text = "Chapters",
+                          color = CadenceTheme.colors.textPrimary,
+                          style = CadenceTheme.typography.sectionTitle,
+                        )
+                        Text(
+                          text = "${state.chapters.size}",
+                          color = CadenceTheme.colors.textMuted,
+                          style = CadenceTheme.typography.numericClock,
+                        )
+                      }
+                      Row(
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(6.dp))
+                            .clickable { showChaptersDialog = true }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Text(
+                          text = "Open chapters",
+                          color = CadenceTheme.colors.accent,
+                          style = CadenceTheme.typography.chipLabel,
+                        )
+                        Icon(
+                          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                          contentDescription = null,
+                          tint = CadenceTheme.colors.accent,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    }
+
+                    if (isScrollable) {
+                      Box(
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .height(216.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CadenceTheme.colors.surface1.copy(alpha = 0.45f))
+                      ) {
+                        LazyColumn(
+                          state = inlineChaptersState,
+                          modifier = Modifier.fillMaxSize(),
+                          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                          verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                          itemsIndexed(
+                            items = state.chapters,
+                            key = { idx, ch -> "inline_ch_${idx}_${ch.startPositionMs}" },
+                            contentType = { _, _ -> "inline_chapter_row" },
+                          ) { idx, chap ->
+                            val isCurrent = idx == activeIdx
+                            Row(
+                              modifier =
+                                Modifier.fillMaxWidth()
+                                  .height(42.dp)
+                                  .clip(RoundedCornerShape(9.dp))
+                                  .background(
+                                    if (isCurrent) CadenceTheme.colors.accentMuted.copy(alpha = 0.6f)
+                                    else Color.Transparent
+                                  )
+                                  .clickable {
+                                    autoFollowChapters = true
+                                    onSeek(chap.startPositionMs)
+                                  }
+                                  .padding(horizontal = 10.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                              Text(
+                                text = formatDuration(chap.startPositionMs),
+                                color =
+                                  if (isCurrent) CadenceTheme.colors.accent
+                                  else CadenceTheme.colors.textMuted,
+                                style = CadenceTheme.typography.numericClock,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.width(50.dp),
+                              )
+                              Text(
+                                text = DisplayMetaFormatter.sanitizeTitle(chap.title),
+                                color =
+                                  if (isCurrent) CadenceTheme.colors.textPrimary
+                                  else CadenceTheme.colors.textSecondary,
+                                style = CadenceTheme.typography.body,
+                                fontWeight =
+                                  if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                              )
+                              if (isCurrent && state.isPlaying) {
+                                AnimatedEqualizerBars(
+                                  isPlaying = true,
+                                  color = CadenceTheme.colors.accent,
+                                  modifier = Modifier.size(12.dp),
+                                )
+                              }
+                            }
+                          }
+                        }
+                        Box(
+                          modifier =
+                            Modifier.align(Alignment.TopCenter)
+                              .fillMaxWidth()
+                              .height(14.dp)
+                              .background(
+                                Brush.verticalGradient(
+                                  listOf(canvasBase.copy(alpha = 0.72f), Color.Transparent)
+                                )
+                              )
+                        )
+                        Box(
+                          modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                              .fillMaxWidth()
+                              .height(16.dp)
+                              .background(
+                                Brush.verticalGradient(
+                                  listOf(Color.Transparent, canvasBase.copy(alpha = 0.72f))
+                                )
+                              )
+                        )
+                        if (!autoFollowChapters) {
+                          Surface(
+                            color = CadenceTheme.colors.surface2.copy(alpha = 0.94f),
+                            shape = CircleShape,
+                            border =
+                              androidx.compose.foundation.BorderStroke(
+                                0.7.dp,
+                                CadenceTheme.colors.accent.copy(alpha = 0.55f),
+                              ),
+                            modifier =
+                              Modifier.align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
+                                .clip(CircleShape)
+                                .clickable { autoFollowChapters = true },
+                          ) {
+                            Text(
+                              text = "Follow current",
+                              color = CadenceTheme.colors.accent,
+                              style = CadenceTheme.typography.chipLabel,
+                              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                          }
+                        }
+                      }
+                    } else {
+                      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        state.chapters.forEachIndexed { idx, chap ->
+                          val isCurrent = idx == activeIdx
+                          Row(
+                            modifier =
+                              Modifier.fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                  if (isCurrent) CadenceTheme.colors.accentMuted.copy(alpha = 0.6f)
+                                  else Color.Transparent
+                                )
+                                .clickable { onSeek(chap.startPositionMs) }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                          ) {
+                            Text(
+                              text = formatDuration(chap.startPositionMs),
+                              color =
+                                if (isCurrent) CadenceTheme.colors.accent
+                                else CadenceTheme.colors.textMuted,
+                              style = CadenceTheme.typography.numericClock,
+                              fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                              maxLines = 1,
+                              modifier = Modifier.width(50.dp),
+                            )
+                            Text(
+                              text = DisplayMetaFormatter.sanitizeTitle(chap.title),
+                              color =
+                                if (isCurrent) CadenceTheme.colors.textPrimary
+                                else CadenceTheme.colors.textSecondary,
+                              style = CadenceTheme.typography.body,
+                              fontWeight =
+                                if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              modifier = Modifier.weight(1f),
+                            )
+                            if (isCurrent && state.isPlaying) {
+                              AnimatedEqualizerBars(
+                                isPlaying = true,
+                                color = CadenceTheme.colors.accent,
+                                modifier = Modifier.size(12.dp),
+                              )
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // Section 2: Seamless unboxed Transcript band (auto-hidden when unavailable)
             if (!playerLayoutMetrics.useTabletSplitPlayer && matchingTranscript != null) {
-              item(key = "below_transcript_card") {
+              item(key = "below_transcript_card", contentType = "below_transcript") {
                 val transcriptMaskBase = CadenceTheme.colors.canvas
                 val ticks by playbackTicks.collectAsStateWithLifecycle()
                 val liveTranscriptPos =
@@ -3909,9 +4268,12 @@ fun NowPlayingSheet(
                 }
 
                 Column(modifier = belowSectionModifier) {
-                  HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.6.dp)
+                  HorizontalDivider(
+                    color = CadenceTheme.colors.borderSubtle,
+                    thickness = 0.6.dp,
+                  )
                   Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                   ) {
                     Row(
@@ -3925,13 +4287,14 @@ fun NowPlayingSheet(
                       ) {
                         Text(
                           text = "Transcript",
-                          color = Color.White,
-                          fontSize = 15.sp,
-                          fontWeight = FontWeight.Bold,
+                          color = CadenceTheme.colors.textPrimary,
+                          style = CadenceTheme.typography.sectionTitle,
                         )
                         Box(
                           modifier =
-                            Modifier.size(6.dp).clip(CircleShape).background(OshoColors.AccentGlow)
+                            Modifier.size(6.dp)
+                              .clip(CircleShape)
+                              .background(CadenceTheme.colors.accent)
                         )
                       }
                       Row(
@@ -3947,15 +4310,14 @@ fun NowPlayingSheet(
                       ) {
                         Text(
                           text = "Expand",
-                          color = OshoColors.AccentGlow,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.SemiBold,
+                          color = CadenceTheme.colors.accent,
+                          style = CadenceTheme.typography.chipLabel,
                         )
                         Icon(
                           imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                           contentDescription = null,
-                          tint = OshoColors.AccentGlow,
-                          modifier = Modifier.size(15.dp),
+                          tint = CadenceTheme.colors.accent,
+                          modifier = Modifier.size(16.dp),
                         )
                       }
                     }
@@ -3963,13 +4325,13 @@ fun NowPlayingSheet(
                     Box(
                       modifier =
                         Modifier.fillMaxWidth()
-                          .height(138.dp)
-                          .clip(RoundedCornerShape(10.dp))
+                          .height(156.dp)
+                          .clip(RoundedCornerShape(12.dp))
                           .background(
                             Brush.verticalGradient(
                               listOf(
-                                lerp(transcriptMaskBase, topBg, 0.14f).copy(alpha = 0.65f),
-                                Color.White.copy(alpha = 0.025f),
+                                lerp(transcriptMaskBase, topBg, 0.14f).copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.02f),
                               )
                             )
                           )
@@ -3978,7 +4340,7 @@ fun NowPlayingSheet(
                         state = previewListState,
                         userScrollEnabled = false,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                       ) {
                         itemsIndexed(
@@ -3990,22 +4352,22 @@ fun NowPlayingSheet(
                           Text(
                             text = line.text,
                             color =
-                              if (isActiveLine) Color.White else Color.White.copy(alpha = 0.44f),
-                            fontSize = if (isActiveLine) 14.5.sp else 13.sp,
+                              if (isActiveLine) CadenceTheme.colors.textPrimary
+                              else CadenceTheme.colors.textSecondary.copy(alpha = 0.62f),
+                            style = CadenceTheme.typography.captionLive,
                             fontWeight =
                               if (isActiveLine) FontWeight.SemiBold else FontWeight.Normal,
-                            lineHeight = 19.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier =
                               Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                  if (isActiveLine) Color.White.copy(alpha = 0.08f)
+                                  if (isActiveLine) CadenceTheme.colors.surface2.copy(alpha = 0.65f)
                                   else Color.Transparent
                                 )
                                 .clickable { onSeek(line.startMs) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                           )
                         }
                       }
@@ -4013,10 +4375,10 @@ fun NowPlayingSheet(
                         modifier =
                           Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(16.dp)
+                            .height(18.dp)
                             .background(
                               Brush.verticalGradient(
-                                listOf(transcriptMaskBase.copy(alpha = 0.72f), Color.Transparent)
+                                listOf(transcriptMaskBase.copy(alpha = 0.78f), Color.Transparent)
                               )
                             )
                       )
@@ -4024,10 +4386,10 @@ fun NowPlayingSheet(
                         modifier =
                           Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(18.dp)
+                            .height(20.dp)
                             .background(
                               Brush.verticalGradient(
-                                listOf(Color.Transparent, transcriptMaskBase.copy(alpha = 0.72f))
+                                listOf(Color.Transparent, transcriptMaskBase.copy(alpha = 0.78f))
                               )
                             )
                       )
@@ -4037,171 +4399,168 @@ fun NowPlayingSheet(
               }
             }
 
-            // Section 3: Unboxed About Speaker / Episode
+            // Section 3: Seamless unboxed About Speaker / Episode
             if (!playerLayoutMetrics.useTabletSplitPlayer) {
-            item(key = "below_about_card") {
-              val creatorName =
-                episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
-                  ?: cleanEditorialTitle(ep.seriesTitle).ifBlank { "Speaker" }
-              val creatorSlug =
-                episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
-              val rawDesc =
-                episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
-                  ?: ep.description.takeIf { it.isNotBlank() }
-                  ?: ""
-              val notes =
-                remember(rawDesc, ep.title, creatorName, episodeAbout?.isLoading) {
-                  cleanEpisodeNotes(rawDesc).ifBlank {
-                    if (episodeAbout?.isLoading == true) {
-                      "Loading episode notes..."
-                    } else {
-                      "A full-length talk from $creatorName exploring ${cleanEditorialTitle(ep.title)}."
-                    }
-                  }
-                }
-              val meta =
-                episodeAbout?.publishedOrMeta?.takeIf { it.isNotBlank() }
-                  ?: formatMediaDuration(ep.durationText, ep.durationMs)
-              val topicChip = OshoGenreTaxonomy.shortLabelForGenreId(ep.primaryGenreId).trim()
-              Column(modifier = belowSectionModifier) {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.6.dp)
-                Column(
-                  modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                  verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                  ) {
-                    OshoSmartFrame(
-                      imageUrl = episodeAbout?.creatorAvatarUrl ?: ep.imageUrl,
-                      sourceType =
-                        if (isEpOsho) ContentSource.OSHO_WORLD else ContentSource.YOUTUBE_CHANNEL,
-                      fallbackTitle = creatorName,
-                      cornerRadius = if (isEpOsho) 10.dp else 22.dp,
-                      modifier = Modifier.size(44.dp),
-                    )
-                    Column(
-                      modifier =
-                        Modifier.weight(1f)
-                          .clip(RoundedCornerShape(8.dp))
-                          .clickable(enabled = creatorSlug.isNotBlank()) {
-                            onOpenCreatorSeries(creatorSlug)
-                          }
-                          .padding(vertical = 2.dp)
-                    ) {
-                      Text(
-                        text = if (isEpOsho) "ABOUT THE SERIES" else "ABOUT THE CHANNEL",
-                        color = OshoColors.TextSecondary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp,
-                        maxLines = 1,
-                      )
-                      Text(
-                        text = creatorName,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-                    Surface(
-                      color =
-                        if (isCreatorFollowedOrSaved) {
-                          CadenceTheme.colors.accent.copy(alpha = 0.14f)
-                        } else {
-                          Color.Transparent
-                        },
-                      shape = CircleShape,
-                      border =
-                        androidx.compose.foundation.BorderStroke(
-                          0.75.dp,
-                          if (isCreatorFollowedOrSaved)
-                            CadenceTheme.colors.accent.copy(alpha = 0.55f)
-                          else Color.White.copy(alpha = 0.20f),
-                        ),
-                      modifier =
-                        Modifier.defaultMinSize(minHeight = 36.dp).clip(CircleShape).clickable {
-                          onToggleFollowOrSaveCreator()
-                        },
-                    ) {
-                      Box(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        Text(
-                          text = if (isCreatorFollowedOrSaved) "Following ✓" else "Follow",
-                          color =
-                            if (isCreatorFollowedOrSaved) CadenceTheme.colors.accent
-                            else Color.White,
-                          fontSize = 12.sp,
-                          fontWeight = FontWeight.SemiBold,
-                        )
+              item(key = "below_about_card", contentType = "below_about") {
+                val creatorName =
+                  episodeAbout?.creatorName?.takeIf { it.isNotBlank() }
+                    ?: cleanEditorialTitle(ep.seriesTitle).ifBlank { "Speaker" }
+                val creatorSlug =
+                  episodeAbout?.creatorSeriesSlug?.takeIf { it.isNotBlank() } ?: ep.seriesSlug
+                val rawDesc =
+                  episodeAbout?.episodeDescription?.takeIf { it.isNotBlank() }
+                    ?: ep.description.takeIf { it.isNotBlank() }
+                    ?: ""
+                val notes =
+                  remember(rawDesc, ep.title, creatorName, episodeAbout?.isLoading) {
+                    sanitizeDecorativeBoxArt(cleanEpisodeNotes(rawDesc)).ifBlank {
+                      if (episodeAbout?.isLoading == true) {
+                        "Loading episode notes..."
+                      } else {
+                        "A full-length talk from $creatorName exploring ${cleanEditorialTitle(ep.title)}."
                       }
                     }
                   }
-
-                  Text(
-                    text = notes,
-                    color = OshoColors.TextSecondary,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                    maxLines = if (expandAboutEpisode) 16 else 3,
-                    overflow = TextOverflow.Ellipsis,
+                val meta =
+                  episodeAbout?.publishedOrMeta?.takeIf { it.isNotBlank() }
+                    ?: formatMediaDuration(ep.durationText, ep.durationMs)
+                val topicChip = OshoGenreTaxonomy.shortLabelForGenreId(ep.primaryGenreId).trim()
+                Column(modifier = belowSectionModifier) {
+                  HorizontalDivider(
+                    color = CadenceTheme.colors.borderSubtle,
+                    thickness = 0.6.dp,
                   )
-
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                  Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                   ) {
-                    val subMeta =
-                      listOfNotNull(
-                          topicChip.takeIf { it.isNotBlank() },
-                          meta.takeIf { it.isNotBlank() },
-                        )
-                        .joinToString(" • ")
-                    Text(
-                      text = subMeta,
-                      color = OshoColors.TextTertiary,
-                      fontSize = 12.sp,
-                      style = OshoTypography.tabular,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier =
-                        Modifier.weight(1f)
-                          .then(
-                            if (topicChip.isNotBlank()) {
-                              Modifier.clickable { onExploreGenreOrEntity(topicChip, false) }
-                            } else Modifier
-                          ),
-                    )
-                    if (notes.length > 130) {
-                      Text(
-                        text = if (expandAboutEpisode) "Show less" else "Read more",
-                        color = Color.White.copy(alpha = 0.90f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier =
-                          Modifier.clip(RoundedCornerShape(8.dp))
-                            .clickable { expandAboutEpisode = !expandAboutEpisode }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                      OshoSmartFrame(
+                        imageUrl = episodeAbout?.creatorAvatarUrl ?: ep.imageUrl,
+                        sourceType =
+                          if (isEpOsho) ContentSource.OSHO_WORLD
+                          else ContentSource.YOUTUBE_CHANNEL,
+                        fallbackTitle = creatorName,
+                        cornerRadius = if (isEpOsho) 10.dp else 22.dp,
+                        modifier = Modifier.size(44.dp),
                       )
+                      Column(
+                        modifier =
+                          Modifier.weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = creatorSlug.isNotBlank()) {
+                              onOpenCreatorSeries(creatorSlug)
+                            }
+                            .padding(vertical = 2.dp)
+                      ) {
+                        Text(
+                          text = if (isEpOsho) "ABOUT THE SERIES" else "ABOUT THE CHANNEL",
+                          color = CadenceTheme.colors.textMuted,
+                          style = CadenceTheme.typography.microLabel,
+                          maxLines = 1,
+                        )
+                        Text(
+                          text = creatorName,
+                          color = CadenceTheme.colors.textPrimary,
+                          style = CadenceTheme.typography.sectionTitle,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      Surface(
+                        color =
+                          if (isCreatorFollowedOrSaved) CadenceTheme.colors.accentMuted
+                          else Color.Transparent,
+                        shape = CircleShape,
+                        border =
+                          androidx.compose.foundation.BorderStroke(
+                            0.75.dp,
+                            if (isCreatorFollowedOrSaved)
+                              CadenceTheme.colors.accent.copy(alpha = 0.55f)
+                            else CadenceTheme.colors.borderSubtle,
+                          ),
+                        modifier =
+                          Modifier.defaultMinSize(minHeight = 36.dp).clip(CircleShape).clickable {
+                            onToggleFollowOrSaveCreator()
+                          },
+                      ) {
+                        Box(
+                          modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          Text(
+                            text = if (isCreatorFollowedOrSaved) "Following" else "Follow",
+                            color =
+                              if (isCreatorFollowedOrSaved) CadenceTheme.colors.accent
+                              else CadenceTheme.colors.textPrimary,
+                            style = CadenceTheme.typography.chipLabel,
+                          )
+                        }
+                      }
+                    }
+                    Text(
+                      text = notes,
+                      color = CadenceTheme.colors.textSecondary,
+                      style = CadenceTheme.typography.body,
+                      maxLines = if (expandAboutEpisode) 24 else 4,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      val subMeta =
+                        listOfNotNull(
+                            topicChip.takeIf { it.isNotBlank() },
+                            meta.takeIf { it.isNotBlank() },
+                          )
+                          .joinToString(" • ")
+                      Text(
+                        text = subMeta,
+                        color = CadenceTheme.colors.textMuted,
+                        style = CadenceTheme.typography.numericClock,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier =
+                          Modifier.weight(1f)
+                            .then(
+                              if (topicChip.isNotBlank()) {
+                                Modifier.clickable { onExploreGenreOrEntity(topicChip, false) }
+                              } else Modifier
+                            ),
+                      )
+                      if (notes.length > 150) {
+                        Text(
+                          text = if (expandAboutEpisode) "Show less" else "Read more",
+                          color = CadenceTheme.colors.textPrimary,
+                          style = CadenceTheme.typography.chipLabel,
+                          modifier =
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                              .clickable { expandAboutEpisode = !expandAboutEpisode }
+                              .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                      }
                     }
                   }
                 }
               }
             }
 
-            // Section 4: Unboxed Bookmarks in this talk
-            item(key = "below_bookmarks_card") {
+            // Section 4: Unboxed Bookmarks in this talk (phone & tablet portrait only)
+            if (!playerLayoutMetrics.useTabletSplitPlayer) {
+            item(key = "below_bookmarks_card", contentType = "below_bookmarks") {
               Column(modifier = belowSectionModifier) {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.6.dp)
+                HorizontalDivider(
+                  color = CadenceTheme.colors.borderSubtle,
+                  thickness = 0.6.dp,
+                )
                 Column(
-                  modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                  modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                   Row(
@@ -4211,15 +4570,13 @@ fun NowPlayingSheet(
                   ) {
                     Text(
                       text = "Bookmarks in this talk",
-                      color = OshoColors.TextPrimary,
-                      fontWeight = FontWeight.Bold,
-                      fontSize = 15.sp,
+                      color = CadenceTheme.colors.textPrimary,
+                      style = CadenceTheme.typography.sectionTitle,
                     )
                     Text(
                       text = "+ Add",
-                      color = OshoColors.AccentGlow,
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.SemiBold,
+                      color = CadenceTheme.colors.accent,
+                      style = CadenceTheme.typography.chipLabel,
                       modifier =
                         Modifier.clip(RoundedCornerShape(6.dp))
                           .clickable {
@@ -4332,138 +4689,7 @@ fun NowPlayingSheet(
                   )
             )
           }
-          // Overlay Scrolled Sticky Bar (never resizes LazyColumn -> zero scroll jitter/flicker)
-          androidx.compose.animation.AnimatedVisibility(
-            visible = isScrolledPastHero && !playerLayoutMetrics.useTabletSplitPlayer,
-            enter =
-              if (reducedMotion) fadeIn(tween(0))
-              else
-                slideInVertically(tween(180, easing = FastOutSlowInEasing)) { -it } +
-                  fadeIn(tween(150)),
-            exit =
-              if (reducedMotion) fadeOut(tween(0))
-              else
-                slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { -it } +
-                  fadeOut(tween(120)),
-            modifier = Modifier.align(Alignment.TopCenter),
-          ) {
-            val stickyTicks by playbackTicks.collectAsStateWithLifecycle()
-            val sPos = if (stickyTicks.positionMs > 0L) stickyTicks.positionMs else state.positionMs
-            val sDur =
-              (if (stickyTicks.durationMs > 0L) stickyTicks.durationMs else state.durationMs)
-                .coerceAtLeast(1L)
-            val sFrac = (sPos.toFloat() / sDur.toFloat()).coerceIn(0f, 1f)
-            Column(
-              modifier =
-                Modifier.fillMaxWidth().background(CadenceTheme.colors.canvas.copy(alpha = 0.97f))
-            ) {
-              Row(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .clickable { scope.launch { listState.animateScrollToItem(0) } }
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                if (!isSpotifyVideoMode) {
-                  OshoSmartFrame(
-                    imageUrl = ep.imageUrl,
-                    sourceType = ep.sourceType,
-                    fallbackTitle = stickyCreatorLabel,
-                    cornerRadius = 6.dp,
-                    modifier = Modifier.size(38.dp),
-                  )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = cleanEditorialTitle(ep.title),
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier =
-                      Modifier.cadenceSlowMarquee(!reducedMotion && !listState.isScrollInProgress),
-                  )
-                  Text(
-                    text =
-                      if (isSpotifyVideoMode) {
-                        "${formatDuration(sPos)} / ${formatDuration(sDur)} • $stickyCreatorLabel"
-                      } else {
-                        "$stickyCreatorLabel • ${formatDuration(sPos)} / ${formatDuration(sDur)}"
-                      },
-                    color = CadenceTheme.colors.textSecondary,
-                    fontSize = 11.sp,
-                    style = OshoTypography.tabular,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-                Surface(
-                  color = Color.White.copy(alpha = 0.08f),
-                  shape = CircleShape,
-                  modifier =
-                    Modifier.clip(CircleShape).clickable {
-                      scope.launch { listState.animateScrollToItem(0) }
-                      activeInlineTray = PlayerInlineTray.SPEED
-                    },
-                ) {
-                  Text(
-                    text = "${state.playbackSpeed}×",
-                    color =
-                      if (abs(state.playbackSpeed - 1.0f) > 0.01f) OshoColors.AccentGlow
-                      else Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = OshoTypography.tabular,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                  )
-                }
-                if (!isSpotifyVideoMode) {
-                  Box(
-                    modifier = Modifier.size(32.dp).clip(CircleShape).clickable { onSkipBack() },
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    OshoSkipIcon(
-                      isForward = false,
-                      seconds = state.skipBackSec,
-                      tint = Color.White.copy(alpha = 0.88f),
-                      size = 18.dp,
-                    )
-                  }
-                }
-                Box(
-                  modifier =
-                    Modifier.size(32.dp)
-                      .clip(CircleShape)
-                      .background(Color.White.copy(alpha = 0.10f))
-                      .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                      .clickable { onTogglePlay() },
-                  contentAlignment = Alignment.Center,
-                ) {
-                  OshoPlayPauseMorphIcon(
-                    isPlaying = state.isPlaying,
-                    color = Color.White,
-                    size = 17.dp,
-                  )
-                }
-              }
-              Box(
-                modifier =
-                  Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.10f))
-              ) {
-                Box(
-                  modifier =
-                    Modifier.fillMaxSize()
-                      .graphicsLayer {
-                        scaleX = sFrac
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                      }
-                      .background(OshoColors.AccentGlow)
-                )
-              }
-            }
-          }
+
         }
       }
     }
@@ -4784,21 +5010,26 @@ fun NowPlayingSheet(
       }
     }
 
+    val queueSheetMaxWidth =
+      if (playerLayoutMetrics.sheetMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) 640.dp
+      else playerLayoutMetrics.sheetMaxWidth
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
       onDismissRequest = { showQueueDialog = false },
       sheetState = sheetState,
-      containerColor = CadenceTheme.colors.surface1,
+      sheetMaxWidth = queueSheetMaxWidth,
+      containerColor = CadenceTheme.colors.surface3,
       contentColor = CadenceTheme.colors.textPrimary,
-      shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+      scrimColor = CadenceTheme.colors.scrim,
+      shape = CadenceTheme.shapes.sheetTop,
       dragHandle = {
         Box(
           modifier =
-            Modifier.padding(top = 12.dp, bottom = 6.dp)
-              .width(38.dp)
+            Modifier.padding(top = 12.dp, bottom = 4.dp)
+              .width(36.dp)
               .height(4.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.28f))
+              .background(CadenceTheme.colors.textMuted.copy(alpha = 0.55f))
         )
       },
     ) {
@@ -5919,9 +6150,26 @@ fun NowPlayingSheet(
         state.chapters.indexOfLast { liveChapterPos >= it.startPositionMs }.coerceAtLeast(0)
       }
     val chaptersListState = rememberLazyListState()
+    var autoFollowDialogChapters by remember(showChaptersDialog) { mutableStateOf(true) }
+    LaunchedEffect(chaptersListState.isScrollInProgress) {
+      if (chaptersListState.isScrollInProgress) {
+        autoFollowDialogChapters = false
+      }
+    }
     LaunchedEffect(showChaptersDialog) {
-      if (activeChapterIdx > 1) {
-        runCatching { chaptersListState.scrollToItem((activeChapterIdx - 1).coerceAtLeast(0)) }
+      if (showChaptersDialog && activeChapterIdx >= 0) {
+        runCatching {
+          chaptersListState.scrollToItem((activeChapterIdx - 1).coerceAtLeast(0))
+        }
+      }
+    }
+    LaunchedEffect(activeChapterIdx, autoFollowDialogChapters, showChaptersDialog) {
+      if (showChaptersDialog && autoFollowDialogChapters && activeChapterIdx >= 0) {
+        runCatching {
+          val targetIdx = (activeChapterIdx - 1).coerceAtLeast(0)
+          if (reducedMotion) chaptersListState.scrollToItem(targetIdx)
+          else chaptersListState.animateScrollToItem(targetIdx)
+        }
       }
     }
     OshoBottomSheet(
@@ -6118,6 +6366,74 @@ private fun NowPlayingSleepButton(
   }
 }
 
+private fun formatFocusSpeed(speed: Float): String {
+  val rounded = kotlin.math.round(speed * 100f) / 100f
+  return when {
+    rounded == rounded.toInt().toFloat() -> "${rounded.toInt()}.0×"
+    (rounded * 10f) == (rounded * 10f).toInt().toFloat() ->
+      "${String.format(java.util.Locale.US, "%.1f", rounded)}×"
+    else -> "${String.format(java.util.Locale.US, "%.2f", rounded)}×"
+  }
+}
+
+private suspend fun playSoftMeditationChime() {
+  kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+      val sampleRate = 44100
+      val durationSec = 2.6
+      val numSamples = (sampleRate * durationSec).toInt()
+      val pcm = ShortArray(numSamples)
+      // Warm Tibetan singing-bowl harmonic profile (fundamental + gentle partials)
+      val freqs = doubleArrayOf(396.0, 792.4, 1189.2, 1584.0)
+      val amps = doubleArrayOf(0.55, 0.24, 0.13, 0.06)
+      val decays = doubleArrayOf(1.45, 2.30, 3.30, 4.40)
+      val attackSamples = (sampleRate * 0.022).toInt().coerceAtLeast(1)
+
+      for (i in 0 until numSamples) {
+        val t = i.toDouble() / sampleRate
+        val attack = if (i < attackSamples) i.toDouble() / attackSamples else 1.0
+        var sample = 0.0
+        for (h in freqs.indices) {
+          sample +=
+            amps[h] *
+              kotlin.math.exp(-t * decays[h]) *
+              kotlin.math.sin(2.0 * kotlin.math.PI * freqs[h] * t)
+        }
+        val gentleTail = if (i > numSamples - 2205) (numSamples - i) / 2205.0 else 1.0
+        val value = (sample * attack * gentleTail * 0.28 * Short.MAX_VALUE)
+        pcm[i] = value.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+      }
+
+      val track =
+        AudioTrack.Builder()
+          .setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
+          )
+          .setAudioFormat(
+            AudioFormat.Builder()
+              .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+              .setSampleRate(sampleRate)
+              .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+              .build()
+          )
+          .setBufferSizeInBytes(pcm.size * 2)
+          .setTransferMode(AudioTrack.MODE_STATIC)
+          .build()
+      try {
+        track.write(pcm, 0, pcm.size)
+        track.play()
+        kotlinx.coroutines.delay((durationSec * 1000).toLong() + 180L)
+      } finally {
+        runCatching { track.stop() }
+        runCatching { track.release() }
+      }
+    }
+  }
+}
+
 @Composable
 fun FocusModeOverlay(
   state: PlayerUiState,
@@ -6128,22 +6444,96 @@ fun FocusModeOverlay(
   onSkipForward: () -> Unit,
   onQuickBookmark: () -> Unit,
   onExitFocus: () -> Unit,
+  onSeek: (Long) -> Unit = {},
+  onChangeSpeed: (Float) -> Unit = {},
+  onSetSleepMinutes: (Int?) -> Unit = {},
+  onSetSleepEndOfChapter: () -> Unit = {},
+  onSetSleepEndOfEpisode: (Boolean) -> Unit = {},
+  onToggleSkipSilence: () -> Unit = {},
+  onPrevious: () -> Unit = {},
+  onNext: () -> Unit = {},
+  transcript: SyncedTranscript? = null,
   playbackTicks: StateFlow<PlaybackTickState> = remember { MutableStateFlow(PlaybackTickState()) },
 ) {
   val ep = state.currentEpisode ?: return
+  val colors = CadenceTheme.colors
+  val typography = CadenceTheme.typography
   val reducedMotion = LocalReducedMotion.current
+  val haptics = LocalHapticFeedback.current
+  val view = LocalView.current
   val lifecycleState by
     androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
   val isResumed = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+  val config = LocalConfiguration.current
+  val isCompactHeight = config.screenHeightDp < 700
+  val ringSize = if (isCompactHeight) 204.dp else 242.dp
+
   val ticks by playbackTicks.collectAsStateWithLifecycle()
   val livePos = if (ticks.positionMs > 0L) ticks.positionMs else state.positionMs
   val liveDur =
     (if (ticks.durationMs > 0L) ticks.durationMs else state.durationMs).coerceAtLeast(1L)
-  val dur = liveDur
-  val remaining = (dur - livePos).coerceAtLeast(0L)
-  val progress = (livePos.toFloat() / dur).coerceIn(0f, 1f)
 
-  val ambientBg = com.oshostream.app.ui.theme.DefaultArtworkGradient[0]
+  // Focus Mode local preferences/state
+  var bellIntervalMin by remember { mutableIntStateOf(0) }
+  var keepScreenAwake by remember { mutableStateOf(true) }
+  var autoDimEnabled by remember { mutableStateOf(true) }
+  var showCaptionLine by remember { mutableStateOf(true) }
+  var isLocked by remember { mutableStateOf(false) }
+  var showOptionsSheet by remember { mutableStateOf(false) }
+  var showSpeedSheet by remember { mutableStateOf(false) }
+  var showSleepSheet by remember { mutableStateOf(false) }
+
+  // Interaction & idle auto-dim state
+  var lastTouchTick by remember { mutableIntStateOf(0) }
+  var isDimmed by remember { mutableStateOf(false) }
+  var markedPosMs by remember { mutableStateOf<Long?>(null) }
+
+  // Ring drag-to-seek state
+  var isScrubbingRing by remember { mutableStateOf(false) }
+  var scrubPreviewMs by remember { mutableLongStateOf(0L) }
+  val displayPos = if (isScrubbingRing) scrubPreviewMs else livePos
+  val remaining = (liveDur - displayPos).coerceAtLeast(0L)
+  val progress = (displayPos.toFloat() / liveDur).coerceIn(0f, 1f)
+
+  // Tap-lock hold-to-unlock state
+  val unlockProgress = remember { Animatable(0f) }
+  var lockHintPulse by remember { mutableIntStateOf(0) }
+
+  // Keep screen awake safely restored on exit
+  DisposableEffect(view, keepScreenAwake) {
+    val previous = view.keepScreenOn
+    view.keepScreenOn = keepScreenAwake
+    onDispose { view.keepScreenOn = previous }
+  }
+
+  // Idle auto-dim timer (OLED care)
+  LaunchedEffect(autoDimEnabled, state.isPlaying, lastTouchTick, showOptionsSheet, showSpeedSheet, showSleepSheet, isScrubbingRing) {
+    isDimmed = false
+    if (
+      autoDimEnabled &&
+        state.isPlaying &&
+        !showOptionsSheet &&
+        !showSpeedSheet &&
+        !showSleepSheet &&
+        !isScrubbingRing
+    ) {
+      kotlinx.coroutines.delay(20_000L)
+      isDimmed = true
+    }
+  }
+
+  // Reset bookmark confirmation badge after 1.8s
+  LaunchedEffect(markedPosMs) {
+    if (markedPosMs != null) {
+      kotlinx.coroutines.delay(1_800L)
+      markedPosMs = null
+    }
+  }
+
+  // Subtle ambient halo tinted from current episode artwork (fallback BlueAccent)
+  val artworkColors = rememberDynamicArtworkColors(ep.imageUrl)
+  val rawAmbient = artworkColors.firstOrNull() ?: colors.accent
+  val ambientAccent = remember(rawAmbient, colors.accent) { lerp(rawAmbient, colors.accent, 0.42f) }
 
   val haloAlpha =
     if (state.isPlaying && !reducedMotion && isResumed) {
@@ -6154,31 +6544,80 @@ fun FocusModeOverlay(
           targetValue = 0.16f,
           animationSpec =
             infiniteRepeatable(
-              animation = tween(2800, easing = FastOutSlowInEasing),
+              animation = tween(3200, easing = FastOutSlowInEasing),
               repeatMode = RepeatMode.Reverse,
             ),
           label = "focus_halo_alpha",
         )
       animAlpha
     } else {
-      0.10f
+      0.09f
     }
-  var bellIntervalMin by remember { mutableIntStateOf(0) }
+
+  // Gentle ±4dp OLED pixel drift while dimmed & playing
+  val driftTransition = rememberInfiniteTransition(label = "focus_oled_drift")
+  val driftPhase by
+    driftTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * kotlin.math.PI).toFloat(),
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(42_000, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+      label = "focus_drift_phase",
+    )
+  val driftX = if (autoDimEnabled && isDimmed && !reducedMotion) (kotlin.math.sin(driftPhase) * 4f) else 0f
+  val driftY = if (autoDimEnabled && isDimmed && !reducedMotion) (kotlin.math.cos(driftPhase * 0.7f) * 3f) else 0f
+
+  val chromeAlpha by
+    animateFloatAsState(
+      targetValue = if (isDimmed) 0.34f else 1f,
+      animationSpec = tween(durationMillis = if (reducedMotion) 0 else 700, easing = CadenceMotion.CrispEase),
+      label = "focus_dim_alpha",
+    )
+  val ringAlpha by
+    animateFloatAsState(
+      targetValue = if (isDimmed) 0.58f else 1f,
+      animationSpec = tween(durationMillis = if (reducedMotion) 0 else 700, easing = CadenceMotion.CrispEase),
+      label = "focus_ring_dim_alpha",
+    )
+
+  // Soft Tibetan singing-bowl interval chime (zero harsh ToneGenerator beep)
   LaunchedEffect(bellIntervalMin, state.isPlaying) {
     if (bellIntervalMin > 0 && state.isPlaying) {
-      val gen =
-        runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 38) }
-          .getOrNull() ?: return@LaunchedEffect
-      try {
-        while (true) {
-          kotlinx.coroutines.delay(bellIntervalMin * 60_000L)
-          runCatching { gen.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260) }
-        }
-      } finally {
-        runCatching { gen.release() }
+      while (true) {
+        kotlinx.coroutines.delay(bellIntervalMin * 60_000L)
+        playSoftMeditationChime()
       }
     }
   }
+
+  // Chapter & optional live caption resolution
+  val currentChapter =
+    remember(state.chapters, displayPos) {
+      if (state.chapters.isEmpty()) null
+      else state.chapters.lastOrNull { it.startPositionMs <= displayPos + 500L } ?: state.chapters.first()
+    }
+  val activeCaptionLine =
+    remember(transcript, ep.slug, displayPos, showCaptionLine) {
+      if (!showCaptionLine) null
+      else {
+        val matching = transcript?.takeIf { it.episodeSlug == ep.slug && it.lines.isNotEmpty() }
+        matching?.lines?.lastOrNull { it.startMs <= displayPos + 250L && it.endMs >= displayPos - 400L }?.text?.trim()
+          ?.takeIf { it.isNotEmpty() }
+      }
+    }
+
+  val sleepRem = ticks.sleepTimerRemainingMs
+  val hasSleepTimer = sleepRem != null || state.sleepAtEndOfChapter || state.sleepAtEndOfEpisode
+  val sleepLabel =
+    when {
+      sleepRem != null -> formatDuration(sleepRem)
+      state.sleepAtEndOfChapter -> "End Ch"
+      state.sleepAtEndOfEpisode -> "End Ep"
+      else -> "Sleep"
+    }
 
   val focusDragY = remember { Animatable(0f) }
   val focusScope = rememberCoroutineScope()
@@ -6190,14 +6629,47 @@ fun FocusModeOverlay(
   val playPressed by playInteraction.collectIsPressedAsState()
   val playScale by
     animateFloatAsState(
-      targetValue = if (!reducedMotion && playPressed) 0.97f else 1f,
+      targetValue = if (!reducedMotion && playPressed) 0.96f else 1f,
       animationSpec =
         tween(
           durationMillis = if (reducedMotion) 0 else CadenceTheme.motion.pressMs,
-          easing = OshoMotion.CrispEase,
+          easing = CadenceMotion.CrispEase,
         ),
       label = "focus_play_scale",
     )
+
+  fun wake() {
+    lastTouchTick++
+  }
+
+  fun handlePrevChapterOrEpisode() {
+    wake()
+    if (state.chapters.isNotEmpty()) {
+      val idx = state.chapters.indexOfLast { it.startPositionMs <= livePos + 500L }
+      if (idx >= 0) {
+        val currentChap = state.chapters[idx]
+        when {
+          livePos - currentChap.startPositionMs > 4_000L -> onSeek(currentChap.startPositionMs)
+          idx > 0 -> onSeek(state.chapters[idx - 1].startPositionMs)
+          else -> onPrevious()
+        }
+        return
+      }
+    }
+    onPrevious()
+  }
+
+  fun handleNextChapterOrEpisode() {
+    wake()
+    if (state.chapters.isNotEmpty()) {
+      val nextChap = state.chapters.firstOrNull { it.startPositionMs > livePos + 1_500L }
+      if (nextChap != null) {
+        onSeek(nextChap.startPositionMs)
+        return
+      }
+    }
+    onNext()
+  }
 
   Box(
     modifier =
@@ -6210,40 +6682,57 @@ fun FocusModeOverlay(
             alpha = 1f - (fdp * 0.22f)
           }
         }
-        .background(OshoColors.CanvasObsidian)
-        .pointerInput(reducedMotion) {
-          detectVerticalDragGestures(
-            onVerticalDrag = { _, dragAmount ->
-              focusScope.launch {
-                focusDragY.snapTo((focusDragY.value + dragAmount).coerceAtLeast(0f))
-              }
-            },
-            onDragEnd = {
-              focusScope.launch {
-                if (focusDragY.value >= focusDismissPx) {
-                  onExitFocus()
-                } else {
-                  focusDragY.animateTo(0f, if (reducedMotion) tween(0) else OshoMotion.DetentSpring)
+        .background(colors.canvas)
+        .pointerInput(reducedMotion, isLocked) {
+          if (!isLocked) {
+            detectVerticalDragGestures(
+              onVerticalDrag = { _, dragAmount ->
+                wake()
+                focusScope.launch {
+                  focusDragY.snapTo((focusDragY.value + dragAmount).coerceAtLeast(0f))
                 }
+              },
+              onDragEnd = {
+                focusScope.launch {
+                  if (focusDragY.value >= focusDismissPx) {
+                    onExitFocus()
+                  } else {
+                    focusDragY.animateTo(0f, if (reducedMotion) tween(0) else OshoMotion.DetentSpring)
+                  }
+                }
+              },
+              onDragCancel = { focusScope.launch { focusDragY.snapTo(0f) } },
+            )
+          }
+        }
+        .pointerInput(isLocked) {
+          detectTapGestures(
+            onTap = {
+              if (isLocked) {
+                lockHintPulse++
+              } else {
+                wake()
               }
-            },
-            onDragCancel = { focusScope.launch { focusDragY.snapTo(0f) } },
+            }
           )
         }
   ) {
+    // Subtle Quiet Premium Obsidian vertical wash tinted with episode artwork
     Box(
       modifier =
         Modifier.fillMaxSize()
           .background(
             Brush.verticalGradient(
               listOf(
-                lerp(CadenceTheme.colors.canvas, ambientBg, 0.16f),
-                CadenceTheme.colors.canvas,
-                CadenceTheme.colors.canvas,
+                lerp(colors.canvas, ambientAccent, 0.14f),
+                colors.canvas,
+                colors.canvas,
               )
             )
           )
     )
+
+    // Delicate ambient breathing halo behind the centerpiece ring
     if (state.isPlaying && !reducedMotion && isResumed) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shaderTimeState =
@@ -6253,7 +6742,7 @@ fun FocusModeOverlay(
               targetValue = 6.283185f,
               animationSpec =
                 infiniteRepeatable(
-                  animation = tween(11_000, easing = LinearEasing),
+                  animation = tween(12_000, easing = LinearEasing),
                   repeatMode = RepeatMode.Restart,
                 ),
               label = "shader_t",
@@ -6262,18 +6751,18 @@ fun FocusModeOverlay(
           runCatching {
               RuntimeShader(
                 """
-                            uniform float2 uRes;
-                            uniform float uTime;
-                            uniform float3 uColor;
-                            half4 main(float2 fragCoord) {
-                                float2 uv = fragCoord / max(uRes, float2(1.0));
-                                float2 p = uv - float2(0.5, 0.48);
-                                float d = length(p);
-                                float wave = 0.5 + 0.5 * sin(uTime + p.x * 3.1 + p.y * 2.4);
-                                float glow = exp(-d * 3.8) * (0.20 + 0.14 * wave);
-                                return half4(uColor * glow, glow);
-                            }
-                            """
+                uniform float2 uRes;
+                uniform float uTime;
+                uniform float3 uColor;
+                half4 main(float2 fragCoord) {
+                    float2 uv = fragCoord / max(uRes, float2(1.0));
+                    float2 p = uv - float2(0.5, 0.45);
+                    float d = length(p);
+                    float wave = 0.5 + 0.5 * sin(uTime + p.x * 2.8 + p.y * 2.2);
+                    float glow = exp(-d * 3.6) * (0.14 + 0.10 * wave);
+                    return half4(uColor * glow, glow);
+                }
+                """
                   .trimIndent()
               )
             }
@@ -6283,7 +6772,7 @@ fun FocusModeOverlay(
         if (fluidShader != null && fluidBrush != null) {
           Box(
             modifier =
-              Modifier.fillMaxSize().drawBehind {
+              Modifier.fillMaxSize().graphicsLayer { alpha = ringAlpha }.drawBehind {
                 fluidShader.setFloatUniform(
                   "uRes",
                   size.width.coerceAtLeast(1f),
@@ -6292,9 +6781,9 @@ fun FocusModeOverlay(
                 fluidShader.setFloatUniform("uTime", shaderTimeState.value)
                 fluidShader.setFloatUniform(
                   "uColor",
-                  GlacierSky.red,
-                  GlacierSky.green,
-                  GlacierSky.blue,
+                  ambientAccent.red,
+                  ambientAccent.green,
+                  ambientAccent.blue,
                 )
                 drawRect(brush = fluidBrush)
               }
@@ -6304,328 +6793,920 @@ fun FocusModeOverlay(
         Box(
           modifier =
             Modifier.align(Alignment.Center)
-              .size(280.dp)
+              .size(340.dp)
+              .graphicsLayer { alpha = ringAlpha }
               .background(
-                Brush.radialGradient(listOf(GlacierSky.copy(alpha = haloAlpha), Color.Transparent))
+                Brush.radialGradient(
+                  listOf(ambientAccent.copy(alpha = haloAlpha), Color.Transparent)
+                )
               )
         )
       }
     }
 
-    Column(
+    // Centered bounded column (feels calm on both phone and landscape tablet)
+    Box(
       modifier =
         Modifier.fillMaxSize()
           .statusBarsPadding()
-          .navigationBarsPadding()
-          .padding(horizontal = 20.dp, vertical = 14.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.SpaceBetween,
+          .navigationBarsPadding(),
+      contentAlignment = Alignment.Center,
     ) {
-      // Clean Unboxed Spotify Header for Focus Mode
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-          Box(
-            modifier =
-              Modifier.size(8.dp)
-                .clip(CircleShape)
-                .background(
-                  if (state.isPlaying) OshoColors.AccentGlow else Color.White.copy(alpha = 0.4f)
-                )
-          )
-          Text(
-            text = "FOCUS MODE",
-            color = Color.White.copy(alpha = 0.88f),
-            style = OshoTypography.microBadge,
-            letterSpacing = 1.4.sp,
-          )
-        }
-
-        val sleepRem = ticks.sleepTimerRemainingMs
-        val sleepTag =
-          when {
-            sleepRem != null -> formatDuration(sleepRem)
-            state.sleepAtEndOfChapter -> "End of Ch"
-            state.sleepAtEndOfEpisode -> "End of Ep"
-            else -> null
-          }
-        if (sleepTag != null) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-          ) {
-            Icon(
-              Icons.Outlined.Timer,
-              contentDescription = null,
-              tint = OshoColors.AccentGlow,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = sleepTag,
-              color = OshoColors.AccentGlow,
-              fontSize = 12.5.sp,
-              fontWeight = FontWeight.SemiBold,
-              style = OshoTypography.tabular,
-            )
-          }
-        }
-
-        Row(
-          modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-              .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = "Exit focus mode"
-              }
-              .clip(RoundedCornerShape(10.dp))
-              .clickable { onExitFocus() }
-              .padding(horizontal = 12.dp, vertical = 12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Icon(
-            Icons.Default.KeyboardArrowDown,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
-          )
-          Text("Exit", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-      }
-
-      // Typography-first centerpiece with slim hairline timer bar
       Column(
+        modifier =
+          Modifier.fillMaxHeight()
+            .fillMaxWidth()
+            .widthIn(max = 540.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .graphicsLayer {
+              translationX = with(focusDensity) { driftX.dp.toPx() }
+              translationY = with(focusDensity) { driftY.dp.toPx() }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = ep.seriesTitle.ifBlank { "Cadence" },
-          color = Color.White.copy(alpha = 0.65f),
-          fontSize = 13.5.sp,
-          fontWeight = FontWeight.Medium,
-          textAlign = TextAlign.Center,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = ep.title,
-          color = Color.White,
-          fontSize = 24.sp,
-          fontWeight = FontWeight.Bold,
-          textAlign = TextAlign.Center,
-          lineHeight = 31.sp,
-          maxLines = 3,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-        Box(
-          modifier =
-            Modifier.size(164.dp)
-              .border(
-                1.5.dp,
-                OshoColors.IceCyanTint.copy(alpha = if (state.isPlaying) 0.42f else 0.18f),
-                CircleShape,
-              )
-              .padding(8.dp)
-              .border(
-                1.dp,
-                OshoColors.AccentGlow.copy(alpha = if (state.isPlaying) 0.75f else 0.30f),
-                CircleShape,
-              )
-              .background(OshoColors.AccentGlowSoft.copy(alpha = 0.45f), CircleShape),
-          contentAlignment = Alignment.Center,
-        ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-              text = formatDuration(livePos),
-              color = OshoColors.MintFrost,
-              fontSize = 32.sp,
-              fontWeight = FontWeight.SemiBold,
-              letterSpacing = 0.8.sp,
-              style = OshoTypography.tabular,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              text = "-${formatDuration(remaining)} left",
-              color = OshoColors.IceCyanTint.copy(alpha = 0.82f),
-              fontSize = 12.5.sp,
-              fontWeight = FontWeight.Medium,
-              style = OshoTypography.tabular,
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(18.dp))
-        Box(
-          modifier =
-            Modifier.fillMaxWidth(0.76f)
-              .height(3.5.dp)
-              .clip(RoundedCornerShape(50))
-              .background(OshoColors.DividerHairline)
-        ) {
-          Box(
-            modifier =
-              Modifier.fillMaxWidth(progress)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(50))
-                .background(
-                  Brush.horizontalGradient(listOf(OshoColors.AccentPrimary, OshoColors.AccentGlow))
-                )
-          )
-        }
-      }
-
-      // Proportional borderless controls (matching NowPlayingSheet, no heavy 2019 circles)
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.padding(bottom = 8.dp),
-      ) {
+        // Ultra-clean top bar: Status | Lock • Options • Exit
         Row(
-          modifier = Modifier.fillMaxWidth(0.84f),
+          modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = chromeAlpha },
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Box(
-            modifier =
-              Modifier.size(60.dp)
-                .semantics(mergeDescendants = true) {
-                  role = Role.Button
-                  contentDescription = "Rewind ${state.skipBackSec} seconds"
-                }
-                .clip(CircleShape)
-                .clickable { onSkipBack() },
-            contentAlignment = Alignment.Center,
-          ) {
-            OshoSkipIcon(
-              isForward = false,
-              seconds = state.skipBackSec,
-              tint = Color.White.copy(alpha = 0.92f),
-              size = 38.dp,
-            )
-          }
-
-          Box(
-            modifier =
-              Modifier.size(68.dp)
-                .graphicsLayer {
-                  scaleX = playScale
-                  scaleY = playScale
-                }
-                .semantics(mergeDescendants = true) {
-                  role = Role.Button
-                  contentDescription =
-                    when {
-                      state.isBuffering -> "Buffering ${ep.title}"
-                      state.isPlaying -> "Pause ${ep.title}"
-                      else -> "Play ${ep.title}"
-                    }
-                }
-                .clip(CircleShape)
-                .background(GlacierWhite)
-                .clickable(interactionSource = playInteraction, indication = null) {
-                  onTogglePlay()
-                },
-            contentAlignment = Alignment.Center,
-          ) {
-            OshoPlayPauseMorphIcon(
-              isPlaying = state.isPlaying,
-              color = OshoColors.CanvasObsidian,
-              size = 34.dp,
-            )
-          }
-
-          Box(
-            modifier =
-              Modifier.size(60.dp)
-                .semantics(mergeDescendants = true) {
-                  role = Role.Button
-                  contentDescription = "Forward ${state.skipForwardSec} seconds"
-                }
-                .clip(CircleShape)
-                .clickable { onSkipForward() },
-            contentAlignment = Alignment.Center,
-          ) {
-            OshoSkipIcon(
-              isForward = true,
-              seconds = state.skipForwardSec,
-              tint = Color.White.copy(alpha = 0.92f),
-              size = 38.dp,
-            )
-          }
-        }
-
-        // Clean Unboxed Bookmark + Meditation Interval Bell Actions
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
           Row(
-            modifier =
-              Modifier.clip(RoundedCornerShape(12.dp))
-                .clickable { onQuickBookmark() }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(
-              Icons.Outlined.BookmarkAdd,
-              contentDescription = null,
-              tint = GlacierSky,
-              modifier = Modifier.size(20.dp),
+            Box(
+              modifier =
+                Modifier.size(7.dp)
+                  .clip(CircleShape)
+                  .background(
+                    if (state.isPlaying) colors.accent else colors.textMuted
+                  )
             )
             Text(
-              text = "Mark Moment • ${formatDuration(livePos)}",
-              color = Color.White,
-              fontWeight = FontWeight.SemiBold,
-              fontSize = 14.sp,
+              text = "FOCUS MODE",
+              color = colors.textPrimary.copy(alpha = 0.88f),
+              style = typography.microLabel,
+              letterSpacing = 1.4.sp,
             )
+            if (bellIntervalMin > 0) {
+              Surface(
+                color = colors.accentMuted.copy(alpha = 0.7f),
+                shape = CircleShape,
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.NotificationsNone,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(11.dp),
+                  )
+                  Text(
+                    text = "${bellIntervalMin}m",
+                    color = colors.accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = typography.numeric,
+                  )
+                }
+              }
+            }
           }
-          Surface(
-            color =
-              if (bellIntervalMin > 0) Color.White.copy(alpha = 0.16f)
-              else OshoColors.SurfaceControlTint,
-            shape = CircleShape,
-            modifier =
-              Modifier.clip(CircleShape).clickable {
-                bellIntervalMin =
-                  when (bellIntervalMin) {
-                    0 -> 5
-                    5 -> 10
-                    10 -> 15
-                    else -> 0
-                  }
+
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = {
+                wake()
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                isLocked = true
               },
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
+              enabled = !isLocked,
+              modifier = Modifier.size(44.dp),
             ) {
               Icon(
-                imageVector = Icons.Default.NotificationsNone,
-                contentDescription = "Interval chime",
-                tint = if (bellIntervalMin > 0) Color.White else OshoColors.TextSecondary,
-                modifier = Modifier.size(15.dp),
+                imageVector = Icons.Default.Lock,
+                contentDescription = "Lock controls",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(19.dp),
+              )
+            }
+            IconButton(
+              onClick = {
+                wake()
+                showOptionsSheet = true
+              },
+              enabled = !isLocked,
+              modifier = Modifier.size(44.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Focus options",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(21.dp),
+              )
+            }
+            Row(
+              modifier =
+                Modifier.defaultMinSize(minHeight = 44.dp)
+                  .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Exit focus mode"
+                  }
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable(enabled = !isLocked) { onExitFocus() }
+                  .padding(horizontal = 10.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(20.dp),
               )
               Text(
-                text = if (bellIntervalMin > 0) "Bell ${bellIntervalMin}m" else "Bell Off",
-                color = if (bellIntervalMin > 0) Color.White else OshoColors.TextSecondary,
-                fontSize = 12.sp,
+                "Exit",
+                color = colors.textPrimary,
+                style = typography.tabLabel,
+              )
+            }
+          }
+        }
+
+        // Centerpiece: Creator + Title + Single Interactive Progress Ring + Chapter + Optional Live Caption
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        ) {
+          Text(
+            text = ep.seriesTitle.ifBlank { "Cadence" },
+            color = colors.textSecondary,
+            style = typography.metadata,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = ep.title,
+            color = colors.textPrimary,
+            style = typography.playerTitle,
+            fontSize = if (isCompactHeight) 20.sp else 23.sp,
+            lineHeight = if (isCompactHeight) 26.sp else 29.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.graphicsLayer { alpha = chromeAlpha.coerceAtLeast(0.45f) },
+          )
+          Spacer(modifier = Modifier.height(if (isCompactHeight) 22.dp else 30.dp))
+
+          // Interactive circular progress ring (drag anywhere along the ring to seek)
+          Box(
+            modifier =
+              Modifier.size(ringSize)
+                .graphicsLayer { alpha = ringAlpha }
+                .semantics {
+                  contentDescription = "Playback progress ${formatDuration(displayPos)} of ${formatDuration(liveDur)}"
+                  progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                }
+                .pointerInput(liveDur, isLocked) {
+                  if (isLocked || liveDur <= 1L) return@pointerInput
+                  fun positionToMs(offset: Offset): Long {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dx = offset.x - cx
+                    val dy = offset.y - cy
+                    var angle = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 90.0
+                    if (angle < 0.0) angle += 360.0
+                    val frac = (angle / 360.0).toFloat().coerceIn(0f, 1f)
+                    return (frac * liveDur).toLong().coerceIn(0L, liveDur)
+                  }
+                  detectDragGestures(
+                    onDragStart = { start ->
+                      val cx = size.width / 2f
+                      val cy = size.height / 2f
+                      val r = kotlin.math.hypot(start.x - cx, start.y - cy)
+                      val maxR = size.width / 2f
+                      if (r >= maxR * 0.48f) {
+                        wake()
+                        isScrubbingRing = true
+                        scrubPreviewMs = positionToMs(start)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      }
+                    },
+                    onDrag = { change, _ ->
+                      if (isScrubbingRing) {
+                        change.consume()
+                        wake()
+                        scrubPreviewMs = positionToMs(change.position)
+                      }
+                    },
+                    onDragEnd = {
+                      if (isScrubbingRing) {
+                        isScrubbingRing = false
+                        onSeek(scrubPreviewMs)
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      }
+                    },
+                    onDragCancel = { isScrubbingRing = false },
+                  )
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            val trackColor = colors.borderSubtle.copy(alpha = 0.22f)
+            val arcStart = colors.accent
+            val arcEnd = colors.textPrimary
+            val innerFill = colors.surface1.copy(alpha = 0.52f)
+            val strokePx = with(focusDensity) { (if (isScrubbingRing) 6.dp else 4.5.dp).toPx() }
+            val thumbRadiusPx = with(focusDensity) { (if (isScrubbingRing) 8.5.dp else 6.dp).toPx() }
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val pad = with(focusDensity) { 12.dp.toPx() }
+              val diameter = size.minDimension - pad * 2f
+              val radius = diameter / 2f
+              val center = Offset(size.width / 2f, size.height / 2f)
+              val topLeft = Offset(center.x - radius, center.y - radius)
+              val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+
+              // Soft dark glass disc inside ring
+              drawCircle(
+                color = innerFill,
+                radius = radius - strokePx * 1.9f,
+                center = center,
+              )
+              // Hairline track circle
+              drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+              )
+              // Progress arc
+              val sweep = (progress * 360f).coerceIn(0f, 360f)
+              if (sweep > 0.4f) {
+                drawArc(
+                  brush = Brush.sweepGradient(
+                    0f to arcStart,
+                    0.55f to lerp(arcStart, arcEnd, 0.45f),
+                    1f to arcStart,
+                  ),
+                  startAngle = -90f,
+                  sweepAngle = sweep,
+                  useCenter = false,
+                  topLeft = topLeft,
+                  size = arcSize,
+                  style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+              }
+              // Subtle scrubber thumb dot at tip of arc
+              val angleRad = Math.toRadians((sweep - 90f).toDouble())
+              val tip = Offset(
+                center.x + (radius * kotlin.math.cos(angleRad)).toFloat(),
+                center.y + (radius * kotlin.math.sin(angleRad)).toFloat(),
+              )
+              drawCircle(
+                color = arcStart.copy(alpha = if (isScrubbingRing) 0.45f else 0.25f),
+                radius = thumbRadiusPx * 1.9f,
+                center = tip,
+              )
+              drawCircle(
+                color = arcEnd,
+                radius = thumbRadiusPx,
+                center = tip,
+              )
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = formatDuration(displayPos),
+                color = colors.textPrimary,
+                fontSize = if (isCompactHeight) 34.sp else 40.sp,
                 fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
+                style = typography.numeric,
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = "-${formatDuration(remaining)} left",
+                color = colors.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                style = typography.numeric,
+              )
+              val statusCue =
+                when {
+                  isScrubbingRing -> "Release to seek"
+                  state.isBuffering -> "Buffering…"
+                  isLocked -> "Locked"
+                  !state.isPlaying -> "Paused"
+                  else -> null
+                }
+              if (statusCue != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text = statusCue,
+                  color = if (isScrubbingRing || state.isBuffering) colors.accent else colors.textMuted,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  letterSpacing = 0.4.sp,
+                )
+              }
+            }
+          }
+
+          // Chapter name (auto-hides if episode has no chapters)
+          if (currentChapter != null) {
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+              text = currentChapter.title,
+              color = colors.textSecondary,
+              style = typography.tabLabel,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(horizontal = 16.dp).graphicsLayer { alpha = chromeAlpha },
+            )
+          }
+
+          // Optional single live-caption line (auto-hides if empty or toggled off)
+          AnimatedVisibility(
+            visible = activeCaptionLine != null,
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(180)),
+          ) {
+            Box(
+              modifier =
+                Modifier.padding(top = 12.dp, start = 14.dp, end = 14.dp)
+                  .heightIn(min = 38.dp)
+                  .graphicsLayer { alpha = chromeAlpha },
+              contentAlignment = Alignment.Center,
+            ) {
+              AnimatedContent(
+                targetState = activeCaptionLine.orEmpty(),
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                label = "focus_caption_line",
+              ) { line ->
+                Text(
+                  text = line,
+                  color = colors.textPrimary.copy(alpha = 0.86f),
+                  style = typography.captionLive,
+                  textAlign = TextAlign.Center,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+
+        // Bottom cluster: 5-button transport row + sleek 3-pill strip
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(22.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(bottom = 8.dp)
+              .graphicsLayer { alpha = if (isLocked) 0.16f else chromeAlpha },
+        ) {
+          // Balanced 5-button transport row
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            IconButton(
+              onClick = { handlePrevChapterOrEpisode() },
+              enabled = !isLocked,
+              modifier = Modifier.size(48.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = if (state.chapters.isNotEmpty()) "Previous chapter" else "Previous",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+
+            Box(
+              modifier =
+                Modifier.size(54.dp)
+                  .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Rewind ${state.skipBackSec} seconds"
+                  }
+                  .clip(CircleShape)
+                  .clickable(enabled = !isLocked) {
+                    wake()
+                    onSkipBack()
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              OshoSkipIcon(
+                isForward = false,
+                seconds = state.skipBackSec,
+                tint = colors.textPrimary.copy(alpha = 0.92f),
+                size = 34.dp,
+              )
+            }
+
+            Box(
+              modifier =
+                Modifier.size(68.dp)
+                  .graphicsLayer {
+                    scaleX = playScale
+                    scaleY = playScale
+                  }
+                  .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription =
+                      when {
+                        state.isBuffering -> "Buffering ${ep.title}"
+                        state.isPlaying -> "Pause ${ep.title}"
+                        else -> "Play ${ep.title}"
+                      }
+                  }
+                  .clip(CircleShape)
+                  .background(colors.primaryCta)
+                  .clickable(
+                    enabled = !isLocked,
+                    interactionSource = playInteraction,
+                    indication = null,
+                  ) {
+                    wake()
+                    onTogglePlay()
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              OshoPlayPauseMorphIcon(
+                isPlaying = state.isPlaying,
+                color = colors.onPrimaryCta,
+                size = 34.dp,
+              )
+            }
+
+            Box(
+              modifier =
+                Modifier.size(54.dp)
+                  .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Forward ${state.skipForwardSec} seconds"
+                  }
+                  .clip(CircleShape)
+                  .clickable(enabled = !isLocked) {
+                    wake()
+                    onSkipForward()
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              OshoSkipIcon(
+                isForward = true,
+                seconds = state.skipForwardSec,
+                tint = colors.textPrimary.copy(alpha = 0.92f),
+                size = 34.dp,
+              )
+            }
+
+            IconButton(
+              onClick = { handleNextChapterOrEpisode() },
+              enabled = !isLocked,
+              modifier = Modifier.size(48.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = if (state.chapters.isNotEmpty()) "Next chapter" else "Next",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+          }
+
+          // Sleek 3-pill utility strip: Mark • time | Speed | Sleep
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val isMarked = markedPosMs != null
+            Surface(
+              color = if (isMarked) colors.accentMuted else colors.pillFill,
+              shape = CircleShape,
+              border =
+                androidx.compose.foundation.BorderStroke(
+                  0.75.dp,
+                  if (isMarked) colors.accent.copy(alpha = 0.45f) else colors.borderSubtle,
+                ),
+              modifier =
+                Modifier.clip(CircleShape).clickable(enabled = !isLocked) {
+                  wake()
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  markedPosMs = livePos
+                  onQuickBookmark()
+                },
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = if (isMarked) Icons.Default.Check else Icons.Outlined.BookmarkAdd,
+                  contentDescription = null,
+                  tint = colors.accent,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text =
+                    if (isMarked) "Marked • ${formatDuration(markedPosMs ?: livePos)}"
+                    else "Mark • ${formatDuration(livePos)}",
+                  color = if (isMarked) colors.accent else colors.textPrimary,
+                  style = typography.chipLabel,
+                  maxLines = 1,
+                )
+              }
+            }
+
+            val isCustomSpeed = kotlin.math.abs(state.playbackSpeed - 1.0f) > 0.01f
+            Surface(
+              color = if (isCustomSpeed) colors.accentMuted else colors.pillFill,
+              shape = CircleShape,
+              border =
+                androidx.compose.foundation.BorderStroke(
+                  0.75.dp,
+                  if (isCustomSpeed) colors.accent.copy(alpha = 0.45f) else colors.borderSubtle,
+                ),
+              modifier =
+                Modifier.clip(CircleShape).clickable(enabled = !isLocked) {
+                  wake()
+                  showSpeedSheet = true
+                },
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = formatFocusSpeed(state.playbackSpeed),
+                  color = if (isCustomSpeed) colors.accent else colors.textPrimary,
+                  style = typography.chipLabel,
+                  maxLines = 1,
+                )
+              }
+            }
+
+            Surface(
+              color = if (hasSleepTimer) colors.accentMuted else colors.pillFill,
+              shape = CircleShape,
+              border =
+                androidx.compose.foundation.BorderStroke(
+                  0.75.dp,
+                  if (hasSleepTimer) colors.accent.copy(alpha = 0.45f) else colors.borderSubtle,
+                ),
+              modifier =
+                Modifier.clip(CircleShape).clickable(enabled = !isLocked) {
+                  wake()
+                  showSleepSheet = true
+                },
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Timer,
+                  contentDescription = null,
+                  tint = if (hasSleepTimer) colors.accent else colors.textSecondary,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = sleepLabel,
+                  color = if (hasSleepTimer) colors.accent else colors.textPrimary,
+                  style = typography.chipLabel,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Tap-lock overlay: absorbs accidental touches, shows "Hold to unlock" pill
+      if (isLocked) {
+        val hintFlash by
+          animateFloatAsState(
+            targetValue = if (lockHintPulse % 2 == 1) 1f else 0.92f,
+            animationSpec = tween(220),
+            label = "lock_hint_flash",
+          )
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .pointerInput(Unit) {
+                detectTapGestures(onTap = { lockHintPulse++ })
+              },
+          contentAlignment = Alignment.BottomCenter,
+        ) {
+          Box(
+            modifier =
+              Modifier.navigationBarsPadding()
+                .padding(bottom = 32.dp)
+                .graphicsLayer { alpha = hintFlash }
+                .clip(CircleShape)
+                .background(colors.surfaceGlassTop)
+                .border(0.75.dp, colors.borderSubtle, CircleShape)
+                .pointerInput(Unit) {
+                  detectTapGestures(
+                    onPress = {
+                      val job =
+                        focusScope.launch {
+                          unlockProgress.animateTo(
+                            1f,
+                            animationSpec = tween(750, easing = LinearEasing),
+                          )
+                          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                          isLocked = false
+                          unlockProgress.snapTo(0f)
+                          wake()
+                        }
+                      tryAwaitRelease()
+                      if (job.isActive) {
+                        job.cancel()
+                        focusScope.launch { unlockProgress.animateTo(0f, tween(160)) }
+                      }
+                    }
+                  )
+                },
+            contentAlignment = Alignment.Center,
+          ) {
+            // Smooth horizontal hold-progress fill
+            Box(
+              modifier =
+                Modifier.matchParentSize()
+                  .clip(CircleShape)
+                  .drawBehind {
+                    drawRect(
+                      color = colors.accent.copy(alpha = 0.28f),
+                      size = androidx.compose.ui.geometry.Size(
+                        size.width * unlockProgress.value,
+                        size.height,
+                      ),
+                    )
+                  }
+            )
+            Row(
+              modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = "Hold to unlock",
+                color = colors.textPrimary,
+                style = typography.buttonLabel,
+                fontSize = 13.sp,
               )
             }
           }
         }
       }
     }
+  }
+
+  // Focus Options Sheet (Meditation Chime, Keep Awake, Auto-Dim, Skip Silence, Live Caption)
+  if (showOptionsSheet) {
+    OshoBottomSheet(
+      title = "Focus Options",
+      subtitle = "Tailor your listening space",
+      onDismiss = {
+        showOptionsSheet = false
+        wake()
+      },
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        // Soft Tibetan bowl interval chime
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Interval chime",
+              color = colors.textPrimary,
+              style = typography.mediaTitle,
+            )
+            Text(
+              text = "Preview",
+              color = colors.accent,
+              style = typography.chipLabel,
+              modifier =
+                Modifier.clip(RoundedCornerShape(8.dp))
+                  .clickable {
+                    focusScope.launch { playSoftMeditationChime() }
+                  }
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            listOf(0, 5, 10, 15, 30).forEach { mins ->
+              val selected = bellIntervalMin == mins
+              Surface(
+                color = if (selected) colors.accentMuted else colors.surface2,
+                shape = CircleShape,
+                border =
+                  androidx.compose.foundation.BorderStroke(
+                    0.75.dp,
+                    if (selected) colors.accent.copy(alpha = 0.5f) else colors.borderSubtle,
+                  ),
+                modifier =
+                  Modifier.weight(1f).clip(CircleShape).clickable {
+                    bellIntervalMin = mins
+                    if (mins > 0) focusScope.launch { playSoftMeditationChime() }
+                  },
+              ) {
+                Box(
+                  modifier = Modifier.padding(vertical = 10.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = if (mins == 0) "Off" else "${mins}m",
+                    color = if (selected) colors.accent else colors.textPrimary,
+                    style = typography.chipLabel,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        HorizontalDivider(color = colors.divider)
+
+        FocusOptionToggleRow(
+          title = "Keep screen awake",
+          subtitle = "Prevent the display from locking during Focus Mode",
+          checked = keepScreenAwake,
+          onCheckedChange = { keepScreenAwake = it },
+        )
+        FocusOptionToggleRow(
+          title = "Auto-dim (OLED care)",
+          subtitle = "Softly dim controls and drift gently after 20s idle",
+          checked = autoDimEnabled,
+          onCheckedChange = { autoDimEnabled = it },
+        )
+        FocusOptionToggleRow(
+          title = "Skip silence",
+          subtitle = "Tighten long pauses for smoother spoken flow",
+          checked = state.skipSilenceEnabled,
+          onCheckedChange = { onToggleSkipSilence() },
+        )
+        FocusOptionToggleRow(
+          title = "Live caption line",
+          subtitle = "Show the current spoken line when captions are loaded",
+          checked = showCaptionLine,
+          onCheckedChange = { showCaptionLine = it },
+        )
+      }
+    }
+  }
+
+  // Speed Picker Sheet
+  if (showSpeedSheet) {
+    OshoBottomSheet(
+      title = "Playback speed",
+      onDismiss = {
+        showSpeedSheet = false
+        wake()
+      },
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { speed ->
+          val selected = kotlin.math.abs(state.playbackSpeed - speed) < 0.02f
+          OshoSheetOptionRow(
+            label = formatFocusSpeed(speed),
+            isSelected = selected,
+            onClick = {
+              onChangeSpeed(speed)
+              showSpeedSheet = false
+              wake()
+            },
+          )
+        }
+      }
+    }
+  }
+
+  // Sleep Timer Sheet
+  if (showSleepSheet) {
+    OshoBottomSheet(
+      title = "Sleep timer",
+      onDismiss = {
+        showSleepSheet = false
+        wake()
+      },
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        OshoSheetOptionRow(
+          label = "Off",
+          isSelected = !hasSleepTimer,
+          onClick = {
+            onSetSleepMinutes(null)
+            showSleepSheet = false
+            wake()
+          },
+        )
+        listOf(15, 30, 45, 60).forEach { mins ->
+          OshoSheetOptionRow(
+            label = "$mins minutes",
+            isSelected = false,
+            onClick = {
+              onSetSleepMinutes(mins)
+              showSleepSheet = false
+              wake()
+            },
+          )
+        }
+        if (state.chapters.size >= 2) {
+          OshoSheetOptionRow(
+            label = "End of chapter",
+            isSelected = state.sleepAtEndOfChapter,
+            onClick = {
+              onSetSleepEndOfChapter()
+              showSleepSheet = false
+              wake()
+            },
+          )
+        }
+        OshoSheetOptionRow(
+          label = "End of episode",
+          isSelected = state.sleepAtEndOfEpisode,
+          onClick = {
+            onSetSleepEndOfEpisode(true)
+            showSleepSheet = false
+            wake()
+          },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FocusOptionToggleRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  val colors = CadenceTheme.colors
+  val typography = CadenceTheme.typography
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .clickable { onCheckedChange(!checked) }
+        .padding(vertical = 4.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+      Text(text = title, color = colors.textPrimary, style = typography.mediaTitle)
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(text = subtitle, color = colors.textSecondary, style = typography.metadata)
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      colors =
+        SwitchDefaults.colors(
+          checkedThumbColor = colors.onPrimaryCta,
+          checkedTrackColor = colors.accent,
+          uncheckedThumbColor = colors.textSecondary,
+          uncheckedTrackColor = colors.surface2,
+          uncheckedBorderColor = colors.borderSubtle,
+        ),
+    )
   }
 }
 

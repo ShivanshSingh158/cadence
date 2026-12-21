@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.oshostream.app.ui.design.CadenceTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -354,7 +355,7 @@ internal fun LazyListScope.libraryDownloadsItems(
                         modifier =
                           Modifier.matchParentSize()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x99070A0F)),
+                            .background(CadenceTheme.colors.mediaOverlayScrim),
                         contentAlignment = Alignment.Center,
                       ) {
                         AnimatedEqualizerBars(

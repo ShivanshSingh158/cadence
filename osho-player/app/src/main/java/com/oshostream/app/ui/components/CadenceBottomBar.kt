@@ -1,6 +1,7 @@
 package com.oshostream.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,7 +54,7 @@ fun CadenceBottomBar(selectedTab: Int, onSelectTab: (Int) -> Unit, modifier: Mod
     listOf(
       Triple(0, "Home", Pair(Icons.Filled.Home, Icons.Outlined.Home)),
       Triple(1, "Search", Pair(Icons.Filled.Search, Icons.Outlined.Search)),
-      Triple(2, "Your Library", Pair(Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)),
+      Triple(2, "Library", Pair(Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)),
     )
   }
 
@@ -72,6 +73,12 @@ fun CadenceBottomBar(selectedTab: Int, onSelectTab: (Int) -> Unit, modifier: Mod
             animationSpec =
               tween(durationMillis = motion.stateMs, easing = CadenceMotion.CrispEase),
             label = "bottom_nav_tint",
+          )
+        val indicatorWidth by
+          animateDpAsState(
+            targetValue = if (isSelected) 16.dp else 0.dp,
+            animationSpec = CadenceMotion.indicatorDpSpec(motion.reducedMotion),
+            label = "bottom_nav_indicator_w",
           )
         val tabIndication = rememberOshoPressIndication(pressedScale = 0.94f, hapticOnTap = true)
         Column(
@@ -109,7 +116,7 @@ fun CadenceBottomBar(selectedTab: Int, onSelectTab: (Int) -> Unit, modifier: Mod
           Spacer(modifier = Modifier.height(2.dp))
           Box(
             modifier =
-              Modifier.width(if (isSelected) 16.dp else 0.dp)
+              Modifier.width(indicatorWidth)
                 .height(2.dp)
                 .clip(CircleShape)
                 .background(if (isSelected) colors.accent else Color.Transparent)
@@ -153,15 +160,26 @@ fun CadenceNavigationRail(
               tween(durationMillis = motion.stateMs, easing = CadenceMotion.CrispEase),
             label = "rail_nav_tint",
           )
+        val pillBg by
+          animateColorAsState(
+            targetValue = if (isSelected) colors.pillFill else Color.Transparent,
+            animationSpec =
+              tween(durationMillis = motion.stateMs, easing = CadenceMotion.CrispEase),
+            label = "rail_nav_pill_bg",
+          )
+        val indicatorWidth by
+          animateDpAsState(
+            targetValue = if (isSelected) 16.dp else 0.dp,
+            animationSpec = CadenceMotion.indicatorDpSpec(motion.reducedMotion),
+            label = "rail_nav_indicator_w",
+          )
         val railIndication = rememberOshoPressIndication(pressedScale = 0.94f, hapticOnTap = true)
         Column(
           modifier =
             Modifier.fillMaxWidth()
               .padding(horizontal = 8.dp)
               .clip(RoundedCornerShape(16.dp))
-              .background(
-                if (isSelected) colors.surface2.copy(alpha = 0.78f) else Color.Transparent
-              )
+              .background(pillBg)
               .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 selected = isSelected
@@ -191,7 +209,7 @@ fun CadenceNavigationRail(
           )
           Box(
             modifier =
-              Modifier.width(if (isSelected) 16.dp else 0.dp)
+              Modifier.width(indicatorWidth)
                 .height(2.dp)
                 .clip(CircleShape)
                 .background(if (isSelected) colors.accent else Color.Transparent)

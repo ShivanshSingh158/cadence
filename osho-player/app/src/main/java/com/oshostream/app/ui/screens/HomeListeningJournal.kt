@@ -257,7 +257,7 @@ internal fun HomeJournalEditorialFeature(
             Icon(
               imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
               contentDescription = if (isPlaying) "Pause" else "Play",
-              tint = Color(0xFF0B0B0D),
+              tint = CadenceTheme.colors.onPrimaryCta,
               modifier = Modifier.size(22.dp),
             )
           }
@@ -484,7 +484,7 @@ internal fun HomeEndlessVideoCard(
           Icon(
             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
             contentDescription = if (isPlaying) "Pause" else "Play",
-            tint = Color(0xFF0B0B0D),
+            tint = CadenceTheme.colors.onPrimaryCta,
             modifier = Modifier.size(20.dp),
           )
         }
@@ -651,7 +651,7 @@ internal fun HomeEndlessAudioRow(
         Icon(
           imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
           contentDescription = if (isPlaying) "Pause" else "Play",
-          tint = if (isCurrent) Color(0xFF0B0B0D) else Color.White,
+          tint = if (isCurrent) CadenceTheme.colors.onPrimaryCta else CadenceTheme.colors.textPrimary,
           modifier = Modifier.size(18.dp),
         )
       }

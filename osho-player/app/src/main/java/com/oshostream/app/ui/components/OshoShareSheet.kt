@@ -199,12 +199,19 @@ fun OshoShareSheet(
       else activeUrl.removePrefix("https://").removePrefix("http://")
     }
 
+  val shareMetrics = com.oshostream.app.ui.design.rememberCadenceWindowMetrics()
+  val shareSheetMaxWidth =
+    if (shareMetrics.sheetMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) 640.dp
+    else shareMetrics.sheetMaxWidth
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = colors.surface1,
+    sheetMaxWidth = shareSheetMaxWidth,
+    containerColor = colors.surface3,
     contentColor = colors.textPrimary,
+    scrimColor = colors.scrim,
+    shape = CadenceTheme.shapes.sheetTop,
     dragHandle = null,
   ) {
     Column(
@@ -268,18 +275,17 @@ fun OshoShareSheet(
           }
         }
 
-      // Centerpiece Live Artwork-Tinted Share Card Preview
+      // Centerpiece Live Artwork-Tinted Share Card Preview (tonal border, no expensive shadow layer)
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .shadow(18.dp, RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.55f))
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(listOf(animTop, animMid, animBot)))
             .border(
               width = 0.8.dp,
               color =
                 if (cardTheme.isLight) Color.Black.copy(alpha = 0.08f)
-                else Color.White.copy(alpha = 0.10f),
+                else Color.White.copy(alpha = 0.12f),
               shape = RoundedCornerShape(22.dp),
             )
             .padding(horizontal = 18.dp, vertical = 16.dp)
@@ -368,9 +374,12 @@ fun OshoShareSheet(
                 target = target,
                 modifier =
                   if (isWideArtwork) {
-                    Modifier.width(220.dp).height(124.dp).shadow(14.dp, RoundedCornerShape(12.dp))
+                    Modifier.width(220.dp)
+                      .height(124.dp)
+                      .border(0.75.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
                   } else {
-                    Modifier.size(136.dp).shadow(14.dp, RoundedCornerShape(12.dp))
+                    Modifier.size(136.dp)
+                      .border(0.75.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
                   },
                 cornerRadius = 12,
               )

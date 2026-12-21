@@ -224,12 +224,18 @@ fun AuthFlowOverlay(
     }
   }
 
+  val authMetrics = com.oshostream.app.ui.design.rememberCadenceWindowMetrics()
   Box(
     modifier =
       Modifier.fillMaxSize()
         .background(
           Brush.verticalGradient(
-            colors = listOf(Color(0xFF15151B), OshoColors.CanvasObsidian, OshoColors.CanvasObsidian)
+            colors =
+              listOf(
+                CadenceTheme.colors.surface1,
+                CadenceTheme.colors.canvas,
+                CadenceTheme.colors.canvas,
+              )
           )
         )
         .clickable(
@@ -238,11 +244,18 @@ fun AuthFlowOverlay(
           onClick = {},
         )
         .windowInsetsPadding(WindowInsets.systemBars)
-        .imePadding()
+        .imePadding(),
+    contentAlignment = Alignment.Center,
   ) {
     val swapMs = if (reducedMotion) 0 else CadenceTheme.motion.tabSwitchMs
     AnimatedContent(
       targetState = step,
+      modifier =
+        if (authMetrics.authFormMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) {
+          Modifier.fillMaxSize()
+        } else {
+          Modifier.widthIn(max = authMetrics.authFormMaxWidth).fillMaxSize()
+        },
       transitionSpec = {
         if (reducedMotion) {
           fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -311,8 +324,12 @@ fun AuthFlowOverlay(
               AnimatedContent(
                 targetState = WELCOME_STORY_SLIDES[activeSlide],
                 transitionSpec = {
-                  (fadeIn(tween(340)) + slideInVertically(tween(340)) { 14 }) togetherWith
-                    (fadeOut(tween(220)) + slideOutVertically(tween(220)) { -10 })
+                  if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                  } else {
+                    (fadeIn(tween(340)) + slideInVertically(tween(340)) { 14 }) togetherWith
+                      (fadeOut(tween(220)) + slideOutVertically(tween(220)) { -10 })
+                  }
                 },
                 label = "welcomeStorySlide",
               ) { slide ->

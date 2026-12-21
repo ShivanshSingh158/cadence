@@ -520,18 +520,8 @@ object SpokenContentPurityGate {
       "dawkins",
       "feynman",
       "sagan",
-      "huberman",
-      "fridman",
-      "dwarkesh",
-      "philosophize this",
-      "in our time",
-      "rest is history",
       "librivox",
-      "syllabuswithrohit",
-      "kitabwala",
-      "baithak",
       "sahitya",
-      "academy of ideas",
       "itihas",
       "itihaas",
       "rajneeti",
@@ -645,16 +635,9 @@ object SpokenContentPurityGate {
       "wion",
     )
 
-  private val MIXED_NEWS_OUTLET_HANDLES =
-    setOf(
-      "@thelallantop",
-      "@sansadtv",
-      "@khabargaon",
-      "ucx8z14ppntdaxct2hakbqlq",
-      "ucisgnsnwqq2i8lhcun3ktqg",
-    )
+  private val MIXED_NEWS_OUTLET_HANDLES: Set<String> = emptySet()
 
-  private val HARD_EXCLUDED_NEWS_TV_HANDLES = setOf("@sansadtv", "ucisgnsnwqq2i8lhcun3ktqg")
+  private val HARD_EXCLUDED_NEWS_TV_HANDLES: Set<String> = emptySet()
 
   fun isMixedNewsOutlet(handleOrSlug: String): Boolean {
     val norm = handleOrSlug.trim().removePrefix("ytch:").lowercase(Locale.ENGLISH)
@@ -2064,16 +2047,7 @@ object SpokenContentPurityGate {
 
   private val THIRD_PARTY_SHOW_BRAND_KEYWORDS =
     listOf(
-      "khabargaon",
-      "khabar gaon",
-      "lallantop",
-      "sansad tv",
-      "think school",
       "osho",
-      "ranveer",
-      "dwarkesh",
-      "huberman",
-      "lex fridman",
       "sadhguru",
     )
 

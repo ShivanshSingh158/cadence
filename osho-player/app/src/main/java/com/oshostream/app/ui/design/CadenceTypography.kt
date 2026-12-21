@@ -126,6 +126,52 @@ data class CadenceTypeScale(
       fontWeight = FontWeight.SemiBold,
       letterSpacing = 0.sp,
     ),
+  val playerTitle: TextStyle =
+    TextStyle(
+      color = CadencePalette.Neutral50,
+      fontFamily = CadenceDisplayFamily,
+      fontSize = 20.sp,
+      lineHeight = 25.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.sp,
+    ),
+  val sheetTitle: TextStyle =
+    TextStyle(
+      color = CadencePalette.Neutral50,
+      fontFamily = CadenceDisplayFamily,
+      fontSize = 19.sp,
+      lineHeight = 24.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.sp,
+    ),
+  val tabLabel: TextStyle =
+    TextStyle(
+      color = CadencePalette.Neutral50,
+      fontFamily = CadenceInterfaceFamily,
+      fontSize = 13.sp,
+      lineHeight = 16.sp,
+      fontWeight = FontWeight.SemiBold,
+      letterSpacing = 0.sp,
+    ),
+  val captionLive: TextStyle =
+    TextStyle(
+      color = CadencePalette.Neutral50,
+      fontFamily = CadenceInterfaceFamily,
+      fontSize = 14.sp,
+      lineHeight = 20.sp,
+      fontWeight = FontWeight.Medium,
+      letterSpacing = 0.sp,
+    ),
+  val numericClock: TextStyle =
+    TextStyle(
+      color = CadencePalette.Neutral200,
+      fontFamily = CadenceInterfaceFamily,
+      fontSize = 12.sp,
+      lineHeight = 14.sp,
+      fontWeight = FontWeight.Medium,
+      letterSpacing = 0.sp,
+      fontFeatureSettings = "tnum",
+    ),
 )
 
 val DefaultCadenceTypography = CadenceTypeScale()

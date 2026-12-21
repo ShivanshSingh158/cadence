@@ -155,6 +155,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.zIndex
 import com.oshostream.app.OshoStreamApp
 import com.oshostream.app.data.local.AuthStatus
@@ -405,6 +406,8 @@ fun HomeScreen(
   selectedPodcastCategory: com.oshostream.app.data.model.YouTubePodcastCategoryChip? = null,
   isLoadingPodcastCategory: Boolean = false,
   onSelectPodcastCategory: (com.oshostream.app.data.model.YouTubePodcastCategoryChip?) -> Unit = {},
+  isLoadingYouTubeHomeChip: Boolean = false,
+  onSelectYouTubeHomeChip: (com.oshostream.app.data.model.YouTubeHomeChip) -> Unit = {},
 ) {
   val context = LocalContext.current
   val homePrefs =
@@ -592,14 +595,10 @@ fun HomeScreen(
     }
   }
 
-  val screenWidthDp = LocalConfiguration.current.screenWidthDp
-  val gridColumns =
-    when {
-      screenWidthDp >= 840 -> 4
-      screenWidthDp >= 600 -> 3
-      else -> 2
-    }
-  val screenMargin = if (screenWidthDp >= 600) OshoSpacing.Space24 else OshoSpacing.Space16
+  val windowMetrics = rememberCadenceWindowMetrics()
+  val gridColumns = windowMetrics.gridColumns
+  val screenMargin =
+    if (windowMetrics.isTablet) CadenceTheme.spacing.gutterWide else CadenceTheme.spacing.gutterPhone
 
   val unseenCountByChannel =
     remember(channelFeedItems) {
@@ -1327,15 +1326,25 @@ fun HomeScreen(
       }
   }
 
-  val windowMetrics = rememberCadenceWindowMetrics()
   val density = LocalDensity.current
   var stableExpandedTopPx by remember { mutableIntStateOf(0) }
-  LaunchedEffect(offlineMode, formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) {
+  LaunchedEffect(
+    offlineMode,
+    (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) ||
+      (formatFilter == "all" &&
+        recommendations.isPersonalYouTubeFeedActive &&
+        recommendations.personalYouTubeChips.isNotEmpty()),
+  ) {
     if (!homeBrandCollapsed) stableExpandedTopPx = 0
   }
+  val hasSubChipStrip =
+    (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) ||
+      (formatFilter == "all" &&
+        recommendations.isPersonalYouTubeFeedActive &&
+        recommendations.personalYouTubeChips.isNotEmpty())
   val stableExpandedTopDp =
     if (stableExpandedTopPx > 0) with(density) { stableExpandedTopPx.toDp() }
-    else if (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) 148.dp
+    else if (hasSubChipStrip) 148.dp
     else 106.dp
 
   val avatarLetter =
@@ -1889,9 +1898,15 @@ fun HomeScreen(
               (diversePrimary + sortedBase).distinctBy { it.slug }.take(targetCount)
             }
           }
+        val isPersonalYtPrimary =
+          formatFilter == "all" &&
+            recommendations.isPersonalYouTubeFeedActive &&
+            recommendations.personalYouTubeFeed.isNotEmpty()
         val journalPaceEpisodes =
           remember(
             combinedFeedEntries,
+            recommendations.personalYouTubeFeed,
+            recommendations.isPersonalYouTubeFeedActive,
             recommendations.trendingPodcasts,
             recommendations.channelEpisodes,
             recommendations.standoutOshoEpisodes,
@@ -1908,7 +1923,38 @@ fun HomeScreen(
             dislikedKeys,
           ) {
             if (formatFilter == "books") emptyList()
-            else {
+            else if (
+              formatFilter == "all" &&
+                recommendations.isPersonalYouTubeFeedActive &&
+                recommendations.personalYouTubeFeed.isNotEmpty()
+            ) {
+              // Connected YouTube Home: preserve exact 80/20 YouTube-first native order with the
+              // soft spoken filter (hide Shorts, pure music, disliked, <2m; allow news & picks).
+              val continuedEpisodes = journalContinue.map { it.episodeSlug }.toSet()
+              val baseYt =
+                recommendations.personalYouTubeFeed
+                  .distinctBy { it.slug }
+                  .filter { ep ->
+                    ep.slug !in continuedEpisodes &&
+                      ep.slug !in watchedOrStartedEpisodeSlugs &&
+                      ep.slug != journalHeroEpisode?.slug &&
+                      ep.slug !in journalUpdateSlugs &&
+                      !dislikedKeys.contains(ep.slug) &&
+                      !dislikedKeys.contains(ep.seriesSlug) &&
+                      YouTubeSpokenClient.passesPersonalYouTubeSoftFilter(ep)
+                  }
+              when (feedSort) {
+                "short" ->
+                  baseYt.filter {
+                    com.oshostream.app.ui.util.SearchAndHomePolicies.isShortRuntime(it.durationMs)
+                  }
+                "deep" ->
+                  baseYt.filter {
+                    com.oshostream.app.ui.util.SearchAndHomePolicies.isDeepRuntime(it.durationMs)
+                  }
+                else -> baseYt
+              }
+            } else {
               val continuedEpisodes = journalContinue.map { it.episodeSlug }.toSet()
               val candidateEps =
                 when (formatFilter) {
@@ -2776,7 +2822,7 @@ fun HomeScreen(
                 var paceExpanded by
                   rememberSaveable(formatFilter, feedSort) { mutableStateOf(false) }
                 val hasInlineNew = false
-                val defaultCap = 4
+                val defaultCap = if (isPersonalYtPrimary) 12 else 4
                 val shownPaceEpisodes =
                   if (paceExpanded) {
                     journalPaceEpisodes
@@ -2784,7 +2830,7 @@ fun HomeScreen(
                     journalPaceEpisodes.take(defaultCap)
                   }
                 Column(
-                  modifier = Modifier.padding(horizontal = screenMargin).animateContentSize(),
+                  modifier = Modifier.padding(horizontal = screenMargin),
                   verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   Row(
@@ -2794,8 +2840,11 @@ fun HomeScreen(
                   ) {
                     Text(
                       text =
-                        if (formatFilter == "channels") "More podcast episodes"
-                        else "For your pace",
+                        when {
+                          formatFilter == "channels" -> "More podcast episodes"
+                          isPersonalYtPrimary -> "Recommended from YouTube"
+                          else -> "For your pace"
+                        },
                       style = OshoTypography.sectionHeader,
                       color = CadenceTheme.colors.textPrimary,
                       maxLines = 1,
@@ -2852,42 +2901,98 @@ fun HomeScreen(
                       },
                     )
                   }
-                  shownPaceEpisodes.forEach { episode ->
-                    val isCurrent = episode.slug == activeEpisodeSlug
-                    val isPlaying = isCurrent && isPlayerPlaying
-                    OshoUnifiedMediaRow(
-                      title = episode.title,
-                      subtitle = formatHomeEpisodeMetadata(episode),
-                      imageUrl = episode.imageUrl ?: episode.channelAvatarUrl,
-                      sourceType = resolveEpisodeFrameSource(episode),
-                      isCurrent = isCurrent,
-                      isPlaying = isPlaying,
-                      preserveArtworkAspect = true,
-                      compactRow = true,
-                      titleMaxLines = 1,
-                      artworkSlug = episode.slug,
-                      progressFraction =
-                        progressByEpisode[episode.slug]?.let { progress ->
-                          if (progress.durationMs > 0L) {
-                            (progress.positionMs.toFloat() / progress.durationMs).coerceIn(0f, 1f)
-                          } else null
-                        },
-                      onClick = { onPlayEpisodeDirect(episode) },
-                      trailingContent = {
-                        CadenceIconButton(
-                          icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                          contentDescription =
-                            if (isPlaying) "Pause ${episode.title}" else "Play ${episode.title}",
-                          onClick = {
-                            if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                  if (windowMetrics.useTwoPane) {
+                    shownPaceEpisodes.chunked(2).forEach { pair ->
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                        pair.forEach { episode ->
+                          val isCurrent = episode.slug == activeEpisodeSlug
+                          val isPlaying = isCurrent && isPlayerPlaying
+                          Box(modifier = Modifier.weight(1f)) {
+                            OshoUnifiedMediaRow(
+                              title = episode.title,
+                              subtitle = formatHomeEpisodeMetadata(episode),
+                              imageUrl = episode.imageUrl ?: episode.channelAvatarUrl,
+                              sourceType = resolveEpisodeFrameSource(episode),
+                              isCurrent = isCurrent,
+                              isPlaying = isPlaying,
+                              preserveArtworkAspect = true,
+                              compactRow = true,
+                              titleMaxLines = 1,
+                              artworkSlug = episode.slug,
+                              progressFraction =
+                                progressByEpisode[episode.slug]?.let { progress ->
+                                  if (progress.durationMs > 0L) {
+                                    (progress.positionMs.toFloat() / progress.durationMs)
+                                      .coerceIn(0f, 1f)
+                                  } else null
+                                },
+                              onClick = { onPlayEpisodeDirect(episode) },
+                              trailingContent = {
+                                CadenceIconButton(
+                                  icon =
+                                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                  contentDescription =
+                                    if (isPlaying) "Pause ${episode.title}"
+                                    else "Play ${episode.title}",
+                                  onClick = {
+                                    if (isCurrent) onTogglePlayPause()
+                                    else onPlayEpisodeDirect(episode)
+                                  },
+                                )
+                                CadenceOverflowButton(
+                                  itemTitle = episode.title,
+                                  onClick = { quickActionEpisode = episode },
+                                )
+                              },
+                            )
+                          }
+                        }
+                        if (pair.size == 1) {
+                          Spacer(modifier = Modifier.weight(1f))
+                        }
+                      }
+                    }
+                  } else {
+                    shownPaceEpisodes.forEach { episode ->
+                      val isCurrent = episode.slug == activeEpisodeSlug
+                      val isPlaying = isCurrent && isPlayerPlaying
+                      OshoUnifiedMediaRow(
+                        title = episode.title,
+                        subtitle = formatHomeEpisodeMetadata(episode),
+                        imageUrl = episode.imageUrl ?: episode.channelAvatarUrl,
+                        sourceType = resolveEpisodeFrameSource(episode),
+                        isCurrent = isCurrent,
+                        isPlaying = isPlaying,
+                        preserveArtworkAspect = true,
+                        compactRow = true,
+                        titleMaxLines = 1,
+                        artworkSlug = episode.slug,
+                        progressFraction =
+                          progressByEpisode[episode.slug]?.let { progress ->
+                            if (progress.durationMs > 0L) {
+                              (progress.positionMs.toFloat() / progress.durationMs).coerceIn(0f, 1f)
+                            } else null
                           },
-                        )
-                        CadenceOverflowButton(
-                          itemTitle = episode.title,
-                          onClick = { quickActionEpisode = episode },
-                        )
-                      },
-                    )
+                        onClick = { onPlayEpisodeDirect(episode) },
+                        trailingContent = {
+                          CadenceIconButton(
+                            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription =
+                              if (isPlaying) "Pause ${episode.title}" else "Play ${episode.title}",
+                            onClick = {
+                              if (isCurrent) onTogglePlayPause() else onPlayEpisodeDirect(episode)
+                            },
+                          )
+                          CadenceOverflowButton(
+                            itemTitle = episode.title,
+                            onClick = { quickActionEpisode = episode },
+                          )
+                        },
+                      )
+                    }
                   }
                   if (journalPaceEpisodes.size > defaultCap) {
                     Box(
@@ -2939,10 +3044,20 @@ fun HomeScreen(
                 !hiddenHomeShelves.contains("videos")
             ) {
               item(key = "journal_watch_listen", contentType = "video_rail") {
+                val topPaceSlugs =
+                  remember(journalPaceEpisodes, isPersonalYtPrimary) {
+                    if (isPersonalYtPrimary) journalPaceEpisodes.take(12).mapTo(HashSet()) { it.slug }
+                    else emptySet()
+                  }
+                val displayVideos =
+                  remember(journalVideos, topPaceSlugs) {
+                    val deduped = journalVideos.filterNot { it.slug in topPaceSlugs }
+                    if (deduped.size >= 2) deduped else journalVideos
+                  }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                   HomeJournalSectionHeader(
                     title =
-                      if (recommendations.personalYouTubeFeed.isNotEmpty())
+                      if (!isPersonalYtPrimary && recommendations.personalYouTubeFeed.isNotEmpty())
                         "Watch and listen · From YouTube"
                       else "Watch and listen",
                     modifier = Modifier.padding(horizontal = screenMargin),
@@ -2954,7 +3069,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                   ) {
                     items(
-        journalVideos,
+        displayVideos,
         key = { "journal_video_${it.slug}" },
         contentType = { "journal_video" },
       ) { episode ->
@@ -3935,7 +4050,7 @@ fun HomeScreen(
               exit = shrinkHorizontally(tween(150)) + fadeOut(tween(120)),
             ) {
               Surface(
-                color = Color(0xFF172033),
+                color = CadenceTheme.colors.accentMuted,
                 shape = CircleShape,
                 border = BorderStroke(0.8.dp, CadenceTheme.colors.accent.copy(alpha = 0.48f)),
                 modifier =
@@ -4014,6 +4129,55 @@ fun HomeScreen(
           }
         }
 
+        if (
+          formatFilter == "all" &&
+            recommendations.isPersonalYouTubeFeedActive &&
+            recommendations.personalYouTubeChips.isNotEmpty()
+        ) {
+          LazyRow(
+            contentPadding = PaddingValues(horizontal = screenMargin, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(
+              recommendations.personalYouTubeChips.take(14),
+              key = { "yt_home_chip_${it.id}" },
+              contentType = { "yt_home_chip" },
+            ) { chip ->
+              val isSelected = recommendations.activeYouTubeHomeChipId == chip.id
+              Surface(
+                color = if (isSelected) CadenceTheme.colors.textPrimary else CadenceTheme.colors.surface1,
+                shape = CircleShape,
+                border =
+                  androidx.compose.foundation.BorderStroke(
+                    0.6.dp,
+                    if (isSelected) CadenceTheme.colors.textPrimary else CadenceTheme.colors.divider,
+                  ),
+                modifier =
+                  Modifier.clip(CircleShape).clickable {
+                    onSelectYouTubeHomeChip(chip)
+                    coroutineScope.launch { runCatching { listState.scrollToItem(0, 0) } }
+                  },
+              ) {
+                Text(
+                  text = chip.label,
+                  color =
+                    if (isSelected) CadenceTheme.colors.canvas else CadenceTheme.colors.textSecondary,
+                  fontSize = 11.5.sp,
+                  fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                )
+              }
+            }
+          }
+          if (isLoadingYouTubeHomeChip) {
+            Text(
+              text = "Updating YouTube feed...",
+              color = CadenceTheme.colors.textMuted,
+              fontSize = 11.sp,
+              modifier = Modifier.padding(horizontal = screenMargin, vertical = 2.dp),
+            )
+          }
+        }
         if (formatFilter == "channels" && recommendations.podcastCategories.isNotEmpty()) {
           LazyRow(
             contentPadding = PaddingValues(horizontal = screenMargin, vertical = 4.dp),
@@ -5325,8 +5489,15 @@ fun HomeScreen(
           syncSpinning = false
         }
       }
+      val whatsNewLifecycleState by
+        androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+      val whatsNewReducedMotion = com.oshostream.app.ui.design.LocalReducedMotion.current
       val spinDeg =
-        if (syncSpinning) {
+        if (
+          syncSpinning &&
+            !whatsNewReducedMotion &&
+            whatsNewLifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ) {
           val spinTransition = rememberInfiniteTransition(label = "whats_new_sync_spin")
           spinTransition
             .animateFloat(
@@ -5985,22 +6156,27 @@ fun HomeScreen(
       else activeProfile.name
     val displayTitle = rawName.replaceFirstChar { it.uppercase() }
     val singleAvatarLetter = rawName.firstOrNull()?.uppercase() ?: "P"
+    val profileSheetMaxWidth =
+      if (windowMetrics.sheetMaxWidth == androidx.compose.ui.unit.Dp.Unspecified) 640.dp
+      else windowMetrics.sheetMaxWidth
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
       onDismissRequest = { showProfileSheet = false },
       sheetState = sheetState,
-      containerColor = OshoColors.SurfaceSheetL3,
-      contentColor = OshoColors.TextPrimary,
-      shape = RoundedCornerShape(topStart = OshoRadius.SheetTop, topEnd = OshoRadius.SheetTop),
+      sheetMaxWidth = profileSheetMaxWidth,
+      containerColor = CadenceTheme.colors.surface3,
+      contentColor = CadenceTheme.colors.textPrimary,
+      scrimColor = CadenceTheme.colors.scrim,
+      shape = CadenceTheme.shapes.sheetTop,
       dragHandle = {
         Box(
           modifier =
-            Modifier.padding(top = 12.dp, bottom = 6.dp)
-              .width(38.dp)
+            Modifier.padding(top = 12.dp, bottom = 4.dp)
+              .width(36.dp)
               .height(4.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.28f))
+              .background(CadenceTheme.colors.textMuted.copy(alpha = 0.55f))
         )
       },
     ) {
@@ -6073,7 +6249,7 @@ fun HomeScreen(
                   authState.syncStatus == SyncStatus.OFFLINE_QUEUED ->
                     "${authState.pendingOutboxCount} QUEUED" to OshoColors.OfflineAmber
                   authState.syncStatus == SyncStatus.ERROR -> "ISSUE" to OshoColors.DestructiveCoral
-                  else -> "SYNCED" to Color(0xFF4ADE80)
+                  else -> "SYNCED" to CadenceTheme.colors.success
                 }
               Surface(
                 color = OshoColors.SurfaceElevatedL2,
@@ -6619,7 +6795,7 @@ fun HomeScreen(
             (key, label) ->
             val active = langFilter == key
             Surface(
-              color = if (active) Color(0xFFE6ECF5) else OshoColors.SurfaceCardL1,
+              color = if (active) CadenceTheme.colors.surfaceInverse else CadenceTheme.colors.surface1,
               shape = CircleShape,
               border =
                 if (active) null
@@ -6874,7 +7050,7 @@ private fun HeaderInitialsButton(
   isSignedIn: Boolean = false,
 ) {
   Surface(
-    color = if (isSignedIn) Color(0xFF1F1F26) else OshoColors.SurfaceCardL1,
+    color = if (isSignedIn) CadenceTheme.colors.surface3 else CadenceTheme.colors.surface1,
     shape = CircleShape,
     border =
       androidx.compose.foundation.BorderStroke(

@@ -746,7 +746,7 @@ fun OshoSeriesCoverCard(
       )
       if (isCurrent) {
         Surface(
-          color = Color(0xCC0B0C0C),
+          color = CadenceTheme.colors.mediaOverlayScrim,
           shape = CircleShape,
           modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
         ) {
@@ -1574,7 +1574,7 @@ fun OshoOfflineBanner(
       Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = subtitle,
-        color = Color(0xFFFFD8A8),
+        color = CadenceTheme.colors.warning,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.weight(1f),

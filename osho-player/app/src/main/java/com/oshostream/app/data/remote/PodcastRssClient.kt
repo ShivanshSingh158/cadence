@@ -374,27 +374,7 @@ class PodcastRssClient(private val httpClient: OkHttpClient) {
   )
 
   companion object {
-    val CURATED_RSS_FEEDS =
-      listOf(
-        CuratedRssFeed(
-          title = "Philosophize This!",
-          feedUrl = "https://philosophizethis.libsyn.com/rss",
-          language = "english",
-          genreHint = "western_philosophy",
-        ),
-        CuratedRssFeed(
-          title = "Lex Fridman Podcast",
-          feedUrl = "https://lexfridman.com/feed/podcast/",
-          language = "english",
-          genreHint = "science_consciousness",
-        ),
-        CuratedRssFeed(
-          title = "Huberman Lab",
-          feedUrl = "https://feeds.megaphone.fm/hubermanlab",
-          language = "english",
-          genreHint = "psychology_mind",
-        ),
-      )
+    val CURATED_RSS_FEEDS: List<CuratedRssFeed> = emptyList()
   }
 
   suspend fun fetchPodcastFeed(feedUrl: String): SeriesDetailResult =

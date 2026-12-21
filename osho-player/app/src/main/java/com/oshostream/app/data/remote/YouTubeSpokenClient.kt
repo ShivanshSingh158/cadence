@@ -381,6 +381,8 @@ class YouTubeSpokenClient(
   @Volatile private var podcastHubCache: Pair<YouTubePodcastHubResult, Long>? = null
   @Volatile private var podcastHubCursor: String? = null
   @Volatile private var personalHomeFeedCursor: String? = null
+  @Volatile private var cachedPersonalHomeChips: List<com.oshostream.app.data.model.YouTubeHomeChip> = emptyList()
+  @Volatile private var activePersonalChipToken: String? = null
   @Volatile private var guestFeedSearchCursor: String? = null
   private val guestFeedSearchRotation = java.util.concurrent.atomic.AtomicInteger(0)
   private val videoChaptersCache = ConcurrentHashMap<String, List<DiscourseEpisode>>()
@@ -393,6 +395,62 @@ class YouTubeSpokenClient(
   private val lastStreamWinnerByVideoId = ConcurrentHashMap<String, String>()
 
   companion object {
+    const val PERSONAL_HOME_CACHE_KEY = "yt_personal_home_v1"
+    const val PERSONAL_HOME_MIN_SECONDS = 120L
+    const val PERSONAL_HOME_TIMEOUT_MS = 5_500L
+    private const val PERSONAL_HOME_CACHE_TTL_MS = 6L * 60 * 60_000L
+
+    /**
+     * Soft spoken filter for items returned by the user's OWN authenticated YouTube Home
+     * (`FEwhat_to_watch`): hides Shorts and pure music videos, while preserving news, shorter
+     * talks (>= 2 min), and every real podcast/video YouTube recommended.
+     */
+    internal fun passesPersonalYouTubeSoftFilter(ep: DiscourseEpisode): Boolean {
+      if (ep.title.isBlank()) return false
+      if (ep.title.contains("#short", ignoreCase = true) || ep.title.contains("#shorts", ignoreCase = true)) {
+        return false
+      }
+      if (looksLikeMusicPublic(ep.title, ep.seriesTitle)) return false
+      if (ep.durationMs in 1L until (PERSONAL_HOME_MIN_SECONDS * 1_000L)) return false
+      return true
+    }
+
+    /**
+     * 80/20 YouTube-first blender: preserves YouTube's native recommendation order across the
+     * primary feed, inserting 1 deduplicated Cadence boost item (followed channel upload or
+     * `/next` seed pick) after every 4 YouTube Home items.
+     */
+    internal fun blendYouTubeFirst80_20(
+      ytHome: List<DiscourseEpisode>,
+      cadenceBoost: List<DiscourseEpisode>,
+      targetLimit: Int,
+    ): List<DiscourseEpisode> {
+      if (ytHome.isEmpty()) return cadenceBoost.distinctBy { it.slug }.take(targetLimit)
+      val out = ArrayList<DiscourseEpisode>(minOf(targetLimit, ytHome.size + cadenceBoost.size))
+      val seen = HashSet<String>()
+      var ytIdx = 0
+      var boostIdx = 0
+      while (out.size < targetLimit && (ytIdx < ytHome.size || boostIdx < cadenceBoost.size)) {
+        var addedYtInBatch = 0
+        while (addedYtInBatch < 4 && ytIdx < ytHome.size && out.size < targetLimit) {
+          val ep = ytHome[ytIdx++]
+          if (seen.add(ep.slug)) {
+            out.add(ep)
+            addedYtInBatch++
+          }
+        }
+        while (boostIdx < cadenceBoost.size && out.size < targetLimit) {
+          val ep = cadenceBoost[boostIdx++]
+          if (seen.add(ep.slug)) {
+            out.add(ep)
+            break
+          }
+        }
+        if (addedYtInBatch == 0 && ytIdx >= ytHome.size) break
+      }
+      return out
+    }
+
     /**
      * Merges incoming series episodes with existing Room cache rows while preserving enriched
      * fields (`heatMarkersJson`, `storyboardSpec`) and skipping unchanged rows to avoid firing
@@ -787,65 +845,9 @@ class YouTubeSpokenClient(
       return null
     }
 
-    // Emergency 6-anchor bootstrap only; dynamic iTunes, Search, UULF & Related graphs expand
-    // beyond these.
-    val CURATED_CHANNELS =
-      listOf(
-        CuratedSpokenChannel(
-          channelHandleOrId = "@DwarkeshPatel",
-          title = "Dwarkesh Podcast",
-          subtitle = "History, science & deep long-form interviews",
-          language = "english",
-          channelUrl = "https://www.youtube.com/@DwarkeshPatel",
-          role = ChannelRole.PODCASTER,
-          channelId = "UCXl4i9dYBrFOabk0xGmbkRA",
-        ),
-        CuratedSpokenChannel(
-          channelHandleOrId = "@restishistorypod",
-          title = "The Rest Is History",
-          subtitle = "Masterful narrative history, civilizations & figures",
-          language = "english",
-          channelUrl = "https://www.youtube.com/@restishistorypod",
-          role = ChannelRole.PODCASTER,
-          channelId = "UCUYK0BJZF3yNb2fw1EdAXUQ",
-        ),
-        CuratedSpokenChannel(
-          channelHandleOrId = "@SyllabuswithRohit",
-          title = "Syllabus with Rohit",
-          subtitle = "Philosophy, classic books & deep thinking",
-          language = "hindi",
-          channelUrl = "https://www.youtube.com/@SyllabuswithRohit",
-          role = ChannelRole.PODCASTER,
-          channelId = "UCNZnK6NfDQ9VM5prellZhPw",
-        ),
-        CuratedSpokenChannel(
-          channelHandleOrId = "@Dostcast",
-          title = "Dostcast",
-          subtitle = "Candid Hindi podcasts on culture & science",
-          language = "hindi",
-          channelUrl = "https://www.youtube.com/@Dostcast",
-          role = ChannelRole.PODCASTER,
-          channelId = "UCpeRzRS1b1NvY4og1huE7jw",
-        ),
-        CuratedSpokenChannel(
-          channelHandleOrId = "@OSHOInternational",
-          title = "OSHO International",
-          subtitle = "Original English talks on meditation & Zen",
-          language = "english",
-          channelUrl = "https://www.youtube.com/@OSHOInternational",
-          role = ChannelRole.DISCOURSE,
-          channelId = "UCS0s6BFzIcvC2gTH52_vBEA",
-        ),
-        CuratedSpokenChannel(
-          channelHandleOrId = "@OSHOHindi",
-          title = "OSHO Hindi",
-          subtitle = "Original Hindi discourses on Dhyan & Gita",
-          language = "hindi",
-          channelUrl = "https://www.youtube.com/@OSHOHindi",
-          role = ChannelRole.DISCOURSE,
-          channelId = "UC6Qv9cHXwzTTAczQud_6WzA",
-        ),
-      )
+    // Zero hardcoded anchor channels; discovery populates dynamically via Search, iTunes/RSS,
+    // LibriVox, Internet Archive & user-followed channels.
+    val CURATED_CHANNELS: List<CuratedSpokenChannel> = emptyList()
 
     private val CURATED_HANDLE_SET: Set<String> by lazy {
       CURATED_CHANNELS.flatMap {
@@ -857,32 +859,7 @@ class YouTubeSpokenClient(
         .toSet()
     }
 
-    private val KNOWN_ROLE_HINTS: Map<String, ChannelRole> =
-      mapOf(
-        "@thelallantop" to ChannelRole.PODCASTER,
-        "ucx8z14ppntdaxct2hakbqlq" to ChannelRole.PODCASTER,
-        "@lexfridman" to ChannelRole.PODCASTER,
-        "ucshzkyawb77ixddsgog4iwa" to ChannelRole.PODCASTER,
-        "@hubermanlab" to ChannelRole.PODCASTER,
-        "uc2d2cmwxmovwx7giw1n3lig" to ChannelRole.PODCASTER,
-        "@nikhil.kamath" to ChannelRole.PODCASTER,
-        "ucnc8sazzqibgyvskz_s3y4q" to ChannelRole.PODCASTER,
-        "@sahityatak" to ChannelRole.PODCASTER,
-        "uc6c1617hv9xpov2xfia7ggw" to ChannelRole.PODCASTER,
-        "@dr.michaelsugrue" to ChannelRole.DISCOURSE,
-        "ucfaylr_1aryjfb7hlrkgraq" to ChannelRole.DISCOURSE,
-        "@academyofideas" to ChannelRole.DISCOURSE,
-        "uciriqgchgjdlT9fqxfw0i3a".lowercase() to ChannelRole.DISCOURSE,
-        "@vedantany" to ChannelRole.DISCOURSE,
-        "uczokv_xntzyld9rjmbbuv9q" to ChannelRole.DISCOURSE,
-        "@librivoxaudiobooks" to ChannelRole.AUDIOBOOK,
-        "ucshifxtyjrc6zkk_hjmx6ja" to ChannelRole.AUDIOBOOK,
-        "@greatestaudiobooks" to ChannelRole.AUDIOBOOK,
-        "ucf099sxtegd4kv9-m3gignw" to ChannelRole.AUDIOBOOK,
-        "@philosophizethispodcast" to ChannelRole.PODCASTER,
-        "@fallofcivilizations" to ChannelRole.PODCASTER,
-        "@seancarroll" to ChannelRole.PODCASTER,
-      )
+    private val KNOWN_ROLE_HINTS: Map<String, ChannelRole> = emptyMap()
 
     private val CURATED_ROLE_BY_HANDLE: Map<String, ChannelRole> by lazy {
       buildMap {
@@ -1875,7 +1852,11 @@ class YouTubeSpokenClient(
     kioskTrendingCache = null
     podcastHubCache = null
     podcastHubCursor = null
+    personalHomeFeedCursor = null
+    cachedPersonalHomeChips = emptyList()
+    activePersonalChipToken = null
     guestFeedSearchCursor = null
+    diskCache?.let { dc -> graphIoScope.launch { runCatching { dc.remove(PERSONAL_HOME_CACHE_KEY) } } }
     detailCache.keys
       .filter { it.startsWith("ytch:") || it.startsWith("ytp:") || it.startsWith("rss:") }
       .forEach { detailCache.remove(it) }
@@ -3584,40 +3565,7 @@ class YouTubeSpokenClient(
         }
       }
 
-      val audiobookChannelUploadsDeferred = async {
-        if (language.equals("hindi", true)) emptyList()
-        else
-          runCatching {
-              fetchChannelRecentEpisodes(
-                  listOf("@GreatestAudioBooks", "@LibriVoxAudiobooks"),
-                  perChannel = 8,
-                )
-                .mapNotNull { ep ->
-                  val vid =
-                    ep.slug.removePrefix("ytv:").removePrefix("ytc_ep:").substringBefore(":")
-                  if (vid.isBlank()) return@mapNotNull null
-                  val book =
-                    DiscourseSeries(
-                      slug = "ytv:$vid",
-                      title =
-                        com.oshostream.app.ui.util.DisplayMetaFormatter.sanitizeTitle(ep.title),
-                      language = ep.durationText.ifBlank { "English • Audiobook" },
-                      episodeCount = 1,
-                      imageUrl = ep.imageUrl,
-                      sourceType = ContentSource.YOUTUBE_VIDEO,
-                      channelId = ep.creatorHandle,
-                      channelName = ep.seriesTitle,
-                    )
-                  if (
-                    com.oshostream.app.data.local.SpokenContentPurityGate
-                      .isCleanYouTubeAudiobookCandidate(book, ep.durationMs)
-                  )
-                    book
-                  else null
-                }
-            }
-            .getOrDefault(emptyList())
-      }
+      val audiobookChannelUploadsDeferred = async { emptyList<DiscourseSeries>() }
 
       val fetchedLists =
         coroutineScope {
@@ -8977,15 +8925,65 @@ class YouTubeSpokenClient(
       }
     }
 
-  /**
-   * Fetches a multi-source personalized YouTube Spoken feed combining:
-   * 1. `FEwhat_to_watch` (Home browse, using cookies when linked + read sync ON),
-   * 2. Seeded `/youtubei/v1/next` related spoken talks derived from watched/saved `seedVideoIds`,
-   * 3. Rotating multi-topic `LONG_VIDEOS` + `FEmusic_podcasts` Hub queries for Guest & discovery.
-   *
-   * Items belonging to [followedChannelIds] or [followedSeriesSlugs] bypass strict cold-discovery
-   * purity/duration gates so followed sources are never silently dropped on Home.
-   */
+  @kotlinx.serialization.Serializable
+  data class PersonalHomeFeedCacheEntry(
+    val episodes: List<DiscourseEpisode> = emptyList(),
+    val chips: List<com.oshostream.app.data.model.YouTubeHomeChip> = emptyList(),
+    val savedAtMs: Long = 0L,
+  )
+
+  data class PersonalHomeFeedResult(
+    val episodes: List<DiscourseEpisode> = emptyList(),
+    val chips: List<com.oshostream.app.data.model.YouTubeHomeChip> = emptyList(),
+    val isFromAuthenticatedYouTube: Boolean = false,
+    val isFromCache: Boolean = false,
+  )
+
+  fun isPersonalYouTubeAuthActive(): Boolean =
+    sessionManager.isAccountLinked() && (prefs?.youtubeSyncReadEnabled != false)
+
+  suspend fun getCachedPersonalizedHomeFeed(): PersonalHomeFeedResult? {
+    if (!isPersonalYouTubeAuthActive()) return null
+    val cached =
+      runCatching {
+          diskCache?.getIfFresh<PersonalHomeFeedCacheEntry>(
+            PERSONAL_HOME_CACHE_KEY,
+            PERSONAL_HOME_CACHE_TTL_MS,
+          )
+        }
+        .getOrNull() ?: return null
+    if (cached.episodes.isEmpty()) return null
+    if (cached.chips.isNotEmpty() && cachedPersonalHomeChips.isEmpty()) {
+      cachedPersonalHomeChips = cached.chips
+    }
+    return PersonalHomeFeedResult(
+      episodes = cached.episodes,
+      chips = cached.chips,
+      isFromAuthenticatedYouTube = true,
+      isFromCache = true,
+    )
+  }
+
+  suspend fun fetchPersonalizedHomeFeedForChip(
+    chip: com.oshostream.app.data.model.YouTubeHomeChip,
+    followedChannelIds: List<String> = emptyList(),
+    followedSeriesSlugs: List<String> = emptyList(),
+    seedVideoIds: List<String> = emptyList(),
+  ): PersonalHomeFeedResult =
+    withContext(Dispatchers.IO) {
+      if (!isPersonalYouTubeAuthActive()) return@withContext PersonalHomeFeedResult()
+      val isAll = chip.id == "all" || chip.continuationToken.isBlank()
+      activePersonalChipToken = if (isAll) null else chip.continuationToken
+      personalHomeFeedCursor = null
+      fetchPersonalizedHomeFeedBundle(
+        loadMore = false,
+        advanceOnRefresh = false,
+        seedVideoIds = seedVideoIds,
+        followedChannelIds = followedChannelIds,
+        followedSeriesSlugs = followedSeriesSlugs,
+      )
+    }
+
   suspend fun fetchPersonalizedHomeFeed(
     loadMore: Boolean = false,
     advanceOnRefresh: Boolean = false,
@@ -8995,8 +8993,37 @@ class YouTubeSpokenClient(
     followedSeriesSlugs: List<String> = emptyList(),
     variationSeed: Int = 0,
   ): List<DiscourseEpisode> =
+    fetchPersonalizedHomeFeedBundle(
+      loadMore = loadMore,
+      advanceOnRefresh = advanceOnRefresh,
+      themeSeeds = themeSeeds,
+      seedVideoIds = seedVideoIds,
+      followedChannelIds = followedChannelIds,
+      followedSeriesSlugs = followedSeriesSlugs,
+      variationSeed = variationSeed,
+    ).episodes
+
+  /**
+   * Fetches a multi-source personalized YouTube Spoken feed combining:
+   * 1. `FEwhat_to_watch` (authenticated with 5.5s timeout, soft spoken filter, native order,
+   *    persistent cold-start cache, and `feedFilterChipBarRenderer` chips),
+   * 2. Seeded `/youtubei/v1/next` related spoken talks derived from watched/saved `seedVideoIds`,
+   * 3. Rotating multi-topic `LONG_VIDEOS` + `FEmusic_podcasts` Hub queries for Guest / fallback.
+   *
+   * When linked (`isAccountLinked && youtubeSyncReadEnabled`), returns an 80/20 YouTube-first blend
+   * preserving YouTube's native recommendation order.
+   */
+  suspend fun fetchPersonalizedHomeFeedBundle(
+    loadMore: Boolean = false,
+    advanceOnRefresh: Boolean = false,
+    themeSeeds: List<String> = emptyList(),
+    seedVideoIds: List<String> = emptyList(),
+    followedChannelIds: List<String> = emptyList(),
+    followedSeriesSlugs: List<String> = emptyList(),
+    variationSeed: Int = 0,
+  ): PersonalHomeFeedResult =
     withContext(Dispatchers.IO) {
-      val useAuth = sessionManager.isAccountLinked() && (prefs?.youtubeSyncReadEnabled != false)
+      val useAuth = isPersonalYouTubeAuthActive()
       val followedChNormalized =
         followedChannelIds.map { it.removePrefix("ytch:").lowercase() }.toHashSet()
       val followedSeriesNormalized = followedSeriesSlugs.map { it.lowercase() }.toHashSet()
@@ -9040,15 +9067,21 @@ class YouTubeSpokenClient(
       val secondaryQuery = queryPool[secondaryIdx].takeIf { it != primaryQuery }
 
       val wantsCursor = (loadMore || advanceOnRefresh) && !personalHomeFeedCursor.isNullOrBlank()
-      val homeCont = if (wantsCursor) personalHomeFeedCursor else null
+      val homeCont =
+        when {
+          wantsCursor -> personalHomeFeedCursor
+          useAuth && !loadMore && !activePersonalChipToken.isNullOrBlank() -> activePersonalChipToken
+          else -> null
+        }
       val guestCont = if (loadMore || advanceOnRefresh) guestFeedSearchCursor else null
+      val homeTimeoutMs = if (useAuth) PERSONAL_HOME_TIMEOUT_MS else 2_000L
 
       coroutineScope {
         val homeBrowseDeferred = async {
           val raw =
             if (useAuth || !(loadMore && homeCont.isNullOrBlank())) {
               runCatching {
-                  withTimeoutOrNull(2_000L) {
+                  withTimeoutOrNull(homeTimeoutMs) {
                     innerTube.fetchBrowseFeed(
                       browseId = "FEwhat_to_watch",
                       continuation = homeCont,
@@ -9059,9 +9092,9 @@ class YouTubeSpokenClient(
                 .getOrNull()
             } else null
           val recoveredRaw =
-            if ((raw == null || raw.episodes.isEmpty()) && advanceOnRefresh && homeCont != null) {
+            if ((raw == null || raw.episodes.isEmpty()) && (advanceOnRefresh || useAuth) && homeCont != null) {
               runCatching {
-                  withTimeoutOrNull(1_800L) {
+                  withTimeoutOrNull(if (useAuth) 3_500L else 1_800L) {
                     innerTube.fetchBrowseFeed(
                       browseId = "FEwhat_to_watch",
                       continuation = null,
@@ -9074,7 +9107,22 @@ class YouTubeSpokenClient(
           if (recoveredRaw != null && !recoveredRaw.continuationToken.isNullOrBlank()) {
             personalHomeFeedCursor = recoveredRaw.continuationToken
           }
-          recoveredRaw?.episodes.orEmpty().filter(::passesHomeSpokenFilter)
+          if (useAuth && recoveredRaw != null && recoveredRaw.homeChips.isNotEmpty() && !loadMore) {
+            cachedPersonalHomeChips = recoveredRaw.homeChips
+          }
+          val filteredHome =
+            recoveredRaw?.episodes.orEmpty()
+              .let { eps ->
+                if (useAuth) {
+                  eps.filter(::passesPersonalYouTubeSoftFilter).map { ep ->
+                    if (ep.recommendationReason.isNotBlank()) ep
+                    else ep.copy(recommendationReason = "From your YouTube Home")
+                  }
+                } else {
+                  eps.filter(::passesHomeSpokenFilter)
+                }
+              }
+          filteredHome to recoveredRaw?.homeChips.orEmpty()
         }
 
         val seedRelatedDeferred = async {
@@ -9090,7 +9138,7 @@ class YouTubeSpokenClient(
               .map { seedVid ->
                 async {
                   runCatching {
-                      withTimeoutOrNull(1_500L) {
+                      withTimeoutOrNull(if (useAuth) 2_200L else 1_500L) {
                         innerTube.fetchRelatedVideosForSeed(
                           videoId = seedVid,
                           maxItems = 8,
@@ -9104,7 +9152,9 @@ class YouTubeSpokenClient(
               }
               .awaitAll()
               .flatten()
-              .filter(::passesHomeSpokenFilter)
+              .filter { ep ->
+                if (useAuth) passesPersonalYouTubeSoftFilter(ep) else passesHomeSpokenFilter(ep)
+              }
               .map { ep ->
                 if (ep.recommendationReason.isNotBlank()) ep
                 else ep.copy(recommendationReason = "Related to what you watched & saved")
@@ -9113,35 +9163,41 @@ class YouTubeSpokenClient(
         }
 
         val hubDeferred = async {
-          runCatching {
-              withTimeoutOrNull(1_400L) { fetchYouTubeMusicPodcastsHub(loadMore = loadMore).episodes }
-            }
-            .getOrNull()
-            .orEmpty()
-            .filter(::passesHomeSpokenFilter)
+          if (useAuth) emptyList()
+          else {
+            runCatching {
+                withTimeoutOrNull(1_400L) { fetchYouTubeMusicPodcastsHub(loadMore = loadMore).episodes }
+              }
+              .getOrNull()
+              .orEmpty()
+              .filter(::passesHomeSpokenFilter)
+          }
         }
 
         val primarySearchDeferred = async {
-          runCatching {
-              withTimeoutOrNull(1_600L) {
-                val sr =
-                  innerTube.searchDirect(
-                    query = primaryQuery,
-                    filter = InnerTubeSearchFilter.LONG_VIDEOS,
-                    continuation = guestCont,
-                    useAuthCookies = false,
-                  )
-                guestFeedSearchCursor = sr.continuationToken
-                sr.episodes
+          if (useAuth) emptyList()
+          else {
+            runCatching {
+                withTimeoutOrNull(1_600L) {
+                  val sr =
+                    innerTube.searchDirect(
+                      query = primaryQuery,
+                      filter = InnerTubeSearchFilter.LONG_VIDEOS,
+                      continuation = guestCont,
+                      useAuthCookies = false,
+                    )
+                  guestFeedSearchCursor = sr.continuationToken
+                  sr.episodes
+                }
               }
-            }
-            .getOrNull()
-            .orEmpty()
-            .filter(::passesHomeSpokenFilter)
+              .getOrNull()
+              .orEmpty()
+              .filter(::passesHomeSpokenFilter)
+          }
         }
 
         val secondarySearchDeferred = async {
-          if (loadMore || secondaryQuery == null) emptyList()
+          if (useAuth || loadMore || secondaryQuery == null) emptyList()
           else {
             runCatching {
                 withTimeoutOrNull(1_500L) {
@@ -9161,14 +9217,54 @@ class YouTubeSpokenClient(
           }
         }
 
-        val homeEps = homeBrowseDeferred.await()
+        val (homeEps, freshChips) = homeBrowseDeferred.await()
         val relatedEps = seedRelatedDeferred.await()
+        val targetLimit = if (loadMore) 24 else 40
+
+        if (useAuth) {
+          val resolvedChips =
+            if (freshChips.isNotEmpty()) freshChips else cachedPersonalHomeChips
+          if (homeEps.isNotEmpty()) {
+            val blended = blendYouTubeFirst80_20(homeEps, relatedEps, targetLimit)
+            if (!loadMore && activePersonalChipToken.isNullOrBlank()) {
+              runCatching {
+                diskCache?.put(
+                  PERSONAL_HOME_CACHE_KEY,
+                  PersonalHomeFeedCacheEntry(
+                    episodes = blended,
+                    chips = resolvedChips,
+                    savedAtMs = System.currentTimeMillis(),
+                  ),
+                )
+              }
+            }
+            return@coroutineScope PersonalHomeFeedResult(
+              episodes = blended,
+              chips = resolvedChips,
+              isFromAuthenticatedYouTube = true,
+              isFromCache = false,
+            )
+          }
+          // Network returned empty/timed out: fall back to cached YouTube Home first, then /next
+          if (!loadMore) {
+            getCachedPersonalizedHomeFeed()?.let { cached ->
+              return@coroutineScope cached
+            }
+          }
+          if (relatedEps.isNotEmpty()) {
+            return@coroutineScope PersonalHomeFeedResult(
+              episodes = relatedEps.distinctBy { it.slug }.take(targetLimit),
+              chips = resolvedChips,
+              isFromAuthenticatedYouTube = true,
+              isFromCache = false,
+            )
+          }
+        }
+
         val hubEps = hubDeferred.await()
         val primarySearchEps = primarySearchDeferred.await()
         val secondarySearchEps = secondarySearchDeferred.await()
 
-        // Interleave sources cleanly so Guest & Signed-in Home blends FEwhat_to_watch,
-        // watch-history `/next` recommendations, podcast hub drops, and topic explorations.
         val buckets =
           listOf(homeEps, relatedEps, hubEps, primarySearchEps, secondarySearchEps).filter {
             it.isNotEmpty()
@@ -9184,7 +9280,12 @@ class YouTubeSpokenClient(
             }
           }
         }
-        if (loadMore) blended.take(24) else blended.take(36)
+        PersonalHomeFeedResult(
+          episodes = if (loadMore) blended.take(24) else blended.take(36),
+          chips = emptyList(),
+          isFromAuthenticatedYouTube = false,
+          isFromCache = false,
+        )
       }
     }
 

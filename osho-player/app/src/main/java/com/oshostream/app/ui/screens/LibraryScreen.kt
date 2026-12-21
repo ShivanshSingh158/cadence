@@ -215,14 +215,7 @@ fun LibraryScreen(
   LaunchedEffect(openSettingsTick) { if (openSettingsTick > 0) showSettingsSheet = true }
 
   val windowMetrics = rememberCadenceWindowMetrics()
-  val screenWidthDp = LocalConfiguration.current.screenWidthDp
-  val gridColumns =
-    when {
-      screenWidthDp < 360 -> 1
-      screenWidthDp < 600 -> 2
-      screenWidthDp < 840 -> 3
-      else -> 4
-    }
+  val gridColumns = windowMetrics.libraryGridColumns
 
   BackHandler(enabled = searchOpen) {
     libraryQuery = ""

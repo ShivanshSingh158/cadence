@@ -266,19 +266,55 @@ fun CadenceSkeletonMediaList(
   showActionSlot: Boolean = true,
   showProgress: Boolean = false,
   showDividers: Boolean = true,
+  twoColumnGrid: Boolean = false,
 ) {
   Column(
     modifier =
-      modifier.fillMaxWidth().semantics(mergeDescendants = false) { contentDescription = "Loading" }
+      modifier.fillMaxWidth().semantics(mergeDescendants = false) { contentDescription = "Loading" },
+    verticalArrangement = if (twoColumnGrid) Arrangement.spacedBy(8.dp) else Arrangement.Top,
   ) {
-    repeat(count) { idx ->
-      CadenceSkeletonMediaRow(
-        variant = variant,
-        lineIndex = idx,
-        showActionSlot = showActionSlot,
-        showProgress = showProgress,
-        showDivider = showDividers,
-      )
+    if (twoColumnGrid) {
+      val rowCount = (count + 1) / 2
+      repeat(rowCount) { rowIdx ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          val firstIdx = rowIdx * 2
+          Box(modifier = Modifier.weight(1f)) {
+            CadenceSkeletonMediaRow(
+              variant = variant,
+              lineIndex = firstIdx,
+              showActionSlot = showActionSlot,
+              showProgress = showProgress,
+              showDivider = false,
+            )
+          }
+          if (firstIdx + 1 < count) {
+            Box(modifier = Modifier.weight(1f)) {
+              CadenceSkeletonMediaRow(
+                variant = variant,
+                lineIndex = firstIdx + 1,
+                showActionSlot = showActionSlot,
+                showProgress = showProgress,
+                showDivider = false,
+              )
+            }
+          } else {
+            Spacer(modifier = Modifier.weight(1f))
+          }
+        }
+      }
+    } else {
+      repeat(count) { idx ->
+        CadenceSkeletonMediaRow(
+          variant = variant,
+          lineIndex = idx,
+          showActionSlot = showActionSlot,
+          showProgress = showProgress,
+          showDivider = showDividers,
+        )
+      }
     }
   }
 }
@@ -1033,11 +1069,13 @@ fun CadenceSkeletonSearchResults(modifier: Modifier = Modifier) {
           showDivider = false,
         )
       }
-      // YouTube-style 16:9 video & playlist search rows
+      // YouTube-style 16:9 video & playlist search rows (2-col on expanded tablets)
+      val skelMetrics = com.oshostream.app.ui.design.rememberCadenceWindowMetrics()
       CadenceSkeletonMediaList(
-        count = 5,
+        count = if (skelMetrics.useTwoPane) 6 else 5,
         variant = SkeletonMediaVariant.VIDEO,
         showDividers = false,
+        twoColumnGrid = skelMetrics.useTwoPane,
       )
     }
   }

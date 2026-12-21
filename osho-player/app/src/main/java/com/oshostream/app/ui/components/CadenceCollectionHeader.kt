@@ -52,9 +52,9 @@ fun CadenceCollectionHeader(
   val widthDp = LocalConfiguration.current.screenWidthDp
   val artSize =
     when {
-      widthDp < 360 -> 160.dp
-      widthDp < 600 -> 192.dp
-      else -> 224.dp
+      widthDp < 360 -> 148.dp
+      widthDp < 600 -> 172.dp
+      else -> 216.dp
     }
   val cleanedTitle = cleanEditorialTitle(title)
 
