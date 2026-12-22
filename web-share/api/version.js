@@ -1,11 +1,4 @@
-const fs = require('fs');
-const path = require('path');
-
-function readManifest() {
-  const filePath = path.join(process.cwd(), 'updates', 'latest.json');
-  const raw = fs.readFileSync(filePath, 'utf8');
-  return JSON.parse(raw);
-}
+const manifest = require('../updates/latest.json');
 
 module.exports = (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -18,10 +11,5 @@ module.exports = (req, res) => {
     return;
   }
 
-  try {
-    const manifest = readManifest();
-    res.status(200).json(manifest);
-  } catch (err) {
-    res.status(500).json({ error: 'Unable to load version manifest' });
-  }
+  res.status(200).json(manifest);
 };

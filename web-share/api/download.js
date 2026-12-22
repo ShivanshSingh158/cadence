@@ -1,5 +1,4 @@
-const fs = require('fs');
-const path = require('path');
+const manifest = require('../updates/latest.json');
 
 function escapeHtml(str) {
   return String(str || '')
@@ -8,12 +7,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function readManifest() {
-  const filePath = path.join(process.cwd(), 'updates', 'latest.json');
-  const raw = fs.readFileSync(filePath, 'utf8');
-  return JSON.parse(raw);
 }
 
 function isSafeHttpsUrl(rawUrl) {
@@ -27,14 +20,6 @@ function isSafeHttpsUrl(rawUrl) {
 }
 
 module.exports = (req, res) => {
-  let manifest;
-  try {
-    manifest = readManifest();
-  } catch {
-    res.status(500).send('Unable to load release info');
-    return;
-  }
-
   const apkUrl = isSafeHttpsUrl(manifest.apkUrl) ? manifest.apkUrl : '';
   const direct = String((req.query && req.query.direct) || '') === '1';
 
