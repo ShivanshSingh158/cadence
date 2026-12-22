@@ -1,24 +1,24 @@
 {
-  "latestVersionName": "1.4.14",
-  "latestVersionCode": 175,
-  "minSupportedVersionCode": 175,
+  "latestVersionName": "1.4.15",
+  "latestVersionCode": 176,
+  "minSupportedVersionCode": 176,
   "forceUpdate": true,
-  "releaseDate": "2026-12-22",
-  "sizeMb": "43.0",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.14/cadence-music-v1.4.14-v123.apk",
-  "sha256": "a1238c8ca0add53adc8a768d9fecf344d871c09907962535ada016491150775d",
+  "releaseDate": "2026-12-23",
+  "sizeMb": "42.1",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.15/cadence-music-v1.4.15-v123.apk",
+  "sha256": "8a6ad7e2e845767c3c5824182e3cc1085f308ac3dc59664bf348b13c5cb335d1",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.14 for instant DASH video playback, Related videos, Explore Artist For You, and Spotify-style Library rows.",
+  "message": "Update to Cadence Music v1.4.15 for the new YouTube-style Podcaster Channels, non-repeating subtitles, sleeker player controls, and edge-to-edge podcast feed.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Instant adaptive DASH video engine with YouTube CDN header matching, PO-token guard, Rhino cipher solver, 32 MB video head cache, and automatic podcast prewarming",
-        "Spotify-style Related videos horizontal carousel and Explore <Artist> 3-card row in the player scroll view",
-        "Seeded Explore For You (Music Flow) mixing songs and videos with smart Best Part hook preview and Full song pill",
-        "Optically centered single-Canvas seekbar thumb, live synced lyric line above player pills, and flush far-right utility buttons",
-        "Clean Spotify-style Library rows (Podcast/Playlist/Album • Creator, no counts or 3-dots) with smart draggable fast side scroller",
-        "Podcast playlists redirect straight to PodcastShowScreen, redesigned Connect audio device sheet, and stricter podcast channel avatars"
+        "New YouTube-style Podcaster Channel screen with banner, avatar, subscriber count, instant Follow, and Videos / Podcasts / Shorts / Playlists tabs",
+        "Real YouTube channel avatars & routing from podcast cards and About the podcast (fixes empty show pages and wrong avatars)",
+        "Smooth non-repeating rolling subtitles ported from Cadence (16-word overlap stripper, flash-cue filter, and end-time clamping)",
+        "Player controls polish: Timer swapped with Loop, live Bluetooth/Output pill flush far-right on both songs and podcasts, sleeker pills, and centered marquee chapter titles",
+        "Cleaner Lyrics card header (Expand only) with smooth exit via top-left chevron, Back gesture, or thumbnail tap",
+        "Edge-to-edge full-width 16:9 podcast video cards"
       ]
     }
   ]
