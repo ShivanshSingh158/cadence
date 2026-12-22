@@ -487,6 +487,13 @@ module.exports = (req, res) => {
         gap: 64px;
       }
 
+      .hero-head {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+      }
+
       h1 {
         font-size: 44px;
         line-height: 1.08;
@@ -522,10 +529,156 @@ module.exports = (req, res) => {
     }
 
     @media (max-width: 759px) {
+      .shell {
+        height: 100svh;
+        min-height: 100svh;
+        max-height: 100dvh;
+        padding: 0 18px;
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+        overflow: hidden;
+      }
+
+      .topbar {
+        height: 46px;
+      }
+
+      .main {
+        min-height: 0;
+        gap: 12px;
+        padding: 14px 0 8px;
+      }
+
+      .content-grid {
+        flex: 1;
+        min-height: 0;
+        gap: 12px;
+        overflow: hidden;
+      }
+
+      .hero {
+        gap: 8px;
+      }
+
+      .hero-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .app-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        flex-shrink: 0;
+      }
+
+      .app-icon img {
+        width: 26px;
+        height: 26px;
+      }
+
+      h1 {
+        font-size: 26px;
+        line-height: 1.1;
+        letter-spacing: -0.025em;
+      }
+
+      .subhead {
+        font-size: 13px;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
       .right-col {
+        flex: 1;
+        min-height: 0;
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: 12px;
+        overflow: hidden;
+      }
+
+      .ledger-card {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-radius: 14px;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+
+      .ledger-row {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 2px;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .ledger-row:nth-child(odd) {
+        border-right: 1px solid var(--hairline);
+      }
+
+      .ledger-row:nth-last-child(-n+2) {
+        border-bottom: none;
+      }
+
+      .ledger-label {
+        font-size: 10.5px;
+      }
+
+      .ledger-val {
+        font-size: 12.5px;
+      }
+
+      .notes {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 14px;
+        border: 1px solid var(--hairline);
+        border-radius: 14px;
+        background: var(--surface);
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .notes-title {
+        font-size: 12.5px;
+        margin-bottom: 8px;
+      }
+
+      .notes-list {
+        gap: 7px;
+      }
+
+      .notes-list li {
+        font-size: 12px;
+        line-height: 1.38;
+      }
+
+      .action-rail {
+        flex-shrink: 0;
+        gap: 6px;
+        padding-top: 2px;
+      }
+
+      .btn-primary,
+      .btn-unavailable {
+        height: 46px;
+      }
+
+      .btn-link {
+        height: 30px;
+        font-size: 12.5px;
+      }
+
+      .footer {
+        padding-top: 10px;
+        font-size: 11px;
       }
     }
   </style>
@@ -546,10 +699,12 @@ module.exports = (req, res) => {
     <main class="main">
       <div class="content-grid">
         <section class="hero">
-          <span class="app-icon">
-            <img src="/icon.svg" alt="Cadence Music logo" width="40" height="40" />
-          </span>
-          <h1>${headline}</h1>
+          <div class="hero-head">
+            <span class="app-icon">
+              <img src="/icon.svg" alt="Cadence Music logo" width="40" height="40" />
+            </span>
+            <h1>${headline}</h1>
+          </div>
           <p class="subhead">${subhead}</p>
           <div class="actions-desktop">
             ${primaryActionHtml}
