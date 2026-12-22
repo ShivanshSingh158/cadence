@@ -411,7 +411,7 @@ module.exports = async (req, res) => {
     ${trackListHtml}
     <a class="btn" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
     <a class="btn-sec" href="${escapeHtml(customSchemeUrl)}">Launch via Cadence App Scheme</a>
-    <div class="foot">Tap Open above on Android to jump straight into playback.</div>
+    <div class="foot">Tap Open above on Android to jump straight into playback.<br /><a href="/download" style="color:#5eead4;text-decoration:none;font-weight:600;display:inline-block;margin-top:8px;">Don't have Cadence? Download APK →</a></div>
   </main>
 </body>
 </html>`;

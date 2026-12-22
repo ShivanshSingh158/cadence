@@ -18,12 +18,24 @@
       "destination": "/api/og"
     },
     {
+      "source": "/api/version",
+      "destination": "/api/version"
+    },
+    {
+      "source": "/download",
+      "destination": "/api/download"
+    },
+    {
+      "source": "/updates/latest.json",
+      "destination": "/updates/latest.json"
+    },
+    {
       "source": "/(s|e|p|m)/(.*)",
       "destination": "/api/share?kind=$1&slug=$2"
     },
     {
       "source": "/",
-      "destination": "/api/share"
+      "destination": "/api/download"
     }
   ],
   "headers": [
@@ -50,6 +62,23 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=1800, s-maxage=7200, stale-while-revalidate=86400"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/updates/latest.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
         },
         {
           "key": "Access-Control-Allow-Origin",
