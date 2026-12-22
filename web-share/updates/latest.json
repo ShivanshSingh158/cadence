@@ -4,9 +4,9 @@
   "minSupportedVersionCode": 174,
   "forceUpdate": true,
   "releaseDate": "2026-12-22",
-  "sizeMb": "42.8",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.13/cadence-music-release.apk",
-  "sha256": "7f65c1c276c2644ea1348f5ee179382454ba9684c327f581cdf7b74b3f1004e6",
+  "sizeMb": "42.9",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.13/cadence-music-v1.4.13-v123.apk",
+  "sha256": "035ca17975bcb392e1a08788e51af39c2bb68e43e5e5a4d8b11df4558ae0d23e",
   "title": "Update required",
   "message": "Update to Cadence Music v1.4.13 for the new Artist menu, upgraded Spotify recommendations, and smoother playback.",
   "changelog": [
