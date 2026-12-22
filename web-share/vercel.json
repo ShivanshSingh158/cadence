@@ -26,8 +26,8 @@
       "destination": "/api/download"
     },
     {
-      "source": "/icon.png",
-      "destination": "/icon.png"
+      "source": "/icon.svg",
+      "destination": "/icon.svg"
     },
     {
       "source": "/updates/latest.json",
@@ -57,11 +57,11 @@
       ]
     },
     {
-      "source": "/icon.png",
+      "source": "/icon.svg",
       "headers": [
         {
           "key": "Content-Type",
-          "value": "image/png"
+          "value": "image/svg+xml"
         },
         {
           "key": "Cache-Control",
