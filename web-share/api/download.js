@@ -708,7 +708,7 @@ module.exports = (req, res) => {
           <p class="subhead">${subhead}</p>
           <div class="actions-desktop">
             ${primaryActionHtml}
-            <a class="btn-link" href="oshostream://resume">Open installed app</a>
+            <a class="btn-link" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.oshostream.music;end">Open installed app</a>
           </div>
         </section>
 
@@ -722,7 +722,7 @@ module.exports = (req, res) => {
 
       <div class="action-rail">
         ${primaryActionHtml}
-        <a class="btn-link" href="oshostream://resume">Open installed app</a>
+        <a class="btn-link" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.oshostream.music;end">Open installed app</a>
       </div>
     </main>
 
