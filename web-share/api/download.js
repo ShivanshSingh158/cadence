@@ -728,6 +728,7 @@ module.exports = (req, res) => {
 
     <footer class="footer">
       <span>Android 8.0+</span>
+      <span>Made with ❤️ by Shivansh</span>
       <a href="/api/version">Version JSON</a>
     </footer>
   </div>
