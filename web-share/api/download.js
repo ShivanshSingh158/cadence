@@ -129,7 +129,7 @@ module.exports = (req, res) => {
   <meta property="og:site_name" content="Cadence" />
   <meta property="og:title" content="Cadence v${versionName}" />
   <meta property="og:description" content="Direct Android release for Cadence Music." />
-  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <style>
     :root {
       color-scheme: dark;
@@ -195,10 +195,7 @@ module.exports = (req, res) => {
     .wordmark img {
       width: 22px;
       height: 22px;
-      border-radius: 6px;
-      object-fit: cover;
       display: block;
-      background: var(--surface-raised);
     }
 
     .top-version {
@@ -259,17 +256,17 @@ module.exports = (req, res) => {
     .app-icon {
       width: 56px;
       height: 56px;
+      padding: 8px;
       border-radius: 14px;
       background: var(--surface);
       border: 1px solid var(--hairline);
-      overflow: hidden;
-      display: block;
+      display: grid;
+      place-items: center;
     }
 
     .app-icon img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
       display: block;
     }
 
@@ -537,7 +534,7 @@ module.exports = (req, res) => {
   <div class="shell">
     <header class="topbar">
       <a class="wordmark" href="/">
-        <img src="/icon.png" alt="" width="22" height="22" />
+        <img src="/icon.svg" alt="" width="22" height="22" />
         <span>Cadence</span>
       </a>
       <span class="top-version">
@@ -550,7 +547,7 @@ module.exports = (req, res) => {
       <div class="content-grid">
         <section class="hero">
           <span class="app-icon">
-            <img src="/icon.png" alt="Cadence Music icon" width="56" height="56" />
+            <img src="/icon.svg" alt="Cadence Music logo" width="40" height="40" />
           </span>
           <h1>${headline}</h1>
           <p class="subhead">${subhead}</p>
