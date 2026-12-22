@@ -1,24 +1,24 @@
 {
-  "latestVersionName": "1.4.13",
-  "latestVersionCode": 174,
-  "minSupportedVersionCode": 174,
+  "latestVersionName": "1.4.14",
+  "latestVersionCode": 175,
+  "minSupportedVersionCode": 175,
   "forceUpdate": true,
   "releaseDate": "2026-12-22",
-  "sizeMb": "42.9",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.13/cadence-music-v1.4.13-v123.apk",
-  "sha256": "035ca17975bcb392e1a08788e51af39c2bb68e43e5e5a4d8b11df4558ae0d23e",
+  "sizeMb": "43.0",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.14/cadence-music-v1.4.14-v123.apk",
+  "sha256": "a1238c8ca0add53adc8a768d9fecf344d871c09907962535ada016491150775d",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.13 for the new Artist menu, upgraded Spotify recommendations, and smoother playback.",
+  "message": "Update to Cadence Music v1.4.14 for instant DASH video playback, Related videos, Explore Artist For You, and Spotify-style Library rows.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Redesigned full-screen Update required screen with Cadence Music branding",
-        "Redesigned Artist screen hero with Spotify-style 3-dots options menu (Share, Follow, Don't play this artist, Start a Jam, Radio, SongDNA, Report, Cadence Code)",
-        "Multi-tier Spotify recommendations with GraphQL Home feed, Taste-to-YouTube radio fallback, circuit breakers, and persistent cache",
-        "Horizontal swipe next/previous in Apple Music full-bleed mode and podcast player",
-        "Per-episode podcast playback speed (won't affect music or other episodes)",
-        "Unified song player top pills (Switch to video/audio, Flow, Best Part)"
+        "Instant adaptive DASH video engine with YouTube CDN header matching, PO-token guard, Rhino cipher solver, 32 MB video head cache, and automatic podcast prewarming",
+        "Spotify-style Related videos horizontal carousel and Explore <Artist> 3-card row in the player scroll view",
+        "Seeded Explore For You (Music Flow) mixing songs and videos with smart Best Part hook preview and Full song pill",
+        "Optically centered single-Canvas seekbar thumb, live synced lyric line above player pills, and flush far-right utility buttons",
+        "Clean Spotify-style Library rows (Podcast/Playlist/Album • Creator, no counts or 3-dots) with smart draggable fast side scroller",
+        "Podcast playlists redirect straight to PodcastShowScreen, redesigned Connect audio device sheet, and stricter podcast channel avatars"
       ]
     }
   ]
