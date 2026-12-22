@@ -1,13 +1,25 @@
 {
-  "latestVersionName": "1.4.12",
-  "latestVersionCode": 173,
-  "minSupportedVersionCode": 173,
-  "forceUpdate": false,
+  "latestVersionName": "1.4.13",
+  "latestVersionCode": 174,
+  "minSupportedVersionCode": 174,
+  "forceUpdate": true,
   "releaseDate": "2026-12-22",
-  "sizeMb": "",
-  "apkUrl": "",
-  "sha256": "",
+  "sizeMb": "42.8",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.13/cadence-music-release.apk",
+  "sha256": "7f65c1c276c2644ea1348f5ee179382454ba9684c327f581cdf7b74b3f1004e6",
   "title": "Update required",
-  "message": "Direct Android release for Cadence Music. Fast, dark, and ad-free.",
-  "changelog": []
+  "message": "Update to Cadence Music v1.4.13 for the new Artist menu, upgraded Spotify recommendations, and smoother playback.",
+  "changelog": [
+    {
+      "title": "What's new",
+      "items": [
+        "Redesigned full-screen Update required screen with Cadence Music branding",
+        "Redesigned Artist screen hero with Spotify-style 3-dots options menu (Share, Follow, Don't play this artist, Start a Jam, Radio, SongDNA, Report, Cadence Code)",
+        "Multi-tier Spotify recommendations with GraphQL Home feed, Taste-to-YouTube radio fallback, circuit breakers, and persistent cache",
+        "Horizontal swipe next/previous in Apple Music full-bleed mode and podcast player",
+        "Per-episode podcast playback speed (won't affect music or other episodes)",
+        "Unified song player top pills (Switch to video/audio, Flow, Best Part)"
+      ]
+    }
+  ]
 }
