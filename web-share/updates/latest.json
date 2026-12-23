@@ -1,24 +1,22 @@
 {
-  "latestVersionName": "1.4.16",
-  "latestVersionCode": 177,
-  "minSupportedVersionCode": 177,
+  "latestVersionName": "1.4.17",
+  "latestVersionCode": 178,
+  "minSupportedVersionCode": 178,
   "forceUpdate": true,
   "releaseDate": "2026-12-23",
   "sizeMb": "42.1",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.16/cadence-music-v1.4.16-v123.apk",
-  "sha256": "b2bbf2fa26d8b21d8538aef8ebdeca519aba55d1c8120a1af6e4f4dd4263c447",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.17/cadence-music-v1.4.17-v123.apk",
+  "sha256": "3194b69492038e514094c47b071840864cdbc3e9e8aab05597a8999fe9748f53",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.16 for safer queue and swipe controls, pause preservation, smoother podcast video handoff, and a cleaner update screen.",
+  "message": "Update to Cadence Music v1.4.17 for the latest stability improvements, playback polish, and updated release build.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Redesigned Update Required screen with the new Bold Play-Wave logo, cleaner hierarchy, and theme support across Dark, Light, AMOLED, and Nothing OS",
-        "Safer queue & history: downward mini-player fling collapses safely instead of clearing your queue, and disliking a song no longer unlikes it or erases search history",
-        "Unified swipe gestures across MiniPlayer, FloatingMiniPlayer, full player cover, carousel, and Ambient mode — respects swipe sensitivity, ignores accidental short/diagonal drags, and triggers skips immediately",
-        "Paused stays paused on Next/Previous skips, smoother mini-player to full-player crossfade & corner transition, and 1:1 seek bar tracking",
-        "Smarter podcast video handoff: Watch preserves saved resume progress, suppresses background audio sheet takeover, and exits fullscreen cleanly without double-seeking",
-        "Cleaner bottom sheets with matching 40dp handles, fixed artist Show all routes, per-widget height gating, and actionable Undo snackbar priority"
+        "Latest signed release build with stability and performance improvements across playback, UI, and background services",
+        "Includes the redesigned Update Required screen with Bold Play-Wave logo and theme support across Dark, Light, AMOLED, and Nothing OS",
+        "Includes all Batch 1–4 UX audit fixes: safer queue/history protection, unified swipe gestures, pause preservation, smoother player transitions, and smarter podcast video handoff",
+        "Cleaned up legacy update/changelog screens and unused assets"
       ]
     }
   ]
