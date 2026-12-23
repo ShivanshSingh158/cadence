@@ -1,24 +1,24 @@
 {
-  "latestVersionName": "1.4.15",
-  "latestVersionCode": 176,
-  "minSupportedVersionCode": 176,
+  "latestVersionName": "1.4.16",
+  "latestVersionCode": 177,
+  "minSupportedVersionCode": 177,
   "forceUpdate": true,
   "releaseDate": "2026-12-23",
   "sizeMb": "42.1",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.15/cadence-music-v1.4.15-v123.apk",
-  "sha256": "8a6ad7e2e845767c3c5824182e3cc1085f308ac3dc59664bf348b13c5cb335d1",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.16/cadence-music-v1.4.16-v123.apk",
+  "sha256": "b2bbf2fa26d8b21d8538aef8ebdeca519aba55d1c8120a1af6e4f4dd4263c447",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.15 for the new YouTube-style Podcaster Channels, non-repeating subtitles, sleeker player controls, and edge-to-edge podcast feed.",
+  "message": "Update to Cadence Music v1.4.16 for safer queue and swipe controls, pause preservation, smoother podcast video handoff, and a cleaner update screen.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "New YouTube-style Podcaster Channel screen with banner, avatar, subscriber count, instant Follow, and Videos / Podcasts / Shorts / Playlists tabs",
-        "Real YouTube channel avatars & routing from podcast cards and About the podcast (fixes empty show pages and wrong avatars)",
-        "Smooth non-repeating rolling subtitles ported from Cadence (16-word overlap stripper, flash-cue filter, and end-time clamping)",
-        "Player controls polish: Timer swapped with Loop, live Bluetooth/Output pill flush far-right on both songs and podcasts, sleeker pills, and centered marquee chapter titles",
-        "Cleaner Lyrics card header (Expand only) with smooth exit via top-left chevron, Back gesture, or thumbnail tap",
-        "Edge-to-edge full-width 16:9 podcast video cards"
+        "Redesigned Update Required screen with the new Bold Play-Wave logo, cleaner hierarchy, and theme support across Dark, Light, AMOLED, and Nothing OS",
+        "Safer queue & history: downward mini-player fling collapses safely instead of clearing your queue, and disliking a song no longer unlikes it or erases search history",
+        "Unified swipe gestures across MiniPlayer, FloatingMiniPlayer, full player cover, carousel, and Ambient mode — respects swipe sensitivity, ignores accidental short/diagonal drags, and triggers skips immediately",
+        "Paused stays paused on Next/Previous skips, smoother mini-player to full-player crossfade & corner transition, and 1:1 seek bar tracking",
+        "Smarter podcast video handoff: Watch preserves saved resume progress, suppresses background audio sheet takeover, and exits fullscreen cleanly without double-seeking",
+        "Cleaner bottom sheets with matching 40dp handles, fixed artist Show all routes, per-widget height gating, and actionable Undo snackbar priority"
       ]
     }
   ]
