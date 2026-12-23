@@ -1,23 +1,25 @@
 {
-  "latestVersionName": "1.4.18",
-  "latestVersionCode": 179,
-  "minSupportedVersionCode": 179,
+  "latestVersionName": "1.4.19",
+  "latestVersionCode": 180,
+  "minSupportedVersionCode": 180,
   "forceUpdate": true,
-  "releaseDate": "2026-12-23",
+  "releaseDate": "2026-12-24",
   "sizeMb": "42.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.18/cadence-music-v1.4.18.apk",
-  "sha256": "e8646eda44b06dad5057ac3205e354d2e4f67aeb65077d04ec893a70c0f4c1f9",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.19/cadence-music-v1.4.19-v123.apk",
+  "sha256": "a26057341986b57dc97671a5bc4012db4859c334d0bc84abd5b3599cdc221159",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.18 for Spotify Home sections, live Lossless badges, Queue order fixes, and podcast polish.",
+  "message": "Update to Cadence Music v1.4.19 for unified playlist headers, live Spotify Home sections, Google login crash fixes, and newest-first channel sorting.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Spotify Home sections (mixes, playlists, radios, top artists & new releases) right below Home chips with full 2-column Show all grid and hash-safe fallback",
-        "Green LOSSLESS badge synced live with upgraded streams and inline lyrics default synced with the player menu",
-        "Live Queue order now always pins the currently playing track at the top with upcoming songs below",
-        "Spotify-style swipe to queue and save added on Album and Search rows",
-        "Podcast chapter alignment, episode dates, official uploader names, direct channel routing, and ambient banner fallback"
+        "Home now always opens cleanly at the top (2x4 grid, Made for you, Your top mixes) with no scroll jump",
+        "Unified Archive Mix hero layout across all 6 playlist screens with edge-to-edge blur and clean action rows",
+        "Spotify Home sections merged in smart priority order with HTML cleanup, New releases, and live 2x4 grid updates",
+        "Spotify playlists now support Swipe Right to Queue and Swipe Left to Like with Undo",
+        "Creator channels sorted newest-to-oldest from the Videos tab with verified YouTube Music artist routing restored",
+        "Fixed Google login popup crash and stuck screen with live verification and Retry button",
+        "Permanent center audio quality badge (AAC 320 / LOSSLESS) with no 5s auto-hide and no duplicate bottom pill"
       ]
     }
   ]
