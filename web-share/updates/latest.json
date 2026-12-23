@@ -1,22 +1,23 @@
 {
-  "latestVersionName": "1.4.17",
-  "latestVersionCode": 178,
-  "minSupportedVersionCode": 178,
+  "latestVersionName": "1.4.18",
+  "latestVersionCode": 179,
+  "minSupportedVersionCode": 179,
   "forceUpdate": true,
   "releaseDate": "2026-12-23",
-  "sizeMb": "42.1",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.17/cadence-music-v1.4.17-v123.apk",
-  "sha256": "3194b69492038e514094c47b071840864cdbc3e9e8aab05597a8999fe9748f53",
+  "sizeMb": "42.2",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.18/cadence-music-v1.4.18.apk",
+  "sha256": "e8646eda44b06dad5057ac3205e354d2e4f67aeb65077d04ec893a70c0f4c1f9",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.17 for the latest stability improvements, playback polish, and updated release build.",
+  "message": "Update to Cadence Music v1.4.18 for Spotify Home sections, live Lossless badges, Queue order fixes, and podcast polish.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Latest signed release build with stability and performance improvements across playback, UI, and background services",
-        "Includes the redesigned Update Required screen with Bold Play-Wave logo and theme support across Dark, Light, AMOLED, and Nothing OS",
-        "Includes all Batch 1–4 UX audit fixes: safer queue/history protection, unified swipe gestures, pause preservation, smoother player transitions, and smarter podcast video handoff",
-        "Cleaned up legacy update/changelog screens and unused assets"
+        "Spotify Home sections (mixes, playlists, radios, top artists & new releases) right below Home chips with full 2-column Show all grid and hash-safe fallback",
+        "Green LOSSLESS badge synced live with upgraded streams and inline lyrics default synced with the player menu",
+        "Live Queue order now always pins the currently playing track at the top with upcoming songs below",
+        "Spotify-style swipe to queue and save added on Album and Search rows",
+        "Podcast chapter alignment, episode dates, official uploader names, direct channel routing, and ambient banner fallback"
       ]
     }
   ]
