@@ -1,28 +1,28 @@
 {
-  "latestVersionName": "1.4.20",
-  "latestVersionCode": 181,
-  "minSupportedVersionCode": 181,
+  "latestVersionName": "1.4.21",
+  "latestVersionCode": 182,
+  "minSupportedVersionCode": 182,
   "forceUpdate": true,
   "releaseDate": "2026-12-24",
   "sizeMb": "42.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.20/cadence-music-v1.4.20-v123.apk",
-  "sha256": "5176b2da73d8c9ac09d384f61f5d0dea0d4c530335caf36e63678f930a1a8582",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.21/cadence-music-v1.4.21-v123.apk",
+  "sha256": "b0d240e8d20e798f43886e37a589af0d2d86c0567ad5bc9adf7d5958b5a9b80f",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.20 for auto-scrolling Queue, draggable modals, Spotify Library tabs, moods, and faster playback fallback.",
+  "message": "Update to Cadence Music v1.4.21 for redesigned Music/Podcasts Listening Stats, real Spotify Liked Songs sync, floating queue snackbar, and multi-account login fixes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Queue now always opens and updates scrolled straight to the top with Play next / Remove swipe labels",
-        "Swipe right across the app now shows Queue label, haptic threshold pop, and Added-to-queue snackbar with Open button",
-        "All modal sheets and 3-dot menus now support smooth Half-to-Full dragging and a larger 48dp tappable handle",
-        "Fixed SongMenu Go to Queue button and unified Add to Queue / Play next feedback",
-        "Spotify Home now keeps fresh live mixes without falling back to old static library playlists, plus Cached Spotify mixes archive in Library",
-        "Balanced 2x4 Quick Resume grid reserves up to 4 slots for live Spotify mixes",
-        "Library Spotify tab now includes All, Playlists, Albums, Artists, and Top filter pills with shimmer loaders",
-        "Added You might also like on Spotify playlists, Explore moods & genres on Home, From Spotify shelf in Podcasts, and Fans also like on Artists",
-        "6-hour cooldown on blocked Monochrome (401/403) stops 2-3s startup stalls before JioSaavn 320 playback",
-        "30-minute warm-resume auto-refresh for both YouTube Music and Spotify Home, and removed Good morning/evening header"
+        "Redesigned Listening Stats with pure Music | Podcasts TopBar switcher, ultra-compact time range chip, bold minutes + hours card, and fallback artist avatars",
+        "Dedicated Spotify Mood Playlists screen (2-column live grid) and moved Explore moods & genres below Made for you",
+        "Upgraded You might also like on Spotify playlists with official Spotify editorial priority, 2-artist seeds, HTML entity decoding, and sticky TopAppBar Play button",
+        "Real Spotify Liked Songs sync: two-way mirror ON by default, Saved in -> Liked Songs syncs directly to Spotify, and Home first tile opens Spotify Liked Songs",
+        "Unified Liked Songs UI with Spotify purple-to-cyan heart cover across all playlist hero headers",
+        "Spotify-style white floating snackbar lifted cleanly above the MiniPlayer + nav bar with bold Open/Undo action",
+        "Swipe Left now opens the Saved in sheet (Liked Songs + playlists) with tighter compact song rows",
+        "Fixed 3-dot action menus to open fully expanded immediately while keeping tall sheets draggable Half-to-Full",
+        "Fixed PodcastChannelScreen newest-first sorting so old Podcasts-tab items never jump ahead of brand-new Videos uploads",
+        "Fixed multi-account Google login bugs: fresh dataSyncId/visitorData per login, atomic SavedAccountsKey save, and isolated Spotify cookie clearing"
       ]
     }
   ]
