@@ -1,26 +1,26 @@
-﻿{
-  "latestVersionName": "1.4.24",
-  "latestVersionCode": 185,
-  "minSupportedVersionCode": 185,
+{
+  "latestVersionName": "1.4.25",
+  "latestVersionCode": 186,
+  "minSupportedVersionCode": 186,
   "forceUpdate": true,
   "releaseDate": "2026-12-25",
   "sizeMb": "42.4",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.24/cadence-music-v1.4.24-v123.apk",
-  "sha256": "a3102e5db87d83427c064ec71bc72be416e32bc2d8862e8cc5318b7781e54bc3",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.25/cadence-music-v1.4.25-v123.apk",
+  "sha256": "9fe81e07c6826bac9929647d685667b88fd6a3af3badc43146724ecb3e5c2eba",
   "title": "Update required",
-  "message": "Cadence Music v1.4.24 fixes the v1.4.23 startup crash and includes Spotify-grade Canvas swiping, Dynamic Island, and unified compact UI.",
+  "message": "Update to Cadence Music v1.4.25 for silky-smooth UI and Mini Player swiping, dynamic Spotify & YT Music Home, New Release hero cards, and Podcasts/Search fixes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Fixed startup crash (uninitialized ipVersion in MusicService)",
-        "Spotify-grade Canvas swiping with pre-fetched adjacent videos, 3-player warm pool, and live finger-tracked title & artist",
-        "New system-wide Dynamic Island overlay with auto camera-cutout alignment, 120Hz morph animations, and Profile Drawer toggle",
-        "Direct YouTube Music accountMenu() Premium detection and auto-retrying two-way Spotify Liked Songs sync with header status badge",
-        "MiniPlayer horizontal swipe now peeks the next/previous track with haptic tick and spring snap-back",
-        "Unified compact Spotify-style scale and M avatar across Home, Search, Podcasts, and Library plus one-tap Podcast Search button",
-        "Runtime app icon & name updates for Recent Apps, notification icon, and home-screen widget badge",
-        "Upgraded 4x2 Home-Screen Widget proportions, OnePlus Fluid Cloud transport flags, and OnePlus portrait crash fix"
+        "Major UI smoothness & Mini Player swipe overhaul: removed always-on full-screen BottomSheet clip layer, deferred heavy player warm-up, switched Mini Player drags to a conflated Channel with horizontal axis lock, reduced background blurs, and tightened nav/player transitions",
+        "Dynamic server-driven Home feed for both Spotify and YouTube Music: removed static Made for you priority lock, kept 1-item New Release hero cards, and preserved full live YT Music shelves",
+        "Spotify-style New release from <Artist> hero card with pressable artist header, instant Room DB Save-to-Library (+ / green check), and white circular Play button",
+        "Instant Spotify playlist saving to Your Library backed by Room DB with direct spotify_playlist routing",
+        "Fixed Podcasts Search button crash (route mismatch) and button spacing, restored edge-to-edge hero cards, added full-width Follow podcasts button, fixed New Episodes blank screen with podcast fallback and episode count label",
+        "Matched YT Music Liked Songs layout to Spotify (status bar clearance, clean meta line, rounded active row with green check)",
+        "Smoky translucent bottom nav fade with larger 28dp icons, crisp zero-bounce press feedback, compact Mini Player controls, smooth Search re-tap scroll-to-top, and cleaner Profile Drawer",
+        "Upgraded YouTube Music Premium detection and audio routing so JioSaavn AAC 320 kbps is used seamlessly whenever YT Music does not deliver a real >= 240 kbps stream"
       ]
     }
   ]
