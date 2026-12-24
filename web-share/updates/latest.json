@@ -1,28 +1,28 @@
 {
-  "latestVersionName": "1.4.21",
-  "latestVersionCode": 182,
-  "minSupportedVersionCode": 182,
+  "latestVersionName": "1.4.22",
+  "latestVersionCode": 183,
+  "minSupportedVersionCode": 183,
   "forceUpdate": true,
   "releaseDate": "2026-12-24",
-  "sizeMb": "42.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.21/cadence-music-v1.4.21-v123.apk",
-  "sha256": "b0d240e8d20e798f43886e37a589af0d2d86c0567ad5bc9adf7d5958b5a9b80f",
+  "sizeMb": "42.3",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.22/cadence-music-v1.4.22-v123.apk",
+  "sha256": "53404a224fdc0b93c75cdbd9eb98af8592bd9deb9d0cfd7c1ea95c2fc6540872",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.21 for redesigned Music/Podcasts Listening Stats, real Spotify Liked Songs sync, floating queue snackbar, and multi-account login fixes.",
+  "message": "Update to Cadence Music v1.4.22 for Cadence/Spotify launcher icon & name switcher, YouTube Music search parity, Spotify Saved in sheet, redesigned Settings, and iOS-fluid motion.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Redesigned Listening Stats with pure Music | Podcasts TopBar switcher, ultra-compact time range chip, bold minutes + hours card, and fallback artist avatars",
-        "Dedicated Spotify Mood Playlists screen (2-column live grid) and moved Explore moods & genres below Made for you",
-        "Upgraded You might also like on Spotify playlists with official Spotify editorial priority, 2-artist seeds, HTML entity decoding, and sticky TopAppBar Play button",
-        "Real Spotify Liked Songs sync: two-way mirror ON by default, Saved in -> Liked Songs syncs directly to Spotify, and Home first tile opens Spotify Liked Songs",
-        "Unified Liked Songs UI with Spotify purple-to-cyan heart cover across all playlist hero headers",
-        "Spotify-style white floating snackbar lifted cleanly above the MiniPlayer + nav bar with bold Open/Undo action",
-        "Swipe Left now opens the Saved in sheet (Liked Songs + playlists) with tighter compact song rows",
-        "Fixed 3-dot action menus to open fully expanded immediately while keeping tall sheets draggable Half-to-Full",
-        "Fixed PodcastChannelScreen newest-first sorting so old Podcasts-tab items never jump ahead of brand-new Videos uploads",
-        "Fixed multi-account Google login bugs: fresh dataSyncId/visitorData per login, atomic SavedAccountsKey save, and isolated Spotify cookie clearing"
+        "Added Cadence & Spotify launcher icon + independent app name switcher right inside Profile Drawer (before Settings and privacy) and Appearance settings",
+        "Fixed YouTube Music Premium detection: sticky true state (24h expiry without a 256 kbps track), 10-minute free re-check cooldown, and status indicator + Re-check button in Account & Playback settings",
+        "Exact YouTube Music search parity: removed SearchRanking override and fake More releases card, added top 4 autocomplete query suggestions, and added a Music vs. Podcasts icon toggle inside the search bar",
+        "Spotify-style ⊕ / ✓ save flow across Search Recents & Results with album/playlist library bookmarking and \"Added to Your Library\" feedback",
+        "Upgraded Saved in sheet to match Spotify: #1DB954 green accent, expanded Cancel/Done header row, focused Find playlist search, Sort by bottom sheet, pinned playlists, and instant add/remove toggle (no popup)",
+        "Unified all 29 modal sheets & 22 menus: compact 36×4dp drag handle, removed inner section divider lines, and softened backdrop scrim to 40%",
+        "Fixed Sleep timer to open reliably from both Queue and Now Playing 3-dot menu, and floated Shuffle · Repeat · Timer bar over a bottom gradient fade",
+        "Redesigned Settings hub: removed 3 placeholder top tiles & Account & connections, 9 flat borderless rows, #1DB954 green switches, and compact sticky header",
+        "Upgraded CadenceMotion to iOS-fluid springs, full parallax push/pop, and removed double-animation conflict in BottomSheetMenu",
+        "Enabled codec badge (e.g. AAC · 341 kbps) on the player by default"
       ]
     }
   ]
