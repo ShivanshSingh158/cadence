@@ -1,25 +1,28 @@
 {
-  "latestVersionName": "1.4.19",
-  "latestVersionCode": 180,
-  "minSupportedVersionCode": 180,
+  "latestVersionName": "1.4.20",
+  "latestVersionCode": 181,
+  "minSupportedVersionCode": 181,
   "forceUpdate": true,
   "releaseDate": "2026-12-24",
   "sizeMb": "42.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.19/cadence-music-v1.4.19-v123.apk",
-  "sha256": "a26057341986b57dc97671a5bc4012db4859c334d0bc84abd5b3599cdc221159",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.20/cadence-music-v1.4.20-v123.apk",
+  "sha256": "5176b2da73d8c9ac09d384f61f5d0dea0d4c530335caf36e63678f930a1a8582",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.19 for unified playlist headers, live Spotify Home sections, Google login crash fixes, and newest-first channel sorting.",
+  "message": "Update to Cadence Music v1.4.20 for auto-scrolling Queue, draggable modals, Spotify Library tabs, moods, and faster playback fallback.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Home now always opens cleanly at the top (2x4 grid, Made for you, Your top mixes) with no scroll jump",
-        "Unified Archive Mix hero layout across all 6 playlist screens with edge-to-edge blur and clean action rows",
-        "Spotify Home sections merged in smart priority order with HTML cleanup, New releases, and live 2x4 grid updates",
-        "Spotify playlists now support Swipe Right to Queue and Swipe Left to Like with Undo",
-        "Creator channels sorted newest-to-oldest from the Videos tab with verified YouTube Music artist routing restored",
-        "Fixed Google login popup crash and stuck screen with live verification and Retry button",
-        "Permanent center audio quality badge (AAC 320 / LOSSLESS) with no 5s auto-hide and no duplicate bottom pill"
+        "Queue now always opens and updates scrolled straight to the top with Play next / Remove swipe labels",
+        "Swipe right across the app now shows Queue label, haptic threshold pop, and Added-to-queue snackbar with Open button",
+        "All modal sheets and 3-dot menus now support smooth Half-to-Full dragging and a larger 48dp tappable handle",
+        "Fixed SongMenu Go to Queue button and unified Add to Queue / Play next feedback",
+        "Spotify Home now keeps fresh live mixes without falling back to old static library playlists, plus Cached Spotify mixes archive in Library",
+        "Balanced 2x4 Quick Resume grid reserves up to 4 slots for live Spotify mixes",
+        "Library Spotify tab now includes All, Playlists, Albums, Artists, and Top filter pills with shimmer loaders",
+        "Added You might also like on Spotify playlists, Explore moods & genres on Home, From Spotify shelf in Podcasts, and Fans also like on Artists",
+        "6-hour cooldown on blocked Monochrome (401/403) stops 2-3s startup stalls before JioSaavn 320 playback",
+        "30-minute warm-resume auto-refresh for both YouTube Music and Spotify Home, and removed Good morning/evening header"
       ]
     }
   ]
