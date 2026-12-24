@@ -1,28 +1,25 @@
-{
-  "latestVersionName": "1.4.22",
-  "latestVersionCode": 183,
-  "minSupportedVersionCode": 183,
+﻿{
+  "latestVersionName": "1.4.23",
+  "latestVersionCode": 184,
+  "minSupportedVersionCode": 184,
   "forceUpdate": true,
   "releaseDate": "2026-12-24",
-  "sizeMb": "42.3",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.22/cadence-music-v1.4.22-v123.apk",
-  "sha256": "53404a224fdc0b93c75cdbd9eb98af8592bd9deb9d0cfd7c1ea95c2fc6540872",
+  "sizeMb": "42.4",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.23/cadence-music-v1.4.23-v123.apk",
+  "sha256": "9d0b7c36e8d65a733c1353c0b634500ba23043fc570ededbd76e88d70c36ed52",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.22 for Cadence/Spotify launcher icon & name switcher, YouTube Music search parity, Spotify Saved in sheet, redesigned Settings, and iOS-fluid motion.",
+  "message": "Cadence Music v1.4.23 adds Spotify-grade Canvas swiping, system-wide Dynamic Island, unified compact UI, and key playback fixes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Added Cadence & Spotify launcher icon + independent app name switcher right inside Profile Drawer (before Settings and privacy) and Appearance settings",
-        "Fixed YouTube Music Premium detection: sticky true state (24h expiry without a 256 kbps track), 10-minute free re-check cooldown, and status indicator + Re-check button in Account & Playback settings",
-        "Exact YouTube Music search parity: removed SearchRanking override and fake More releases card, added top 4 autocomplete query suggestions, and added a Music vs. Podcasts icon toggle inside the search bar",
-        "Spotify-style ⊕ / ✓ save flow across Search Recents & Results with album/playlist library bookmarking and \"Added to Your Library\" feedback",
-        "Upgraded Saved in sheet to match Spotify: #1DB954 green accent, expanded Cancel/Done header row, focused Find playlist search, Sort by bottom sheet, pinned playlists, and instant add/remove toggle (no popup)",
-        "Unified all 29 modal sheets & 22 menus: compact 36×4dp drag handle, removed inner section divider lines, and softened backdrop scrim to 40%",
-        "Fixed Sleep timer to open reliably from both Queue and Now Playing 3-dot menu, and floated Shuffle · Repeat · Timer bar over a bottom gradient fade",
-        "Redesigned Settings hub: removed 3 placeholder top tiles & Account & connections, 9 flat borderless rows, #1DB954 green switches, and compact sticky header",
-        "Upgraded CadenceMotion to iOS-fluid springs, full parallax push/pop, and removed double-animation conflict in BottomSheetMenu",
-        "Enabled codec badge (e.g. AAC · 341 kbps) on the player by default"
+        "Spotify-grade Canvas swiping with pre-fetched adjacent videos, 3-player warm pool, and live finger-tracked title & artist",
+        "New system-wide Dynamic Island overlay with auto camera-cutout alignment, 120Hz morph animations, and Profile Drawer toggle",
+        "Direct YouTube Music accountMenu() Premium detection and auto-retrying two-way Spotify Liked Songs sync with header status badge",
+        "MiniPlayer horizontal swipe now peeks the next/previous track with haptic tick and spring snap-back",
+        "Unified compact Spotify-style scale and M avatar across Home, Search, Podcasts, and Library plus one-tap Podcast Search button",
+        "Runtime app icon & name updates for Recent Apps, notification icon, and home-screen widget badge",
+        "Upgraded 4x2 Home-Screen Widget proportions, OnePlus Fluid Cloud transport flags, and OnePlus portrait crash fix"
       ]
     }
   ]
