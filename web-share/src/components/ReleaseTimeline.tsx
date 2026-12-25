@@ -58,7 +58,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
         >
           <div className="mx-auto mb-12 flex w-full max-w-[1160px] items-end justify-between px-6">
             <div>
-              <p className="text-[13px] font-semibold text-[#1ed760]">Release history</p>
+              <p className="text-[13px] font-semibold text-[#c084fc]">Release history</p>
               <h2 className="mt-2.5 text-[clamp(30px,4.2vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
                 <MaskReveal
                   inView
@@ -161,7 +161,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
         className="mx-auto w-full max-w-[1160px] px-5 py-14 sm:px-6 lg:hidden"
       >
         <div className="mb-12">
-          <p className="text-[13px] font-semibold text-[#1ed760]">Release history</p>
+          <p className="text-[13px] font-semibold text-[#c084fc]">Release history</p>
           <h2 className="mt-2.5 text-[clamp(28px,6vw,44px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#ffffff]">
             Built in the open, update by update.
           </h2>
