@@ -1,0 +1,124 @@
+import { Download } from 'lucide-react';
+import type { ReleaseManifest } from '../data/siteContent';
+import { formatReleaseDate } from '../hooks/useReleaseManifest';
+import { AppLink } from './AppLink';
+import { CadenceLogo } from './CadenceLogo';
+import { BorderBeam } from './ui/BorderBeam';
+import { BlurFade } from './ui/BlurFade';
+import { MagneticButton } from './ui/MagneticButton';
+
+interface ReleaseCenterpieceProps {
+  release: ReleaseManifest;
+  status: 'loading' | 'loaded' | 'fallback';
+  onNavigate: (href: string) => void;
+}
+
+export function ReleaseCenterpiece({
+  release,
+  status,
+  onNavigate,
+}: ReleaseCenterpieceProps) {
+  const dateLabel = formatReleaseDate(release.releaseDate);
+  const changelogItems =
+    release.changelog?.[0]?.items && release.changelog[0].items.length > 0
+      ? release.changelog[0].items
+      : ['Performance improvements and bug fixes'];
+
+  return (
+    <section id="release" className="relative mx-auto max-w-[1160px] px-5 py-24 text-center sm:px-6">
+      <div className="relative flex flex-col items-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(192,132,252,0.22)]"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, rgba(168,85,247,0.34) 0%, rgba(168,85,247,0.10) 48%, transparent 74%)',
+            boxShadow:
+              '0 0 96px rgba(168,85,247,0.26), inset 0 0 42px rgba(192,132,252,0.14)',
+          }}
+        >
+          <CadenceLogo size={128} variant="rim" />
+        </div>
+
+        <BlurFade className="-mt-6">
+          <h2 className="text-[clamp(34px,5.2vw,56px)] font-extrabold leading-[1.04] tracking-[-0.04em] text-[#f8f7fc]">
+            Listen the calm way.
+          </h2>
+          <p className="mx-auto mt-3.5 max-w-[520px] text-[17px] leading-[1.55] text-[#a7a3b8]">
+            One signed Android release. Zero ads. Updates cleanly over your existing copy with everything intact.
+          </p>
+        </BlurFade>
+      </div>
+
+      <BlurFade delay={0.08} className="mx-auto mt-12 max-w-[760px] text-left">
+        <div
+          className="relative overflow-hidden rounded-[24px] border border-[rgba(196,181,253,0.16)] bg-[#111018] p-6 sm:p-8"
+          style={{ boxShadow: 'var(--shadow-violet)' }}
+        >
+          <BorderBeam durationSeconds={9} />
+
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(196,181,253,0.1)] pb-5">
+            <div>
+              <div className="text-[22px] font-bold tracking-[-0.02em] text-[#f8f7fc] tabular-slashed">
+                Cadence Music v{release.latestVersionName}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-[#a7a3b8] tabular-slashed">
+                <span>{release.sizeMb} MB</span>
+                {dateLabel && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{dateLabel}</span>
+                  </>
+                )}
+                {status === 'loading' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Checking latest…</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <MagneticButton>
+                <a
+                  href="/download?direct=1"
+                  className="sheen-pill inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1ed760] px-5 text-[14px] font-bold text-black transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
+                >
+                  <Download size={15} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Download APK</span>
+                </a>
+              </MagneticButton>
+              <AppLink
+                href="/download"
+                onNavigate={onNavigate}
+                className="inline-flex min-h-[42px] items-center rounded-full border border-[rgba(196,181,253,0.18)] px-5 text-[14px] font-semibold text-[#f8f7fc] transition-colors hover:bg-[rgba(196,181,253,0.09)]"
+              >
+                Release hub
+              </AppLink>
+            </div>
+          </div>
+
+          <p className="relative z-10 mt-5 text-[14px] leading-[1.6] text-[#c7c2d6]">
+            {release.message}
+          </p>
+
+          <ul className="relative z-10 mt-5 flex flex-col gap-2.5">
+            {changelogItems.map((item) => (
+              <li
+                key={item}
+                className="relative pl-5 text-[14px] leading-[1.55] text-[#a7a3b8]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute left-1 top-[0.62em] h-1.5 w-1.5 rounded-full bg-[#1ed760]"
+                />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </BlurFade>
+    </section>
+  );
+}

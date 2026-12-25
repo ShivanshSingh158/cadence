@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Plus } from 'lucide-react';
+import { FAQ_ITEMS, FOOTER_COLUMNS } from '../data/siteContent';
+import { AppLink } from './AppLink';
+import { CadenceLogo } from './CadenceLogo';
+import { BlurFade } from './ui/BlurFade';
+
+export function FaqSection() {
+  const [openIdx, setOpenIdx] = useState<number | null>(0);
+  const prefersReduced = useReducedMotion();
+
+  return (
+    <section id="faq" aria-labelledby="faq-heading" className="mx-auto max-w-[820px] px-5 py-24 sm:px-6">
+      <BlurFade className="mb-12 text-center">
+        <h2
+          id="faq-heading"
+          className="text-[clamp(30px,4.4vw,46px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]"
+        >
+          Questions, answered plainly
+        </h2>
+      </BlurFade>
+
+      <div className="divide-y divide-[rgba(196,181,253,0.12)] border-y border-[rgba(196,181,253,0.12)]">
+        {FAQ_ITEMS.map((item, idx) => {
+          const isOpen = openIdx === idx;
+          const panelId = `faq-panel-${idx}`;
+          const btnId = `faq-btn-${idx}`;
+          return (
+            <div key={item.q}>
+              <button
+                id={btnId}
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                onClick={() => setOpenIdx(isOpen ? null : idx)}
+                className="flex min-h-[64px] w-full items-center gap-4 py-5 text-left text-[17px] font-semibold text-[#f8f7fc] transition-colors hover:text-[#1ed760]"
+              >
+                <motion.span
+                  animate={{ rotate: isOpen ? 45 : 0 }}
+                  transition={prefersReduced ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="shrink-0 text-[#1ed760]"
+                  aria-hidden="true"
+                >
+                  <Plus size={18} strokeWidth={2.2} />
+                </motion.span>
+                <span>{item.q}</span>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {isOpen && (
+                  <motion.div
+                    id={panelId}
+                    role="region"
+                    aria-labelledby={btnId}
+                    initial={prefersReduced ? { opacity: 1 } : { height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={prefersReduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <p className="pb-6 pl-[34px] text-[15px] leading-[1.6] text-[#a7a3b8]">
+                      {item.a}
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void }) {
+  const year = new Date().getFullYear();
+
+  return (
+    <footer className="border-t border-[rgba(196,181,253,0.08)] bg-[#07060b] py-16">
+      <div className="mx-auto max-w-[1160px] px-5 sm:px-6">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-[1.5fr_repeat(3,1fr)]">
+          <div>
+            <AppLink
+              href="/"
+              onNavigate={onNavigate}
+              className="inline-flex min-h-[44px] items-center gap-2.5 rounded-lg text-[17px] font-bold tracking-[-0.025em] text-[#f8f7fc] transition-colors hover:text-[#c084fc]"
+            >
+              <CadenceLogo size={26} />
+              <span>Cadence Music</span>
+            </AppLink>
+            <p className="mt-3 max-w-[290px] text-[13px] leading-[1.55] text-[#a7a3b8]">
+              A calm, ad-free Android client for music, synced lyrics, and podcasts. Cadence Music does not host any audio files.
+            </p>
+          </div>
+
+          {FOOTER_COLUMNS.map((col) => (
+            <nav key={col.heading} aria-label={col.heading}>
+              <h2 className="mb-4 text-[12px] font-semibold tracking-[0.04em] text-[#a7a3b8]">
+                {col.heading}
+              </h2>
+              <ul className="flex flex-col gap-3">
+                {col.links.map((link) => {
+                  const isExternal = 'external' in link && link.external;
+                  const isRaw = 'raw' in link && link.raw;
+                  if (isExternal || isRaw) {
+                    return (
+                      <li key={link.label}>
+                        <a
+                          href={link.href}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          className="text-[14px] font-medium text-[#f8f7fc] transition-colors hover:text-[#1ed760]"
+                        >
+                          {link.label}
+                        </a>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={link.label}>
+                      <AppLink
+                        href={link.href}
+                        onNavigate={onNavigate}
+                        className="text-[14px] font-medium text-[#f8f7fc] transition-colors hover:text-[#1ed760]"
+                      >
+                        {link.label}
+                      </AppLink>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          ))}
+        </div>
+
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(196,181,253,0.08)] pt-6 text-[12px] text-[#a7a3b8] tabular-slashed">
+          <span>&copy; {year} Cadence Music</span>
+          <span>Android 8.0+ · Ad-free · WCAG 2.2 AA</span>
+          <span>Made by Shivansh</span>
+        </div>
+      </div>
+    </footer>
+  );
+}

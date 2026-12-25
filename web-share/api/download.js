@@ -56,6 +56,7 @@ module.exports = (req, res) => {
   const subhead = escapeHtml(
     manifest.message || 'Direct signed Android release for Cadence Music. Fast, dark, and ad-free.'
   );
+  const currentYear = new Date().getFullYear();
 
   const dotClass = isForced ? 'dot warn' : 'dot';
   const statusLabel = isForced
@@ -106,106 +107,125 @@ module.exports = (req, res) => {
       </div>`
     : '';
 
+  const ogImageUrl = `https://cadenceplay.vercel.app/api/og?badge=ANDROID+RELEASE&title=${encodeURIComponent(
+    `Cadence Music v${manifest.latestVersionName || '1.4.26'}`
+  )}&creator=${encodeURIComponent('Signed APK · SHA-256 verified · Ad-free')}`;
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#07060b" />
   <title>Download Cadence Music v${versionName} | Release Hub</title>
   <meta name="description" content="${subhead}" />
+  <meta property="og:site_name" content="Cadence Music" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Download Cadence Music v${versionName}" />
+  <meta property="og:description" content="${subhead}" />
+  <meta property="og:url" content="https://cadenceplay.vercel.app/download" />
+  <meta property="og:image" content="${ogImageUrl}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Download Cadence Music v${versionName}" />
+  <meta name="twitter:description" content="${subhead}" />
+  <meta name="twitter:image" content="${ogImageUrl}" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .dl-shell {
-      padding: calc(var(--space-8) * 2) 0 calc(var(--space-8) * 3);
+      min-height: calc(100svh - 160px);
+      padding: 48px 0 72px;
       display: grid;
       grid-template-columns: 1fr;
-      gap: calc(var(--space-8) * 1.5);
+      gap: 32px;
       align-items: start;
     }
     .dl-left {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: var(--space-7);
+      gap: 20px;
     }
     .dl-title {
-      font-size: clamp(var(--font-size-4xl), 5vw, 52px);
+      font-size: clamp(32px, 5vw, 52px);
       line-height: 1.05;
       letter-spacing: -0.04em;
       font-weight: 800;
       color: var(--color-text-primary);
     }
     .dl-sub {
-      font-size: var(--font-size-lg);
-      line-height: 1.5;
-      color: var(--color-text-inverse);
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--color-text-muted);
       max-width: 520px;
     }
     .dl-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-4);
-      font-size: var(--font-size-sm);
-      color: var(--color-text-inverse);
-      font-variant-numeric: tabular-nums;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--color-text-muted);
+      font-variant-numeric: slashed-zero tabular-nums;
     }
     .dl-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-5);
-      padding-top: var(--space-2);
+      gap: 12px;
+      padding-top: 4px;
     }
     .dl-steps {
       display: flex;
       flex-direction: column;
-      gap: var(--space-5);
-      padding-top: var(--space-4);
+      gap: 12px;
+      padding-top: 8px;
     }
     .dl-step {
       display: flex;
-      gap: var(--space-5);
-      font-size: var(--font-size-md);
-      color: var(--color-text-inverse);
+      gap: 12px;
+      font-size: 14px;
+      color: var(--color-text-muted);
     }
     .dl-step strong.num {
       color: var(--color-text-secondary);
-      font-variant-numeric: tabular-nums;
+      font-variant-numeric: slashed-zero tabular-nums;
       flex-shrink: 0;
     }
     .dl-card {
       background: var(--color-surface-strong);
-      border: var(--space-1) solid var(--color-hairline);
-      border-radius: calc(var(--radius-xs) * 3);
-      padding: var(--space-8);
+      border: 1px solid var(--color-hairline);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: var(--shadow-neutral);
     }
     .dl-note-group + .dl-note-group {
-      margin-top: var(--space-7);
+      margin-top: 20px;
     }
     .dl-notes-title {
-      font-size: var(--font-size-md);
+      font-size: 15px;
       font-weight: 700;
       color: var(--color-text-primary);
-      margin-bottom: var(--space-6);
+      margin-bottom: 16px;
     }
     .dl-fallback {
-      color: var(--color-text-inverse);
-      font-size: var(--font-size-md);
+      color: var(--color-text-muted);
+      font-size: 14px;
     }
     .dl-sha {
-      margin-top: var(--space-7);
-      padding: var(--space-6) var(--space-7);
-      border-radius: calc(var(--radius-xs) * 2);
+      margin-top: 20px;
+      padding: 16px;
+      border-radius: 12px;
       background: var(--color-surface-base);
-      border: var(--space-1) solid var(--color-hairline-subtle);
+      border: 1px solid var(--color-hairline-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-6);
+      gap: 16px;
       flex-wrap: wrap;
     }
     .dl-sha-text {
@@ -213,25 +233,24 @@ module.exports = (req, res) => {
       flex: 1;
     }
     .dl-sha-label {
-      font-size: var(--font-size-xs);
+      font-size: 12px;
       font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--color-text-inverse);
-      margin-bottom: var(--space-2);
+      letter-spacing: 0.04em;
+      color: var(--color-text-muted);
+      margin-bottom: 4px;
     }
     .dl-sha-code {
       display: block;
-      font-size: var(--font-size-xs);
+      font-size: 12px;
       color: var(--color-text-primary);
-      word-break: break-all;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      overflow-wrap: anywhere;
+      font-variant-numeric: slashed-zero tabular-nums;
     }
     @media (min-width: 860px) {
       .dl-shell {
-        padding: calc(var(--space-8) * 3) 0;
+        padding: 72px 0 80px;
         grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-        gap: calc(var(--space-8) * 2.5);
+        gap: 48px;
       }
     }
   </style>
@@ -239,6 +258,7 @@ module.exports = (req, res) => {
 <body>
   <a href="#download-heading" class="skip-link visually-hidden">Skip to main content</a>
   <div class="scroll-progress" aria-hidden="true"></div>
+  <span class="sr-status" role="status" aria-live="polite" data-live-status></span>
 
   <header class="topbar is-stuck">
     <div class="container topbar-inner">
@@ -282,9 +302,9 @@ module.exports = (req, res) => {
 
   <footer class="site-footer">
     <div class="container">
-      <div class="footer-legal" style="border-top:none;margin-top:0;padding-top:0;">
+      <div class="footer-legal">
+        <span>&copy; <span data-year>${currentYear}</span> Cadence Music</span>
         <span>Android 8.0+ · Signed APK</span>
-        <span>Made with ❤️ by Shivansh</span>
         <a href="/api/version" style="color:var(--color-text-secondary);text-decoration:none;">Version JSON</a>
       </div>
     </div>
