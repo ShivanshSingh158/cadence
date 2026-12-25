@@ -34,6 +34,22 @@
       "destination": "/updates/latest.json"
     },
     {
+      "source": "/watch",
+      "destination": "/api/share?kind=song"
+    },
+    {
+      "source": "/playlist",
+      "destination": "/api/share?kind=playlist"
+    },
+    {
+      "source": "/album/(.*)",
+      "destination": "/api/share?kind=album&slug=$1"
+    },
+    {
+      "source": "/artist/(.*)",
+      "destination": "/api/share?kind=artist&slug=$1"
+    },
+    {
       "source": "/(s|e|p|m)/(.*)",
       "destination": "/api/share?kind=$1&slug=$2"
     },

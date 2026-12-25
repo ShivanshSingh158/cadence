@@ -115,6 +115,14 @@ function normalizeCanonicalSlug(kind, rawSlug) {
 
 function kindMeta(kind, slug) {
   switch (kind) {
+    case 'song':
+      return { badge: 'SONG', fallbackTitle: 'Listen in Cadence Music', cta: 'Play Song in Cadence' };
+    case 'album':
+      return { badge: 'ALBUM', fallbackTitle: 'Album on Cadence Music', cta: 'Open Album in Cadence' };
+    case 'artist':
+      return { badge: 'ARTIST', fallbackTitle: 'Artist on Cadence Music', cta: 'Open Artist in Cadence' };
+    case 'playlist':
+      return { badge: 'PLAYLIST', fallbackTitle: 'Playlist on Cadence Music', cta: 'Open Playlist in Cadence' };
     case 'p':
       return { badge: 'SHARED PLAYLIST', fallbackTitle: 'Curated Cadence Playlist', cta: 'Open Playlist in Cadence' };
     case 'e':
@@ -139,7 +147,12 @@ module.exports = async (req, res) => {
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
   const kind = (reqUrl.searchParams.get('kind') || '').toLowerCase();
-  const rawSlug = decodeURIComponent(reqUrl.searchParams.get('slug') || '');
+  const rawSlug = decodeURIComponent(
+    reqUrl.searchParams.get('slug') ||
+      (kind === 'song' ? reqUrl.searchParams.get('v') : '') ||
+      (kind === 'playlist' ? reqUrl.searchParams.get('list') : '') ||
+      ''
+  );
   const ti = reqUrl.searchParams.get('ti') || '';
   const creatorParam = reqUrl.searchParams.get('c') || '';
   const imgParam = reqUrl.searchParams.get('img') || '';
@@ -220,17 +233,20 @@ module.exports = async (req, res) => {
     }
   }
 
-  if ((kind === 'e' || kind === 's') && (resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:'))) {
+  if ((kind === 'song' || kind === 'e' || kind === 's') && rawSlug) {
     const rawVid = resolvedSlug.replace(/^ytv:/, '').replace(/^ytc_ep:/, '').split(':')[0];
-    if (!imageUrl && rawVid) {
-      imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
-    }
-    if ((!title || !creator) && rawVid) {
-      const oe = await fetchYoutubeOembed(rawVid);
-      if (oe) {
-        title = title || oe.title || '';
-        creator = creator || oe.author_name || '';
-        imageUrl = imageUrl || oe.thumbnail_url || '';
+    const isYtId = kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:');
+    if (isYtId && rawVid) {
+      if (!imageUrl) {
+        imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
+      }
+      if (!title || !creator) {
+        const oe = await fetchYoutubeOembed(rawVid);
+        if (oe) {
+          title = title || oe.title || '';
+          creator = creator || oe.author_name || '';
+          imageUrl = imageUrl || oe.thumbnail_url || '';
+        }
       }
     }
   }
@@ -290,16 +306,22 @@ module.exports = async (req, res) => {
   cleanedSearchParams.delete('slug');
   const querySuffix = cleanedSearchParams.toString() ? `?${cleanedSearchParams.toString()}` : '';
   const safeSlugPath = rawSlug.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  const canonicalUrl = kind
-    ? `${proto}://${host}/${kind}/${safeSlugPath}${querySuffix}`
-    : `${proto}://${host}/`;
+  const isMusicKind = kind === 'song' || kind === 'album' || kind === 'artist' || kind === 'playlist';
+  const canonicalUrl = (() => {
+    if (kind === 'song') return `${proto}://${host}/watch?v=${encodeURIComponent(rawSlug)}${querySuffix ? `&${querySuffix.slice(1)}` : ''}`;
+    if (kind === 'playlist') return `${proto}://${host}/playlist?list=${encodeURIComponent(rawSlug)}`;
+    if (kind === 'album' || kind === 'artist') return `${proto}://${host}/${kind}/${safeSlugPath}`;
+    if (kind) return `${proto}://${host}/${kind}/${safeSlugPath}${querySuffix}`;
+    return `${proto}://${host}/`;
+  })();
 
   const customSchemeUrl = kind
     ? `oshostream://open/${kind}/${safeSlugPath}${querySuffix}`
     : `oshostream://resume`;
-  const intentUrl = kind
-    ? `intent://${host}/${kind}/${safeSlugPath}${querySuffix}#Intent;scheme=https;package=com.oshostream.app;end`
-    : `intent://resume#Intent;scheme=oshostream;package=com.oshostream.app;end`;
+  const targetPkg = isMusicKind ? 'com.oshostream.music' : 'com.oshostream.app';
+  const intentUrl = canonicalUrl.startsWith('https://')
+    ? `intent://${canonicalUrl.slice('https://'.length)}#Intent;scheme=https;package=${targetPkg};end`
+    : `intent://resume#Intent;scheme=oshostream;package=${targetPkg};end`;
 
   const ogParams = new URLSearchParams();
   if (title) ogParams.set('title', title);
