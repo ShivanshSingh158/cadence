@@ -66,7 +66,7 @@ function sanitizeOgImageUrl(rawUrl) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
@@ -103,8 +103,8 @@ module.exports = async (req, res) => {
     }
   }
 
-  title = (title || 'Cadence — Spoken Audio').slice(0, 88);
-  creator = (creator || 'Long-form discourses, audiobooks & podcasts').slice(0, 60);
+  title = (title || 'Cadence Music').slice(0, 88);
+  creator = (creator || 'Music, Canvas, synced lyrics & podcasts').slice(0, 60);
   badge = badge.toUpperCase().slice(0, 22);
 
   try {
@@ -122,8 +122,8 @@ module.exports = async (req, res) => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '54px 62px',
-          background: 'linear-gradient(145deg, #173430 0%, #0e1315 54%, #090b0c 100%)',
-          color: '#f3f6f8',
+          background: 'linear-gradient(145deg, #13251a 0%, #0b0b0e 56%, #09090b 100%)',
+          color: '#f4f4f5',
           fontFamily: 'sans-serif'
         }
       },
@@ -145,11 +145,11 @@ module.exports = async (req, res) => {
               gap: '12px',
               fontSize: '24px',
               fontWeight: 700,
-              letterSpacing: '3px',
-              color: '#5eead4'
+              letterSpacing: '2.5px',
+              color: '#1db954'
             }
           },
-          'CADENCE'
+          'CADENCE MUSIC'
         ),
         el(
           'div',
@@ -274,8 +274,8 @@ module.exports = async (req, res) => {
             color: '#8f9ca4'
           }
         },
-        el('span', null, 'Open directly in Cadence'),
-        el('span', { style: { color: '#5eead4' } }, host)
+        el('span', null, 'Open directly in Cadence Music'),
+        el('span', { style: { color: '#1db954' } }, host)
       )
     );
 

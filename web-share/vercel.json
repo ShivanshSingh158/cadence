@@ -26,6 +26,18 @@
       "destination": "/api/download"
     },
     {
+      "source": "/changelog",
+      "destination": "/api/download"
+    },
+    {
+      "source": "/styles.css",
+      "destination": "/styles.css"
+    },
+    {
+      "source": "/app.js",
+      "destination": "/app.js"
+    },
+    {
       "source": "/icon.svg",
       "destination": "/icon.svg"
     },
@@ -55,7 +67,7 @@
     },
     {
       "source": "/",
-      "destination": "/api/download"
+      "destination": "/index.html"
     }
   ],
   "headers": [
@@ -82,6 +94,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=86400, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(styles\\.css|app\\.js)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300, stale-while-revalidate=3600"
         }
       ]
     },

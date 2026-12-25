@@ -116,33 +116,33 @@ function normalizeCanonicalSlug(kind, rawSlug) {
 function kindMeta(kind, slug) {
   switch (kind) {
     case 'song':
-      return { badge: 'SONG', fallbackTitle: 'Listen in Cadence Music', cta: 'Play Song in Cadence' };
+      return { badge: 'SONG', fallbackTitle: 'Listen in Cadence Music', cta: 'Play in Cadence Music' };
     case 'album':
-      return { badge: 'ALBUM', fallbackTitle: 'Album on Cadence Music', cta: 'Open Album in Cadence' };
+      return { badge: 'ALBUM', fallbackTitle: 'Album on Cadence Music', cta: 'Open Album in Cadence Music' };
     case 'artist':
-      return { badge: 'ARTIST', fallbackTitle: 'Artist on Cadence Music', cta: 'Open Artist in Cadence' };
+      return { badge: 'ARTIST', fallbackTitle: 'Artist on Cadence Music', cta: 'Open Artist in Cadence Music' };
     case 'playlist':
-      return { badge: 'PLAYLIST', fallbackTitle: 'Playlist on Cadence Music', cta: 'Open Playlist in Cadence' };
+      return { badge: 'PLAYLIST', fallbackTitle: 'Playlist on Cadence Music', cta: 'Open Playlist in Cadence Music' };
     case 'p':
       return { badge: 'SHARED PLAYLIST', fallbackTitle: 'Curated Cadence Playlist', cta: 'Open Playlist in Cadence' };
     case 'e':
-      return { badge: 'SPOKEN TALK', fallbackTitle: 'Listen in Cadence', cta: 'Play Episode in Cadence' };
+      return { badge: 'EPISODE', fallbackTitle: 'Podcast Episode on Cadence', cta: 'Play Episode in Cadence' };
     case 'm':
-      return { badge: 'CURATED MIX', fallbackTitle: 'Personalized Mix', cta: 'Open Mix in Cadence' };
+      return { badge: 'CURATED MIX', fallbackTitle: 'Personalized Mix', cta: 'Open Mix in Cadence Music' };
     case 's': {
       const isChannel = slug.startsWith('ytch:') || slug.startsWith('ch/');
       const isBook = slug.startsWith('yts:') || slug.startsWith('rss:');
-      if (isChannel) return { badge: 'CHANNEL', fallbackTitle: 'Podcast & Creator', cta: 'Open Channel in Cadence' };
+      if (isChannel) return { badge: 'PODCAST', fallbackTitle: 'Podcast & Creator', cta: 'Open Podcast in Cadence' };
       if (isBook) return { badge: 'AUDIOBOOK', fallbackTitle: 'Audiobook Series', cta: 'Open in Cadence' };
-      return { badge: 'SERIES', fallbackTitle: 'Spoken Series', cta: 'Open Series in Cadence' };
+      return { badge: 'SERIES', fallbackTitle: 'Podcast Series', cta: 'Open Series in Cadence' };
     }
     default:
-      return { badge: 'CADENCE', fallbackTitle: 'Cadence — Spoken Audio', cta: 'Open Cadence App' };
+      return { badge: 'CADENCE MUSIC', fallbackTitle: 'Cadence Music', cta: 'Open Cadence Music' };
   }
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
@@ -168,7 +168,7 @@ module.exports = async (req, res) => {
   let title = ti;
   let creator = creatorParam;
   let imageUrl = imgParam;
-  let description = 'Open directly in Cadence for distraction-free spoken audio, chapters, transcripts, and offline listening.';
+  let description = 'Open directly in Cadence Music for ad-free streaming, Canvas, synced lyrics, podcasts, and offline playback.';
   let tracks = [];
 
   // 1. Check unified short-links registry first when rawSlug looks like a short code
@@ -382,8 +382,8 @@ module.exports = async (req, res) => {
       margin: 0;
       min-height: 100vh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at 20% 0%, #173430 0%, #0b0c0c 58%);
-      color: #f3f7f8;
+    background: #09090b;
+      color: #f4f4f5;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -392,48 +392,48 @@ module.exports = async (req, res) => {
     .card {
       width: 100%;
       max-width: 420px;
-      background: #121517;
-      border: 1px solid rgba(255,255,255,0.08);
+      background: #111114;
+      border: 1px solid rgba(255,255,255,0.09);
       border-radius: 24px;
       padding: 22px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.58);
+      box-shadow: 0 28px 70px rgba(0,0,0,0.65);
     }
     .brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-    .brand-name { font-size: 13px; font-weight: 800; letter-spacing: 1.4px; color: #5eead4; }
-    .badge { font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; color: #b4c0c7; background: rgba(255,255,255,0.07); padding: 4px 10px; border-radius: 999px; }
-    .art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; margin-bottom: 16px; background: #1c2224; display: block; }
+    .brand-name { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #1db954; text-decoration: none; }
+    .badge { font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; color: #a1a1aa; background: rgba(255,255,255,0.07); padding: 4px 10px; border-radius: 999px; }
+    .art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; margin-bottom: 16px; background: #18181b; display: block; }
     h1 { font-size: 21px; line-height: 1.24; margin: 0 0 8px 0; color: #ffffff; letter-spacing: -0.3px; }
-    .sub { color: #9ba5ab; font-size: 14px; line-height: 1.45; margin: 0 0 14px 0; }
-    .time-pill { display: inline-block; margin-bottom: 14px; font-size: 12px; font-weight: 700; color: #071412; background: #5eead4; padding: 5px 11px; border-radius: 999px; }
+    .sub { color: #a1a1aa; font-size: 14px; line-height: 1.45; margin: 0 0 14px 0; }
+    .time-pill { display: inline-block; margin-bottom: 14px; font-size: 12px; font-weight: 700; color: #05140a; background: #1db954; padding: 5px 11px; border-radius: 999px; }
     .tracks { background: rgba(255,255,255,0.03); border-radius: 14px; padding: 12px; margin-bottom: 18px; }
-    .tracks-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: #7d8990; margin-bottom: 8px; }
+    .tracks-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: #71717a; margin-bottom: 8px; }
     .track-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
     .track-row:last-child { border-bottom: none; }
-    .idx { width: 18px; font-size: 12px; color: #5eead4; font-weight: 700; text-align: center; }
+    .idx { width: 18px; font-size: 12px; color: #1db954; font-weight: 700; text-align: center; }
     .tmeta { min-width: 0; flex: 1; }
     .ttitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tsub { font-size: 11.5px; color: #8c969c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .more-tracks { font-size: 12px; color: #5eead4; padding-top: 6px; font-weight: 600; }
-    .btn { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 16px; border-radius: 999px; background: #ffffff; color: #0b0c0c; margin-bottom: 10px; }
-    .btn-sec { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 600; font-size: 13.5px; padding: 11px 16px; border-radius: 999px; background: #1b2022; color: #e4ecef; }
-    .foot { margin-top: 14px; text-align: center; font-size: 12px; color: #707b82; }
+    .tsub { font-size: 11.5px; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .more-tracks { font-size: 12px; color: #1db954; padding-top: 6px; font-weight: 600; }
+    .btn { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 16px; border-radius: 999px; background: #ffffff; color: #09090b; margin-bottom: 10px; }
+    .btn-sec { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 600; font-size: 13.5px; padding: 11px 16px; border-radius: 999px; background: rgba(255,255,255,0.07); color: #f4f4f5; }
+    .foot { margin-top: 14px; text-align: center; font-size: 12px; color: #71717a; }
   </style>
 </head>
 <body>
   <main class="card">
     <div class="brand">
-      <span class="brand-name">CADENCE</span>
+      <a class="brand-name" href="/">CADENCE MUSIC</a>
       <span class="badge">${escapeHtml(meta.badge)}</span>
     </div>
     ${imageUrl ? `<img class="art" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(title)}" />` : ''}
     <h1>${escapeHtml(title)}</h1>
-    ${creator ? `<div class="sub" style="color:#d2dde2;font-weight:600;margin-bottom:6px;">${escapeHtml(creator)}</div>` : ''}
+    ${creator ? `<div class="sub" style="color:#e4e4e7;font-weight:600;margin-bottom:6px;">${escapeHtml(creator)}</div>` : ''}
     ${timeChip ? `<div class="time-pill">${escapeHtml(timeChip)}</div>` : ''}
     <p class="sub">${escapeHtml(description)}</p>
     ${trackListHtml}
     <a class="btn" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
-    <a class="btn-sec" href="${escapeHtml(customSchemeUrl)}">Launch via Cadence App Scheme</a>
-    <div class="foot">Tap Open above on Android to jump straight into playback.<br /><a href="/download" style="color:#5eead4;text-decoration:none;font-weight:600;display:inline-block;margin-top:8px;">Don't have Cadence? Download APK →</a></div>
+    <a class="btn-sec" href="/download">Download Cadence Music APK</a>
+    <div class="foot">Tap Open above on Android to jump straight into playback.<br /><a href="/" style="color:#1db954;text-decoration:none;font-weight:600;display:inline-block;margin-top:8px;">Explore Cadence Music →</a></div>
   </main>
 </body>
 </html>`;

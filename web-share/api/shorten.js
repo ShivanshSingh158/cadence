@@ -9,10 +9,13 @@ const SUPABASE_KEY =
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const DIGITS = '23456789';
 
-function deterministicCode(kind, slug) {
+function deterministicCode(kind, slug, idempotencyKey = '') {
+  const seed = idempotencyKey
+    ? `cadence_sl_idem:${kind}:${idempotencyKey}`
+    : `cadence_sl:${kind}:${slug.trim()}`;
   const hash = crypto
     .createHash('sha256')
-    .update(`cadence_sl:${kind}:${slug.trim()}`)
+    .update(seed)
     .digest();
   let out = '';
   for (let i = 0; i < 8; i++) {
@@ -57,10 +60,11 @@ module.exports = async (req, res) => {
     return;
   }
 
+  const idempotencyKey = String(req.headers['idempotency-key'] || '').trim().slice(0, 128);
   const requestedCode = String(payload.preferredCode || '').trim().toLowerCase();
   const shortCode = /^[a-z0-9]{6,16}$/.test(requestedCode)
     ? requestedCode
-    : deterministicCode(kind, slug);
+    : deterministicCode(kind, slug, idempotencyKey);
 
   const row = {
     short_code: shortCode,
@@ -97,7 +101,7 @@ module.exports = async (req, res) => {
       return;
     }
 
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
     const proto = req.headers['x-forwarded-proto'] || 'https';
     res.status(200).json({
       shortCode,
