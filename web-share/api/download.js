@@ -116,7 +116,7 @@ module.exports = (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#09070a" />
+  <meta name="theme-color" content="#07060b" />
   <title>Download Cadence Music v${versionName} | Release Hub</title>
   <meta name="description" content="${subhead}" />
   <meta property="og:site_name" content="Cadence Music" />

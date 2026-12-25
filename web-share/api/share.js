@@ -359,7 +359,7 @@ module.exports = async (req, res) => {
       </div>`
     : '';
 
-  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><defs><linearGradient id="pw-t" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#f472b6"/><stop offset="100%" stop-color="#fb923c"/></linearGradient><linearGradient id="pw-b" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#fb923c"/><stop offset="100%" stop-color="#fda4af"/></linearGradient></defs><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="url(#pw-t)"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="url(#pw-b)"/></svg>`;
+  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#A855F7"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#C084FC"/></svg>`;
   const artClass = kind === 'artist' ? 'art art-round' : (kind === 'song' || kind === 'e' ? 'art art-wide' : 'art art-square');
 
   const html = `<!doctype html>
@@ -367,7 +367,7 @@ module.exports = async (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#09070a" />
+  <meta name="theme-color" content="#07060b" />
   <title>${escapeHtml(title)} — Cadence Music</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <meta property="og:site_name" content="Cadence Music" />
@@ -383,19 +383,19 @@ module.exports = async (req, res) => {
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #09070a;
-      --card: rgba(17, 13, 19, 0.82);
-      --line: rgba(248, 224, 236, 0.14);
-      --line-soft: rgba(248, 224, 236, 0.08);
-      --ink: #f8f4f6;
-      --muted: #9a8f98;
-      --rose: #f472b6;
-      --copper: #fb923c;
-      --grad: linear-gradient(110deg, #f472b6 0%, #fb7185 48%, #fb923c 100%);
+      --bg: #07060b;
+      --card: rgba(17, 16, 24, 0.78);
+      --line: rgba(196, 181, 253, 0.16);
+      --line-soft: rgba(196, 181, 253, 0.09);
+      --ink: #f8f7fc;
+      --muted: #a7a3b8;
+      --accent: #2dd4bf;
+      --violet: #a855f7;
+      --lavender: #c084fc;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { background: var(--bg); }
@@ -418,88 +418,263 @@ module.exports = async (req, res) => {
       top: 12px;
       left: 12px;
       z-index: 50;
-      background: var(--rose);
-      color: #09070a;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      font-weight: 600;
+      background: var(--accent);
+      color: #000;
+      font-size: 14px;
+      font-weight: 700;
       padding: 10px 16px;
-      border-radius: 6px;
+      border-radius: 9999px;
       text-decoration: none;
       transform: translateY(-220%);
     }
     .skip-link:focus-visible { transform: translateY(0); outline: 3px solid #fff; outline-offset: 2px; }
-    :where(a, button):focus-visible { outline: 3px solid var(--rose); outline-offset: 3px; }
-    .sr-status { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .ambient-bg { position: fixed; inset: -40px; z-index: 0; overflow: hidden; pointer-events: none; }
+    :where(a, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .sr-status {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .ambient-bg {
+      position: fixed;
+      inset: -40px;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
     .ambient-bg img {
-      width: 100%; height: 100%; object-fit: cover;
-      filter: blur(60px) saturate(1.25); opacity: 0.3; transform: scale(1.18);
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: blur(56px) saturate(1.35);
+      opacity: 0.34;
+      transform: scale(1.16);
     }
     .ambient-fallback {
-      width: 100%; height: 100%;
+      width: 100%;
+      height: 100%;
       background:
-        radial-gradient(circle at 24% 26%, rgba(244, 114, 182, 0.2), transparent 52%),
-        radial-gradient(circle at 78% 72%, rgba(251, 146, 60, 0.14), transparent 50%),
+        radial-gradient(circle at 24% 24%, rgba(168, 85, 247, 0.28), transparent 52%),
+        radial-gradient(circle at 78% 72%, rgba(45, 212, 191, 0.16), transparent 50%),
         var(--bg);
     }
     .ambient-scrim {
-      position: absolute; inset: 0;
-      background: linear-gradient(180deg, rgba(9,7,10,0.42) 0%, rgba(9,7,10,0.68) 48%, rgba(9,7,10,0.9) 82%, #09070a 100%);
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(7, 6, 11, 0.38) 0%,
+        rgba(7, 6, 11, 0.62) 48%,
+        rgba(7, 6, 11, 0.88) 82%,
+        #07060b 100%
+      );
     }
     .card {
-      position: relative; z-index: 1; width: 100%; max-width: 432px;
-      background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px;
-      backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
-      box-shadow: 0 32px 80px rgba(12, 4, 14, 0.72);
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 430px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 22px;
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      box-shadow: 0 32px 80px rgba(7, 6, 11, 0.72);
     }
-    .brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
-    .brand-link { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
-    .kind-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--rose); }
-    .art-wrap { position: relative; margin-bottom: 18px; display: flex; justify-content: center; }
-    .art { display: block; object-fit: cover; background: #18121b; border: 1px solid var(--line); box-shadow: 0 20px 44px rgba(12, 4, 14, 0.58); }
-    .art-wide { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; }
-    .art-square { width: 100%; max-width: 280px; aspect-ratio: 1 / 1; border-radius: 12px; }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--ink);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .kind-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .art-wrap {
+      position: relative;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: center;
+    }
+    .art {
+      display: block;
+      object-fit: cover;
+      background: #171521;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 44px rgba(10, 6, 28, 0.55);
+    }
+    .art-wide { width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; }
+    .art-square { width: 100%; max-width: 280px; aspect-ratio: 1 / 1; border-radius: 18px; }
     .art-round { width: 196px; height: 196px; border-radius: 9999px; }
-    h1 { font-size: clamp(22px, 5vw, 27px); font-weight: 800; line-height: 1.15; letter-spacing: -0.03em; color: #fff; margin-bottom: 6px; overflow-wrap: break-word; }
-    .creator { font-size: 14.5px; font-weight: 600; color: #cfc5cc; margin-bottom: 10px; }
-    .time-chip { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; color: var(--copper); font-variant-numeric: slashed-zero tabular-nums; }
-    .time-chip::before { content: ''; width: 5px; height: 5px; border-radius: 9999px; background: var(--copper); }
-    .desc { font-size: 14px; line-height: 1.58; color: var(--muted); margin-bottom: 18px; }
-    .tracks { background: rgba(9,7,10,0.48); border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; margin-bottom: 18px; }
-    .tracks-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
-    .track-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    h1 {
+      font-size: clamp(22px, 5.2vw, 26px);
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      margin-bottom: 6px;
+      overflow-wrap: break-word;
+    }
+    .creator {
+      font-size: 15px;
+      font-weight: 600;
+      color: #e6e2f2;
+      margin-bottom: 10px;
+    }
+    .time-chip {
+      display: inline-flex;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #000000;
+      background: var(--accent);
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-variant-numeric: slashed-zero tabular-nums;
+    }
+    .desc {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .tracks {
+      background: rgba(7, 6, 11, 0.42);
+      border: 1px solid var(--line-soft);
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .tracks-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-variant-numeric: slashed-zero tabular-nums;
+    }
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
     .track-row:last-child { border-bottom: none; }
-    .idx { width: 20px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 500; color: var(--rose); text-align: center; flex-shrink: 0; font-variant-numeric: slashed-zero tabular-nums; }
+    .idx {
+      width: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      text-align: center;
+      font-variant-numeric: slashed-zero tabular-nums;
+      flex-shrink: 0;
+    }
     .tmeta { min-width: 0; flex: 1; }
-    .ttitle { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tsub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .more-tracks { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--copper); padding-top: 8px; }
+    .ttitle {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tsub {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .more-tracks {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      padding-top: 8px;
+    }
     .btn-primary {
-      display: flex; align-items: center; justify-content: center; gap: 9px;
-      width: 100%; min-height: 48px; border-radius: 8px;
-      background: var(--grad); color: #09070a; text-decoration: none;
-      font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 600;
-      letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 50px;
+      border-radius: 9999px;
+      background: var(--accent);
+      color: #000000;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 800;
+      margin-bottom: 10px;
       transition: transform 150ms ease, filter 150ms ease;
     }
     .btn-primary:hover { filter: brightness(1.06); }
     .btn-primary:active { transform: scale(0.98); }
-    .sec-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .sec-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
     .btn-sec {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      width: 100%; min-height: 42px; border-radius: 8px;
-      border: 1px solid var(--line); background: transparent; color: var(--ink);
-      font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 500;
-      letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      min-height: 44px;
+      border-radius: 9999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
       transition: background 150ms ease, border-color 150ms ease;
     }
-    .btn-sec:hover { background: rgba(244,114,182,0.08); border-color: rgba(244,114,182,0.36); }
-    .foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); text-align: center; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
-    .foot-links { margin-top: 10px; display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
-    .foot-links a { color: var(--rose); text-decoration: none; }
-    .foot-links a.muted-link { color: var(--copper); }
-    @media (prefers-reduced-motion: reduce) { .btn-primary, .btn-sec { transition: none; } }
+    .btn-sec:hover { background: rgba(196, 181, 253, 0.1); border-color: rgba(196, 181, 253, 0.28); }
+    .foot {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line-soft);
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .foot-links {
+      margin-top: 8px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .foot-links a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .foot-links a.muted-link { color: var(--lavender); }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-primary, .btn-sec { transition: none; }
+    }
   </style>
 </head>
 <body>
@@ -517,7 +692,7 @@ module.exports = async (req, res) => {
         ${playWaveSvg}
         <span>Cadence Music</span>
       </a>
-      <span class="kind-label">${escapeHtml(meta.badge)}</span>
+      <span class="kind-label">${escapeHtml(meta.badge.charAt(0) + meta.badge.slice(1).toLowerCase())}</span>
     </div>
 
     ${imageUrl ? `<div class="art-wrap"><img class="${artClass}" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(title)}" /></div>` : ''}
@@ -529,17 +704,17 @@ module.exports = async (req, res) => {
 
     ${trackListHtml}
 
-    <a class="btn-primary" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)} →</a>
+    <a class="btn-primary" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
     <div class="sec-row">
       <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">Copy link</button>
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
 
     <div class="foot">
-      Tap Play on Android to jump straight into Cadence Music.
+      Tap Play on Android to open straight inside Cadence Music.
       <div class="foot-links">
-        <a href="/verify" class="muted-link">Link help →</a>
-        <a href="/">Explore site →</a>
+        <a href="/verify" class="muted-link">Link not opening?</a>
+        <a href="/">Explore Cadence Music →</a>
       </div>
     </div>
   </main>

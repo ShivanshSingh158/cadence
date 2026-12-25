@@ -1,20 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
-  <defs>
-    <linearGradient id="cadence-rc-top" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f472b6" />
-      <stop offset="100%" stop-color="#fb923c" />
-    </linearGradient>
-    <linearGradient id="cadence-rc-bot" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#fb923c" />
-      <stop offset="100%" stop-color="#fda4af" />
-    </linearGradient>
-  </defs>
   <path
     d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z"
-    fill="url(#cadence-rc-top)"
+    fill="#A855F7"
   />
   <path
     d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z"
-    fill="url(#cadence-rc-bot)"
+    fill="#C084FC"
   />
 </svg>

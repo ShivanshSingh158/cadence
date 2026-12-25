@@ -1,25 +1,22 @@
 import { useRef } from 'react';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
-import { useMotionPlayback } from '../../context/MotionPlaybackContext';
-import { VERIFIED_RELEASES, type ReleaseManifest } from '../../data/siteContent';
-import { formatReleaseDate } from '../../hooks/useReleaseManifest';
-import { AppLink } from '../AppLink';
+import { useMotionPlayback } from '../context/MotionPlaybackContext';
+import { VERIFIED_RELEASES, type ReleaseManifest } from '../data/siteContent';
+import { formatReleaseDate } from '../hooks/useReleaseManifest';
+import { AppLink } from './AppLink';
+import { MaskReveal } from './ui/MaskReveal';
 
-interface ReleaseTimelineChapterProps {
+interface ReleaseTimelineProps {
   release: ReleaseManifest;
   onNavigate: (href: string) => void;
 }
 
-export function ReleaseTimelineChapter({
-  release,
-  onNavigate,
-}: ReleaseTimelineChapterProps) {
+export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const mobileRef = useRef<HTMLDivElement>(null);
   const { prefersReduced } = useMotionPlayback();
 
-  // Merge latest live version into the final node
   const items = VERIFIED_RELEASES.map((item, idx) =>
     idx === VERIFIED_RELEASES.length - 1
       ? {
@@ -32,15 +29,13 @@ export function ReleaseTimelineChapter({
       : item
   );
 
-  // Desktop pinned horizontal scroll
   const { scrollYProgress } = useScroll({
     target: trackRef,
     offset: ['start start', 'end end'],
   });
-  const x = useTransform(scrollYProgress, [0, 1], ['0%', '-58%']);
+  const x = useTransform(scrollYProgress, [0, 1], ['0%', '-56%']);
   const lineScale = useTransform(scrollYProgress, [0, 1], [0, 1]);
 
-  // Mobile vertical scroll-drawn line
   const { scrollYProgress: mobileProgress } = useScroll({
     target: mobileRef,
     offset: ['start 75%', 'end 65%'],
@@ -52,7 +47,7 @@ export function ReleaseTimelineChapter({
       {/* Desktop pinned horizontal scroll timeline */}
       <div
         ref={trackRef}
-        className={`relative hidden lg:block ${prefersReduced ? 'py-24' : 'h-[260vh]'}`}
+        className={`relative hidden lg:block ${prefersReduced ? 'py-24' : 'h-[240vh]'}`}
       >
         <div
           className={`${
@@ -61,24 +56,25 @@ export function ReleaseTimelineChapter({
               : 'sticky top-0 flex h-[100svh] flex-col justify-center overflow-hidden'
           }`}
         >
-          <div className="mx-auto mb-12 flex w-full max-w-[1160px] items-end justify-between px-8">
+          <div className="mx-auto mb-12 flex w-full max-w-[1160px] items-end justify-between px-6">
             <div>
-              <div className="font-mono text-[11.5px] font-medium tracking-[0.14em] text-[var(--ink-muted)] uppercase">
-                04 / RELEASES
-              </div>
-              <h2 className="mt-3 text-[clamp(30px,4.2vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[var(--ink-primary)]">
-                Built in the open, update by update.
+              <p className="text-[13px] font-semibold text-[#c084fc]">Release history</p>
+              <h2 className="mt-2.5 text-[clamp(30px,4.2vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]">
+                <MaskReveal
+                  inView
+                  lines={[{ text: 'Built in the open, update by update.', accent: true }]}
+                />
               </h2>
             </div>
 
             <AppLink
               href="/changelog"
               onNavigate={onNavigate}
-              className="group inline-flex items-center gap-2 font-mono text-[11.5px] font-medium tracking-[0.1em] text-[var(--accent-rose)] uppercase hover:text-[var(--ink-primary)]"
+              className="group inline-flex items-center gap-2 text-[14px] font-semibold text-[#2dd4bf] hover:text-[#f8f7fc]"
             >
               <span>Full changelog</span>
               <ArrowRight
-                size={14}
+                size={15}
                 className="transition-transform group-hover:translate-x-1"
                 aria-hidden="true"
               />
@@ -92,10 +88,9 @@ export function ReleaseTimelineChapter({
                 prefersReduced ? 'flex-wrap' : ''
               }`}
             >
-              {/* Horizontal track spine behind nodes */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[var(--line-subtle)]"
+                className="pointer-events-none absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 bg-[rgba(196,181,253,0.12)]"
               >
                 <motion.div
                   className="h-full origin-left"
@@ -111,47 +106,44 @@ export function ReleaseTimelineChapter({
                 return (
                   <div
                     key={rel.version}
-                    className="relative flex h-[420px] w-[320px] shrink-0 flex-col justify-center"
+                    className="relative flex h-[400px] w-[320px] shrink-0 flex-col justify-center"
                   >
-                    {/* Glowing timeline node */}
                     <span
                       aria-hidden="true"
                       className={`absolute left-8 top-1/2 z-10 h-3 w-3 -translate-y-1/2 rounded-full ${
                         rel.live
-                          ? 'bg-[var(--accent-rose)] shadow-[0_0_20px_rgba(244,114,182,0.9)]'
-                          : 'border border-[var(--accent-copper)] bg-[#09070a]'
+                          ? 'bg-[#2dd4bf] shadow-[0_0_20px_rgba(45,212,191,0.9)]'
+                          : 'border-2 border-[#a855f7] bg-[#07060b]'
                       }`}
                     />
-
-                    {/* Vertical connector stem */}
                     <span
                       aria-hidden="true"
-                      className={`absolute left-[37px] w-px bg-[var(--line-default)] ${
+                      className={`absolute left-[37px] w-px bg-[rgba(196,181,253,0.2)] ${
                         top ? 'bottom-1/2 h-8' : 'top-1/2 h-8'
                       }`}
                     />
 
                     <article
-                      className={`group rounded-[14px] border bg-[var(--bg-elevated)] p-6 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[var(--line-strong)] ${
-                        top ? 'mb-[196px]' : 'mt-[196px]'
+                      className={`group rounded-[20px] border bg-[#111018]/92 p-6 backdrop-blur-md transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[rgba(45,212,191,0.4)] ${
+                        top ? 'mb-[188px]' : 'mt-[188px]'
                       } ${
                         rel.live
-                          ? 'border-[var(--line-strong)] shadow-[0_18px_44px_rgba(244,114,182,0.14)]'
-                          : 'border-[var(--line-subtle)]'
+                          ? 'border-[rgba(45,212,191,0.45)] shadow-[0_18px_44px_rgba(45,212,191,0.14)]'
+                          : 'border-[rgba(196,181,253,0.14)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-slashed">
-                        <span className={rel.live ? 'text-[var(--accent-rose)]' : 'text-[var(--accent-copper)]'}>
+                      <div className="flex items-center justify-between gap-2 text-[12px] font-semibold tabular-slashed">
+                        <span className={rel.live ? 'text-[#2dd4bf]' : 'text-[#c084fc]'}>
                           v{rel.version}
                         </span>
-                        <span className="text-[var(--ink-muted)]">
+                        <span className="text-[#a7a3b8]">
                           {rel.date} · {rel.tag}
                         </span>
                       </div>
-                      <h3 className="mt-3 text-[17px] font-bold text-[var(--ink-primary)]">
+                      <h3 className="mt-2.5 text-[18px] font-bold text-[#f8f7fc]">
                         Build {rel.build}
                       </h3>
-                      <p className="mt-2 text-[13.5px] leading-[1.55] text-[var(--ink-muted)]">
+                      <p className="mt-1.5 text-[13.5px] leading-[1.55] text-[#a7a3b8]">
                         {rel.note}
                       </p>
                     </article>
@@ -163,16 +155,14 @@ export function ReleaseTimelineChapter({
         </div>
       </div>
 
-      {/* Mobile / Tablet clean vertical timeline */}
+      {/* Mobile / Tablet vertical timeline */}
       <div
         ref={mobileRef}
-        className="mx-auto w-full max-w-[1160px] px-5 py-20 sm:px-8 lg:hidden"
+        className="mx-auto w-full max-w-[1160px] px-5 py-20 sm:px-6 lg:hidden"
       >
         <div className="mb-12">
-          <div className="font-mono text-[11.5px] font-medium tracking-[0.14em] text-[var(--ink-muted)] uppercase">
-            04 / RELEASES
-          </div>
-          <h2 className="mt-3 text-[clamp(28px,6vw,44px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[var(--ink-primary)]">
+          <p className="text-[13px] font-semibold text-[#c084fc]">Release history</p>
+          <h2 className="mt-2.5 text-[clamp(28px,6vw,44px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#f8f7fc]">
             Built in the open, update by update.
           </h2>
         </div>
@@ -180,7 +170,7 @@ export function ReleaseTimelineChapter({
         <div className="relative pl-8">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-2 left-[5px] top-2 w-px bg-[var(--line-subtle)]"
+            className="pointer-events-none absolute bottom-2 left-[5px] top-2 w-[2px] bg-[rgba(196,181,253,0.12)]"
           >
             <motion.div
               className="h-full w-full origin-top"
@@ -191,29 +181,29 @@ export function ReleaseTimelineChapter({
             />
           </div>
 
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-5">
             {[...items].reverse().map((rel) => (
               <article
                 key={rel.version}
-                className={`relative rounded-[14px] border bg-[var(--bg-elevated)] p-5 ${
-                  rel.live ? 'border-[var(--line-strong)]' : 'border-[var(--line-subtle)]'
+                className={`relative rounded-[18px] border bg-[#111018]/90 p-5 ${
+                  rel.live ? 'border-[rgba(45,212,191,0.45)]' : 'border-[rgba(196,181,253,0.12)]'
                 }`}
               >
                 <span
                   aria-hidden="true"
                   className={`absolute -left-[32px] top-6 h-2.5 w-2.5 rounded-full ${
                     rel.live
-                      ? 'bg-[var(--accent-rose)] shadow-[0_0_16px_rgba(244,114,182,0.85)]'
-                      : 'border border-[var(--accent-copper)] bg-[#09070a]'
+                      ? 'bg-[#2dd4bf] shadow-[0_0_16px_rgba(45,212,191,0.9)]'
+                      : 'border-2 border-[#a855f7] bg-[#07060b]'
                   }`}
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-slashed">
-                  <span className={rel.live ? 'text-[var(--accent-rose)]' : 'text-[var(--accent-copper)]'}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold tabular-slashed">
+                  <span className={rel.live ? 'text-[#2dd4bf]' : 'text-[#c084fc]'}>
                     v{rel.version} · Build {rel.build}
                   </span>
-                  <span className="text-[var(--ink-muted)]">{rel.date}</span>
+                  <span className="text-[#a7a3b8]">{rel.date}</span>
                 </div>
-                <p className="mt-2.5 text-[14px] leading-[1.55] text-[var(--ink-secondary)]">
+                <p className="mt-2 text-[14px] leading-[1.55] text-[#c7c2d6]">
                   {rel.note}
                 </p>
               </article>
@@ -225,10 +215,10 @@ export function ReleaseTimelineChapter({
           <AppLink
             href="/changelog"
             onNavigate={onNavigate}
-            className="studio-btn"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018] px-5 text-[14px] font-semibold text-[#2dd4bf] hover:border-[#2dd4bf]/50"
           >
             <span>Open full changelog</span>
-            <ArrowRight size={14} />
+            <ArrowRight size={15} />
           </AppLink>
         </div>
       </div>

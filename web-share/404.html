@@ -3,51 +3,61 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#09070a" />
-  <title>Track not found — Cadence Music</title>
-  <meta name="description" content="This page could not be found on Cadence Music." />
+  <meta name="theme-color" content="#07060b" />
+  <title>Page not found — Cadence Music</title>
+  <meta name="description" content="This link could not be found on Cadence Music." />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .error-shell {
-      position: relative;
       min-height: 100svh;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      gap: 20px;
+      gap: 24px;
       padding: 48px 24px;
-      background:
-        radial-gradient(ellipse at 50% 42%, rgba(244, 114, 182, 0.16), transparent 54%),
-        radial-gradient(ellipse at 64% 58%, rgba(251, 146, 60, 0.1), transparent 50%),
-        var(--bg-canvas);
     }
-    .error-code {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 500;
-      letter-spacing: 0.14em;
-      color: var(--accent-rose);
+    .error-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      background: var(--color-surface-strong);
+      border: 1px solid var(--color-hairline);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--color-text-muted);
       font-variant-numeric: slashed-zero tabular-nums;
     }
+    .error-mark {
+      width: 72px;
+      height: 72px;
+      display: grid;
+      place-items: center;
+      border-radius: 20px;
+      background: var(--color-surface-strong);
+      border: 1px solid var(--color-hairline);
+      box-shadow: var(--shadow-violet);
+    }
     .error-title {
-      font-size: clamp(36px, 6vw, 60px);
+      font-size: clamp(32px, 6vw, 56px);
       font-weight: 800;
       letter-spacing: -0.04em;
-      line-height: 1.04;
-      color: var(--ink-primary);
+      line-height: 1.05;
+      color: var(--color-text-primary);
     }
     .error-copy {
-      max-width: 440px;
+      max-width: 460px;
       font-size: 16px;
-      line-height: 1.6;
-      color: var(--ink-muted);
+      line-height: 1.55;
+      color: var(--color-text-muted);
     }
     .error-actions {
       display: flex;
@@ -57,10 +67,9 @@
       padding-top: 8px;
     }
     .error-foot {
-      margin-top: 28px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-muted);
+      margin-top: 24px;
+      font-size: 13px;
+      color: var(--color-text-muted);
       font-variant-numeric: slashed-zero tabular-nums;
     }
   </style>
@@ -68,15 +77,17 @@
 <body style="padding-top:0;">
   <a href="#error-heading" class="skip-link visually-hidden">Skip to main content</a>
   <main class="error-shell">
-    <img src="/icon.svg" alt="Cadence Music" width="52" height="52" />
-    <span class="error-code">ERROR 404 · NOT FOUND</span>
-    <h1 id="error-heading" tabindex="-1" class="error-title">Track not found.</h1>
-    <p class="error-copy">This link may have moved or is incomplete. Head back home or open the latest signed Cadence Music release.</p>
+    <div class="error-mark">
+      <img src="/icon.svg" alt="Cadence Music" width="44" height="44" />
+    </div>
+    <span class="error-badge">Error 404</span>
+    <h1 id="error-heading" tabindex="-1" class="error-title">Track not found</h1>
+    <p class="error-copy">This page may have moved or the shared link may be incomplete. Head back home or grab the latest signed Cadence Music release.</p>
     <div class="error-actions">
-      <a class="btn btn-primary" href="/"><span class="btn-dot" aria-hidden="true"></span>Back to home →</a>
+      <a class="btn btn-primary" href="/">Back to home</a>
       <a class="btn btn-secondary" href="/download">Download APK</a>
     </div>
-    <p class="error-foot">&copy; <span data-year>2026</span> CADENCE MUSIC</p>
+    <p class="error-foot">&copy; <span data-year>2026</span> Cadence Music</p>
   </main>
   <script src="/app.js" defer></script>
 </body>
