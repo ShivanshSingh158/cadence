@@ -14,10 +14,10 @@ interface DeckCardShellProps {
   index: number;
   total: number;
   background: string;
-  shadow: string;
+  accentBorder: string;
 }
 
-function DeckCardShell({ children, index, total, background, shadow }: DeckCardShellProps) {
+function DeckCardShell({ children, index, total, background, accentBorder }: DeckCardShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
 
@@ -28,6 +28,7 @@ function DeckCardShell({ children, index, total, background, shadow }: DeckCardS
 
   const targetScale = 1 - (total - 1 - index) * 0.025;
   const scale = useTransform(scrollYProgress, [0, 1], [1, targetScale]);
+  const dimOpacity = useTransform(scrollYProgress, [0, 1], [0, index < total - 1 ? 0.28 : 0]);
 
   return (
     <div
@@ -41,13 +42,25 @@ function DeckCardShell({ children, index, total, background, shadow }: DeckCardS
       <motion.article
         style={{
           background,
-          boxShadow: shadow,
+          borderColor: accentBorder,
           scale: prefersReduced ? 1 : scale,
           transformOrigin: 'top center',
+          boxShadow: '0 28px 72px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.12)',
         }}
-        className="film-grain min-h-[420px] rounded-[28px] border border-white/15 p-7 sm:p-10 md:p-12"
+        className="relative min-h-[420px] overflow-hidden rounded-[28px] border p-7 backdrop-blur-xl sm:p-10 md:p-12"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent"
+        />
         {children}
+        {!prefersReduced && (
+          <motion.div
+            aria-hidden="true"
+            style={{ opacity: dimOpacity }}
+            className="pointer-events-none absolute inset-0 rounded-[28px] bg-[#09080e]"
+          />
+        )}
       </motion.article>
     </div>
   );
@@ -66,32 +79,32 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
   const cards = [
     {
       id: 'av',
-      bg: 'linear-gradient(135deg, var(--band-orange-from) 0%, var(--band-orange-to) 100%)',
-      shadow: 'var(--shadow-orange)',
+      bg: 'radial-gradient(ellipse 68% 72% at 18% 20%, rgba(251,146,60,0.16), transparent 64%), linear-gradient(155deg, #15121f 0%, #0d0b14 100%)',
+      border: 'rgba(251,146,60,0.22)',
       node: <AudioVideoFlipCard onAnnounce={onAnnounce} />,
     },
     {
       id: 'stats',
-      bg: 'linear-gradient(135deg, var(--band-green-from) 0%, var(--band-green-to) 100%)',
-      shadow: 'var(--shadow-emerald)',
+      bg: 'radial-gradient(ellipse 68% 72% at 18% 20%, rgba(30,215,96,0.15), transparent 64%), linear-gradient(155deg, #101718 0%, #0b0e12 100%)',
+      border: 'rgba(30,215,96,0.22)',
       node: <StatsWrappedCard />,
     },
     {
       id: 'canvas',
-      bg: 'linear-gradient(135deg, var(--band-violet-from) 0%, var(--band-violet-to) 100%)',
-      shadow: 'var(--shadow-violet)',
+      bg: 'radial-gradient(ellipse 68% 72% at 18% 20%, rgba(168,85,247,0.19), transparent 64%), linear-gradient(155deg, #151024 0%, #0c0a14 100%)',
+      border: 'rgba(192,132,252,0.24)',
       node: <CanvasMoodCard />,
     },
     {
       id: 'library',
-      bg: 'linear-gradient(135deg, var(--band-magenta-from) 0%, var(--band-magenta-to) 100%)',
-      shadow: 'var(--shadow-magenta)',
+      bg: 'radial-gradient(ellipse 68% 72% at 18% 20%, rgba(244,114,182,0.14), transparent 64%), linear-gradient(155deg, #19101d 0%, #0d0b13 100%)',
+      border: 'rgba(244,114,182,0.20)',
       node: <LibraryRecentsCard />,
     },
     {
       id: 'match',
-      bg: 'linear-gradient(135deg, var(--band-emerald-from) 0%, var(--band-emerald-to) 100%)',
-      shadow: 'var(--shadow-emerald)',
+      bg: 'radial-gradient(ellipse 68% 72% at 18% 20%, rgba(30,215,96,0.14), transparent 60%), radial-gradient(ellipse 52% 62% at 88% 82%, rgba(168,85,247,0.14), transparent 64%), linear-gradient(155deg, #101819 0%, #0c0b13 100%)',
+      border: 'rgba(30,215,96,0.24)',
       node: <TasteMatchCard />,
     },
   ];
@@ -127,7 +140,7 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
             index={i}
             total={cards.length}
             background={card.bg}
-            shadow={card.shadow}
+            accentBorder={card.border}
           >
             {card.node}
           </DeckCardShell>

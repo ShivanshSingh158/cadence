@@ -23,6 +23,7 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
     offset: ['start 78%', 'end 62%'],
   });
   const lineScale = useTransform(scrollYProgress, [0, 1], [0, 1]);
+  const headLeft = useTransform(scrollYProgress, [0, 1], ['0%', '100%']);
 
   return (
     <section
@@ -43,24 +44,30 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
       </div>
 
       <div className="relative">
-        {/* Desktop horizontal scroll-lit Violet→Cyan-Mint timeline connector */}
+        {/* Desktop horizontal scroll-lit Violet→Emerald connector bounded strictly between Step 1 & Step 3 centers */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 top-[14px] hidden h-[2px] bg-[rgba(255,255,255,0.12)] md:block"
+          className="pointer-events-none absolute left-[14px] right-[calc((100%-96px)/3-14px)] top-[13px] hidden h-[2px] rounded-full bg-[rgba(255,255,255,0.1)] md:block"
         >
           <motion.div
-            className="h-full origin-left bg-gradient-to-r from-[#1db954] via-[#1ed760] to-[#1ed760]"
+            className="h-full origin-left rounded-full bg-gradient-to-r from-[#a855f7] via-[#c084fc] to-[#1ed760]"
             style={prefersReduced ? { scaleX: 1 } : { scaleX: lineScale }}
           />
+          {!prefersReduced && (
+            <motion.span
+              className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#1ed760] shadow-[0_0_12px_#1ed760,0_0_24px_rgba(168,85,247,0.7)]"
+              style={{ left: headLeft }}
+            />
+          )}
         </div>
 
-        {/* Mobile vertical scroll-lit Violet→Cyan-Mint timeline connector */}
+        {/* Mobile vertical scroll-lit Violet→Emerald timeline connector */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-4 left-[13px] top-4 w-[2px] bg-[rgba(255,255,255,0.12)] md:hidden"
+          className="pointer-events-none absolute bottom-4 left-[13px] top-4 w-[2px] rounded-full bg-[rgba(255,255,255,0.1)] md:hidden"
         >
           <motion.div
-            className="h-full w-full origin-top bg-gradient-to-b from-[#1db954] via-[#1ed760] to-[#1ed760]"
+            className="h-full w-full origin-top rounded-full bg-gradient-to-b from-[#a855f7] via-[#c084fc] to-[#1ed760]"
             style={prefersReduced ? { scaleY: 1 } : { scaleY: lineScale }}
           />
         </div>
@@ -73,7 +80,7 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
                 <article className="group relative flex h-full flex-col gap-3.5 pl-11 md:pl-0 md:pt-12">
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(30,215,96,0.5)] bg-[#111018] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(30,215,96,0.28)] md:top-0"
+                    className="absolute left-0 top-1 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(192,132,252,0.5)] bg-[#0e0c16] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(168,85,247,0.28)] md:top-0"
                   >
                     {idx + 1}
                   </span>

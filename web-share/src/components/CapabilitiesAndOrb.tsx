@@ -20,7 +20,8 @@ export function CapabilitiesAndOrb() {
   return (
     <section className="mx-auto max-w-[1160px] px-5 pt-14 pb-8 sm:px-6 sm:pt-16 sm:pb-10">
       <div className="mx-auto mb-10 flex max-w-[680px] flex-col items-center text-center">
-        <BlurFade className="mb-3 inline-flex items-center gap-2 text-[14px] font-semibold text-[#c084fc]">`n          <CadenceLogo size={20} />
+        <BlurFade className="mb-3 inline-flex items-center gap-2 text-[14px] font-semibold text-[#c084fc]">
+          <CadenceLogo size={20} />
           <span>Cadence Music</span>
         </BlurFade>
         <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">

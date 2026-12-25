@@ -266,22 +266,22 @@ export const MOMENTS_CARDS = [
     id: 'podcasts',
     title: 'Watch & listen video podcasts anywhere',
     caption: 'Fullscreen landscape video with smooth brightness and volume gestures, plus a floating mini window.',
-    aspect: 'aspect-[4/5]',
-    screenshot: 'moment-podcasts.webp',
+    aspect: 'aspect-[9/16]',
+    screenshot: 'podcast-video.webp',
   },
   {
     id: 'sync',
     title: 'Your Spotify & YouTube Music library, kept offline',
     caption: 'Playlists, likes, and followed shows stay saved cleanly even when your signal drops.',
-    aspect: 'aspect-[16/10]',
-    screenshot: 'moment-sync.webp',
+    aspect: 'aspect-[9/16]',
+    screenshot: 'library.webp',
   },
   {
     id: 'lyrics',
     title: 'Live synced lyrics & looping Canvas',
     caption: 'Crisp cover art stays visible until motion artwork is ready, so playback never flashes blank.',
-    aspect: 'aspect-[4/4]',
-    screenshot: 'moment-lyrics.webp',
+    aspect: 'aspect-[9/16]',
+    screenshot: 'lyrics.webp',
   },
 ] as const;
 

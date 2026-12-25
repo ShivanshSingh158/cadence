@@ -39,6 +39,13 @@ const INITIAL_QUEUE = [
   { id: 'q4', title: 'Window Glow', artist: 'Sunday Drift' },
 ];
 
+const WAVEFORM_HEIGHTS = Array.from({ length: 28 }, (_, i) => {
+  const norm = i / 27;
+  const envelope = Math.sin(norm * Math.PI); // tapered edges, lush center
+  const texture = 0.45 + 0.55 * Math.abs(Math.sin(i * 1.37 + 0.4));
+  return Math.round(22 + envelope * texture * 76);
+});
+
 const WEEK_BARS = [
   { day: 'Mon', min: 38 },
   { day: 'Tue', min: 64 },
@@ -251,25 +258,56 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                       </button>
                     </div>
 
-                    {/* Live waveform bars */}
-                    <div className="flex h-20 items-end gap-2" aria-hidden="true">
-                      {Array.from({ length: 18 }, (_, i) => {
-                        const cls = runningAudio ? `eq-bar-${(i % 5) + 1}` : '';
-                        const baseH = 30 + ((i * 29) % 66);
-                        return (
-                          <span
-                            key={i}
-                            className={`flex-1 rounded-sm ${cls}`}
-                            style={{
-                              height: `${baseH}%`,
-                              background:
-                                i < Math.round((progress / 100) * 18)
-                                  ? 'linear-gradient(180deg, #1ed760 0%, #1db954 100%)'
-                                  : 'rgba(255,255,255,0.14)',
-                            }}
-                          />
-                        );
-                      })}
+                    {/* Sleek 28-bar mirrored glowing waveform */}
+                    <div className="relative py-2" aria-hidden="true">
+                      <div className="flex h-20 items-center justify-between gap-[3px] sm:gap-1.5">
+                        {WAVEFORM_HEIGHTS.map((baseH, i) => {
+                          const active = i < Math.round((progress / 100) * WAVEFORM_HEIGHTS.length);
+                          const duration = 0.9 + (i % 5) * 0.18;
+                          const delay = (i % 7) * 0.09;
+                          return (
+                            <div
+                              key={i}
+                              className="flex h-full flex-1 flex-col items-center justify-center"
+                            >
+                              <motion.span
+                                className="w-full max-w-[6px] origin-center rounded-full"
+                                animate={
+                                  runningAudio
+                                    ? { scaleY: [0.58, 1.0, 0.72, 0.94, 0.58] }
+                                    : { scaleY: active ? 0.82 : 0.48 }
+                                }
+                                transition={
+                                  runningAudio
+                                    ? {
+                                        duration,
+                                        delay,
+                                        repeat: Infinity,
+                                        ease: 'easeInOut',
+                                      }
+                                    : { duration: 0.35, ease: [0.22, 1, 0.36, 1] }
+                                }
+                                style={{
+                                  height: `${baseH}%`,
+                                  background: active
+                                    ? 'linear-gradient(180deg, #c084fc 0%, #1ed760 55%, #16a34a 100%)'
+                                    : 'rgba(255,255,255,0.14)',
+                                  boxShadow: active
+                                    ? '0 0 10px rgba(30,215,96,0.32)'
+                                    : 'none',
+                                }}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {/* Subtle mirrored glow reflection */}
+                      <div
+                        className="pointer-events-none mx-auto mt-1 h-4 w-[92%] rounded-full opacity-35 blur-md"
+                        style={{
+                          background: `linear-gradient(90deg, rgba(168,85,247,0.45) 0%, rgba(30,215,96,0.5) ${progress}%, rgba(255,255,255,0.04) ${Math.min(100, progress + 6)}%)`,
+                        }}
+                      />
                     </div>
 
                     <div>
@@ -302,7 +340,24 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-6"
                   >
-                    <div className="relative flex aspect-[16/8] w-full items-center justify-center overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.2)] bg-gradient-to-tr from-[#3b0be8]/55 via-[#140d28] to-[#14532d]/50">
+                    <div className="relative flex aspect-[16/8] w-full items-center justify-center overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.16)] bg-[#0b0a12]">
+                      <img
+                        src="/screenshots/podcast-video.webp"
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+                      />
+                      <img
+                        src="/screenshots/podcast-video.webp"
+                        alt="Cadence video podcast player preview"
+                        loading="lazy"
+                        className="pointer-events-none relative z-[1] h-[94%] w-auto rounded-xl border border-white/15 shadow-[0_18px_42px_rgba(0,0,0,0.65)]"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#09080e]/75 via-[#09080e]/20 to-[#09080e]/35"
+                      />
                       <button
                         type="button"
                         onClick={() => {
@@ -313,20 +368,20 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                           );
                         }}
                         aria-label={videoPlay ? 'Pause video preview' : 'Play video preview'}
-                        className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[#111018] shadow-xl transition-transform hover:scale-105"
+                        className="relative z-[3] flex h-14 w-14 items-center justify-center rounded-full border border-white/30 bg-[#0e0c16]/80 text-white shadow-[0_12px_32px_rgba(0,0,0,0.6)] backdrop-blur-md transition-transform hover:scale-105 hover:bg-white hover:text-[#0e0c16]"
                       >
-                        {videoPlay ? <Pause size={22} className="fill-current" /> : <Play size={22} className="ml-0.5 fill-current" />}
+                        {videoPlay ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
                       </button>
 
                       <motion.div
                         aria-hidden="true"
                         animate={
                           videoPlay && globalPlaying && !prefersReduced
-                            ? { y: [0, -6, 0] }
+                            ? { y: [0, -5, 0] }
                             : { y: 0 }
                         }
                         transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                        className="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl border border-[rgba(255,255,255,0.28)] bg-[#09080e]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
+                        className="absolute bottom-3 right-3 z-[3] flex items-center gap-2 rounded-xl border border-[rgba(255,255,255,0.22)] bg-[#09080e]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-[#1ed760]" />
                         Mini window ready

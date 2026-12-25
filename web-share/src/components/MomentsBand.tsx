@@ -5,6 +5,7 @@ import { useMotionPlayback } from '../context/MotionPlaybackContext';
 import { MOMENTS_CARDS } from '../data/siteContent';
 import { BlurFade } from './ui/BlurFade';
 import { MaskReveal } from './ui/MaskReveal';
+import { TiltCard } from './ui/TiltCard';
 
 const KARAOKE_LINES = [
   'Turn the static down tonight',
@@ -257,10 +258,10 @@ export function MomentsBand() {
     <section
       id="highlights"
       ref={bandRef}
-      className="film-grain w-full overflow-x-clip py-16 sm:py-14"
+      className="relative w-full overflow-x-clip border-y border-white/[0.06] bg-[#09080e] py-16 sm:py-20"
       style={{
-        background:
-          'linear-gradient(160deg, var(--band-electric-from) 0%, var(--band-electric-to) 100%)',
+        backgroundImage:
+          'radial-gradient(ellipse 62% 52% at 18% 24%, rgba(168,85,247,0.14), transparent 72%), radial-gradient(ellipse 56% 48% at 84% 72%, rgba(30,215,96,0.10), transparent 72%)',
       }}
     >
       <div className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-6">
@@ -270,35 +271,42 @@ export function MomentsBand() {
               inView
               lines={[
                 { text: 'Made for every' },
-                { text: 'listening moment' },
+                { text: 'listening moment', accent: true },
               ]}
             />
           </h2>
           <BlurFade delay={0.08}>
-            <p className="mt-4 max-w-[520px] text-[17px] leading-[1.5] text-white/86">
-              Tap play on podcasts, hover your offline library, or jump straight to any lyric line.
+            <p className="mt-4 max-w-[520px] text-[17px] leading-[1.55] text-[#b3b3b3]">
+              Real screens from Cadence Music — video podcasts, unified offline library, and live synced lyrics.
             </p>
           </BlurFade>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 items-start gap-8 md:grid-cols-[0.9fr_1.24fr_0.96fr]">
+        <div className="mt-12 grid grid-cols-1 items-start gap-8 sm:grid-cols-3 md:gap-10">
           {MOMENTS_CARDS.map((card, i) => (
             <motion.figure
               key={card.id}
               style={prefersReduced ? undefined : { y: ys[i] }}
-              className={`flex flex-col gap-4 ${i === 1 ? 'md:mt-14' : i === 2 ? 'md:mt-6' : ''}`}
+              className={`flex flex-col gap-4 ${i === 1 ? 'sm:mt-10' : i === 2 ? 'sm:mt-4' : ''}`}
             >
-              <div
-                className={`relative ${card.aspect} w-full overflow-hidden rounded-[20px] border border-white/18`}
-                style={{ boxShadow: '0 24px 60px rgba(10,5,34,0.45)' }}
-              >
-                <MomentVisual id={card.id} filename={card.screenshot} />
-              </div>
-              <figcaption>
+              <TiltCard maxDeg={5.5} className="w-full">
+                <div
+                  className={`group relative mx-auto max-w-[300px] ${card.aspect} w-full overflow-hidden rounded-[26px] border border-white/[0.14] bg-[#111018] p-2 shadow-[0_28px_64px_rgba(0,0,0,0.62)] transition-colors duration-300 hover:border-[#1ed760]/40`}
+                >
+                  <div className="relative h-full w-full overflow-hidden rounded-[20px]">
+                    <MomentVisual id={card.id} filename={card.screenshot} />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/[0.08] to-transparent"
+                    />
+                  </div>
+                </div>
+              </TiltCard>
+              <figcaption className="mx-auto max-w-[300px] text-center sm:text-left">
                 <div className="text-[17px] font-bold tracking-[-0.02em] text-white">
                   {card.title}
                 </div>
-                <p className="mt-1 text-[14px] leading-[1.5] text-white/82">
+                <p className="mt-1 text-[14px] leading-[1.55] text-[#b3b3b3]">
                   {card.caption}
                 </p>
               </figcaption>
