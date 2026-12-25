@@ -1,0 +1,48 @@
+{
+  "configVersion": 1,
+  "updatedAt": "2026-12-25",
+  "banner": {
+    "enabled": false,
+    "title": "",
+    "message": "",
+    "actionLabel": "",
+    "actionUrl": "https://cadenceplay.vercel.app"
+  },
+  "podcasts": {
+    "minEpisodeDurationSec": 300,
+    "maxCreatorEpisodes": 12,
+    "preferRealChannelFeed": true
+  },
+  "features": {
+    "enableSpotifyRecommendations": true,
+    "enableLosslessAddons": true,
+    "enableKiloTranslation": true,
+    "enableMixTransitions": true,
+    "screenOffVolumeKeysDefault": false
+  },
+  "lyrics": {
+    "providerPriority": [
+      "betterlyrics",
+      "lrclib",
+      "simpmusic",
+      "youlyplus",
+      "kugou",
+      "paxsenixlyrics"
+    ]
+  },
+  "network": {
+    "retryDelaysSec": [3, 6, 12, 24],
+    "requestTimeoutSec": 30
+  },
+  "theme": {
+    "studioPrimaryHex": "#2DD4BF",
+    "studioVioletHex": "#A855F7",
+    "studioBackgroundHex": "#07060B"
+  },
+  "links": {
+    "website": "https://cadenceplay.vercel.app",
+    "download": "https://cadenceplay.vercel.app/download",
+    "changelog": "https://cadenceplay.vercel.app/changelog",
+    "verify": "https://cadenceplay.vercel.app/verify"
+  }
+}

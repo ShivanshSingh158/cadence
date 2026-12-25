@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function copySharedAssets(): Plugin {
   const files = [
     ['updates/latest.json', 'updates/latest.json'],
+    ['config/remote_v1.json', 'config/remote_v1.json'],
     ['.well-known/assetlinks.json', '.well-known/assetlinks.json'],
     ['discovery/latest_v2.json', 'discovery/latest_v2.json'],
     ['discovery/latest_v2.json.gz', 'discovery/latest_v2.json.gz'],
