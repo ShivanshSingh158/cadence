@@ -1,35 +1,79 @@
+import { useRef } from 'react';
+import { motion, useScroll, useTransform } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
+import { useMotionPlayback } from '../context/MotionPlaybackContext';
 import { HOW_IT_WORKS_STEPS } from '../data/siteContent';
 import { AppLink } from './AppLink';
 import { BlurFade } from './ui/BlurFade';
 
 export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const { prefersReduced } = useMotionPlayback();
+
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ['start 78%', 'end 62%'],
+  });
+  const lineScale = useTransform(scrollYProgress, [0, 1], [0, 1]);
+
   return (
-    <section id="how-it-works" className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6">
+    <section
+      id="how-it-works"
+      ref={sectionRef}
+      className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6"
+    >
       <BlurFade className="mx-auto mb-16 max-w-[640px] text-center">
         <h2 className="text-[clamp(30px,4.6vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]">
           Three steps to a calmer player
         </h2>
       </BlurFade>
 
-      {/* Open frameless numbered steps */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-12">
-        {HOW_IT_WORKS_STEPS.map((step, idx) => (
-          <BlurFade key={step.num} delay={idx * 0.07}>
-            <article className="flex h-full flex-col gap-3 border-t border-[rgba(196,181,253,0.12)] pt-6">
-              <span className="text-[14px] font-bold text-[#1ed760] tabular-slashed">
-                {step.num}
-              </span>
-              <h3 className="text-[21px] font-bold tracking-[-0.02em] text-[#f8f7fc]">
-                {step.title}
-              </h3>
-              <p className="text-[15px] leading-[1.55] text-[#a7a3b8]">{step.body}</p>
-            </article>
-          </BlurFade>
-        ))}
+      <div className="relative">
+        {/* Desktop horizontal scroll-lit emerald timeline connector */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 right-0 top-[14px] hidden h-[2px] bg-[rgba(196,181,253,0.12)] md:block"
+        >
+          <motion.div
+            className="h-full origin-left bg-gradient-to-r from-[#a855f7] via-[#c084fc] to-[#1ed760]"
+            style={prefersReduced ? { scaleX: 1 } : { scaleX: lineScale }}
+          />
+        </div>
+
+        {/* Mobile vertical scroll-lit emerald timeline connector */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-4 left-[13px] top-4 w-[2px] bg-[rgba(196,181,253,0.12)] md:hidden"
+        >
+          <motion.div
+            className="h-full w-full origin-top bg-gradient-to-b from-[#a855f7] via-[#c084fc] to-[#1ed760]"
+            style={prefersReduced ? { scaleY: 1 } : { scaleY: lineScale }}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-12">
+          {HOW_IT_WORKS_STEPS.map((step, idx) => (
+            <BlurFade key={step.num} delay={idx * 0.08}>
+              <article className="relative flex h-full flex-col gap-3 pl-11 md:pl-0 md:pt-10">
+                {/* Node dot riding on the timeline */}
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(30,215,96,0.45)] bg-[#0d0c16] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(30,215,96,0.22)] md:top-0"
+                >
+                  {idx + 1}
+                </span>
+
+                <h3 className="text-[21px] font-bold tracking-[-0.02em] text-[#f8f7fc]">
+                  {step.title}
+                </h3>
+                <p className="text-[15px] leading-[1.55] text-[#a7a3b8]">{step.body}</p>
+              </article>
+            </BlurFade>
+          ))}
+        </div>
       </div>
 
-      <div className="mt-10 text-center">
+      <div className="mt-12 text-center">
         <AppLink
           href="/download"
           onNavigate={onNavigate}

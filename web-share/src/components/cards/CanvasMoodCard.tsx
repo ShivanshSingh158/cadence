@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useMotionPlayback } from '../../context/MotionPlaybackContext';
 import { CANVAS_MOODS } from '../../data/siteContent';
 
 export function CanvasMoodCard() {
   const [idx, setIdx] = useState(0);
-  const prefersReduced = useReducedMotion();
+  const { isPlaying, prefersReduced } = useMotionPlayback();
 
   useEffect(() => {
-    if (prefersReduced) return;
+    if (!isPlaying || prefersReduced) return;
     const id = window.setInterval(() => {
       setIdx((prev) => (prev + 1) % CANVAS_MOODS.length);
     }, 3600);
     return () => window.clearInterval(id);
-  }, [prefersReduced]);
+  }, [isPlaying, prefersReduced]);
 
   const current = CANVAS_MOODS[idx];
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import { useEffect, useRef } from 'react';
+import { motion, useScroll, useTransform } from 'motion/react';
 import { ArrowRight, Check, Download, Pause, Play } from 'lucide-react';
+import { useMotionPlayback } from '../context/MotionPlaybackContext';
 import type { ReleaseManifest } from '../data/siteContent';
 import { AppLink } from './AppLink';
 import { CadenceLogo } from './CadenceLogo';
@@ -9,18 +10,23 @@ import { WordStagger } from './ui/WordStagger';
 
 interface AmbientHeroProps {
   release: ReleaseManifest;
-  onAnnounce: (msg: string) => void;
   onNavigate: (href: string) => void;
 }
 
-export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProps) {
+export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
+  const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const prefersReduced = useReducedMotion();
-  const [paused, setPaused] = useState(Boolean(prefersReduced));
+  const { isPlaying, prefersReduced, togglePlaying } = useMotionPlayback();
 
-  useEffect(() => {
-    if (prefersReduced) setPaused(true);
-  }, [prefersReduced]);
+  // Scroll-depth curtain: gentle upward glide & fade as you scroll down
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ['start start', 'end start'],
+  });
+  const contentY = useTransform(scrollYProgress, [0, 1], [0, -64]);
+  const contentOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0.16]);
+  const markScale = useTransform(scrollYProgress, [0, 1], [1, 1.1]);
+  const markY = useTransform(scrollYProgress, [0, 1], [0, 48]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -53,8 +59,8 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
         height * 0.36,
         Math.max(width, height) * 0.56
       );
-      g1.addColorStop(0, 'rgba(168, 85, 247, 0.24)');
-      g1.addColorStop(0.45, 'rgba(91, 43, 224, 0.09)');
+      g1.addColorStop(0, 'rgba(168, 85, 247, 0.26)');
+      g1.addColorStop(0.45, 'rgba(91, 43, 224, 0.10)');
       g1.addColorStop(1, 'rgba(7, 6, 11, 0)');
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, width, height);
@@ -67,16 +73,16 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
         height * 0.5,
         Math.max(width, height) * 0.5
       );
-      g2.addColorStop(0, 'rgba(30, 215, 96, 0.15)');
+      g2.addColorStop(0, 'rgba(30, 215, 96, 0.16)');
       g2.addColorStop(0.5, 'rgba(0, 110, 80, 0.06)');
       g2.addColorStop(1, 'rgba(7, 6, 11, 0)');
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, width, height);
 
       const ribbons = [
-        { amp: 44, freq: 0.0032, speed: 0.45, yBase: 0.64, color: 'rgba(168, 85, 247, 0.22)', lw: 1.6 },
-        { amp: 58, freq: 0.0024, speed: 0.32, yBase: 0.7, color: 'rgba(192, 132, 252, 0.16)', lw: 1.3 },
-        { amp: 36, freq: 0.0041, speed: 0.55, yBase: 0.76, color: 'rgba(30, 215, 96, 0.15)', lw: 1.2 },
+        { amp: 46, freq: 0.0032, speed: 0.5, yBase: 0.64, color: 'rgba(168, 85, 247, 0.24)', lw: 1.7 },
+        { amp: 60, freq: 0.0024, speed: 0.36, yBase: 0.7, color: 'rgba(192, 132, 252, 0.18)', lw: 1.3 },
+        { amp: 38, freq: 0.0041, speed: 0.62, yBase: 0.76, color: 'rgba(30, 215, 96, 0.17)', lw: 1.2 },
       ];
 
       for (const r of ribbons) {
@@ -98,7 +104,7 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
     resize();
     drawFrame(t);
 
-    if (!paused) {
+    if (isPlaying) {
       let last = performance.now();
       const loop = (now: number) => {
         const dt = Math.min(0.05, (now - last) / 1000);
@@ -115,17 +121,12 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [paused]);
-
-  const toggleAmbient = () => {
-    const next = !paused;
-    setPaused(next);
-    onAnnounce(next ? 'Ambient hero animation paused.' : 'Ambient hero animation playing.');
-  };
+  }, [isPlaying]);
 
   return (
     <section
       id="top"
+      ref={sectionRef}
       className="relative flex min-h-[92svh] w-full flex-col justify-center overflow-hidden pt-24 pb-20"
     >
       <canvas
@@ -134,14 +135,14 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
-      <div
+      <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute right-[-6%] top-1/2 hidden -translate-y-1/2 opacity-[0.07] lg:block"
+        style={prefersReduced ? undefined : { scale: markScale, y: markY }}
+        className="pointer-events-none absolute right-[-6%] top-1/2 hidden -translate-y-1/2 opacity-[0.075] lg:block"
       >
         <CadenceLogo size={460} />
-      </div>
+      </motion.div>
 
-      {/* Eased multi-stop bottom fade */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
@@ -151,8 +152,10 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
         }}
       />
 
-      <div className="relative z-10 mx-auto flex w-full min-w-0 max-w-[1160px] flex-col items-start px-5 sm:px-6">
-        {/* Clean unboxed release link — zero bulky pill */}
+      <motion.div
+        style={prefersReduced ? undefined : { y: contentY, opacity: contentOpacity }}
+        className="relative z-10 mx-auto flex w-full min-w-0 max-w-[1160px] flex-col items-start px-5 sm:px-6"
+      >
         <AppLink
           href="/download"
           onNavigate={onNavigate}
@@ -223,16 +226,16 @@ export function AmbientHero({ release, onAnnounce, onNavigate }: AmbientHeroProp
             Signed release
           </span>
         </div>
-      </div>
+      </motion.div>
 
       <button
         type="button"
-        onClick={toggleAmbient}
-        aria-pressed={paused}
-        aria-label={paused ? 'Play ambient background animation' : 'Pause ambient background animation'}
+        onClick={togglePlaying}
+        aria-pressed={!isPlaying}
+        aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
         className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/85 text-[#f8f7fc] backdrop-blur-md transition-colors hover:bg-[#221f30] sm:right-6"
       >
-        {paused ? <Play size={16} strokeWidth={2} /> : <Pause size={16} strokeWidth={2} />}
+        {isPlaying ? <Pause size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
       </button>
     </section>
   );

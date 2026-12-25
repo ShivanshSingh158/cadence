@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { motion, useInView } from 'motion/react';
 import { Music, Play } from 'lucide-react';
+import { useMotionPlayback } from '../../context/MotionPlaybackContext';
 import { CadenceLogo } from '../CadenceLogo';
 import { BorderBeam } from '../ui/BorderBeam';
 import { TiltCard } from '../ui/TiltCard';
@@ -14,15 +15,15 @@ export function AudioVideoFlipCard({
   const [hovered, setHovered] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { amount: 0.45 });
-  const prefersReduced = useReducedMotion();
+  const { isPlaying, prefersReduced } = useMotionPlayback();
 
   useEffect(() => {
-    if (!inView || hovered || prefersReduced) return;
+    if (!inView || hovered || !isPlaying || prefersReduced) return;
     const id = window.setInterval(() => {
       setMode((prev) => (prev === 'video' ? 'audio' : 'video'));
     }, 4500);
     return () => window.clearInterval(id);
-  }, [inView, hovered, prefersReduced]);
+  }, [inView, hovered, isPlaying, prefersReduced]);
 
   const toggleMode = () => {
     const next = mode === 'video' ? 'audio' : 'video';
