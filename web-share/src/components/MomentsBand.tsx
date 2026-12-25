@@ -290,7 +290,7 @@ export function MomentsBand() {
             >
               <div
                 className={`relative ${card.aspect} w-full overflow-hidden rounded-[20px] border border-white/18`}
-                style={{ boxShadow: '0 24px 60px rgba(10, 5, 34, 0.45)' }}
+                style={{ boxShadow: '0 24px 60px rgba(10,5,34,0.45)' }}
               >
                 <MomentVisual id={card.id} filename={card.screenshot} />
               </div>

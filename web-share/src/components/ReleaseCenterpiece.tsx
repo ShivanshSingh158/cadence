@@ -30,12 +30,12 @@ export function ReleaseCenterpiece({
       <div className="relative flex flex-col items-center">
         <div
           aria-hidden="true"
-          className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.26)]"
+          className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(30,215,96,0.26)]"
           style={{
             background:
-              'radial-gradient(circle at 50% 48%, rgba(168, 85, 247,0.36) 0%, rgba(30, 215, 96,0.12) 52%, transparent 74%)',
+              'radial-gradient(circle at 50% 48%, rgba(168,85,247,0.36) 0%, rgba(30,215,96,0.12) 52%, transparent 74%)',
             boxShadow:
-              '0 0 96px rgba(168, 85, 247,0.28), inset 0 0 42px rgba(30, 215, 96,0.12)',
+              '0 0 96px rgba(168,85,247,0.28), inset 0 0 42px rgba(30,215,96,0.12)',
           }}
         >
           <CadenceLogo size={128} variant="rim" />
@@ -55,12 +55,12 @@ export function ReleaseCenterpiece({
 
       <BlurFade delay={0.1} className="mx-auto mt-12 max-w-[760px] text-left">
         <div
-          className="relative overflow-hidden rounded-[24px] border border-[rgba(255, 255, 255,0.18)] bg-[#111018] p-6 sm:p-8"
+          className="relative overflow-hidden rounded-[24px] border border-[rgba(255,255,255,0.18)] bg-[#111018] p-6 sm:p-8"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={9} />
 
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(255, 255, 255,0.1)] pb-5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(255,255,255,0.1)] pb-5">
             <div>
               <div className="text-[22px] font-bold tracking-[-0.02em] text-[#ffffff] tabular-slashed">
                 Cadence Music v{release.latestVersionName}
@@ -95,7 +95,7 @@ export function ReleaseCenterpiece({
               <AppLink
                 href="/download"
                 onNavigate={onNavigate}
-                className="inline-flex min-h-[42px] items-center rounded-full border border-[rgba(255, 255, 255,0.2)] px-5 text-[14px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50 hover:bg-[rgba(255, 255, 255,0.09)]"
+                className="inline-flex min-h-[42px] items-center rounded-full border border-[rgba(255,255,255,0.2)] px-5 text-[14px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50 hover:bg-[rgba(255,255,255,0.09)]"
               >
                 Release hub
               </AppLink>

@@ -127,7 +127,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
           Playing from mix
         </div>
 
-        <div className="my-3 aspect-square w-full overflow-hidden rounded-2xl bg-gradient-to-tr from-[#1db954] via-[#1ed760] to-[#1ed760]/70 p-3 shadow-[0_14px_30px_rgba(22, 101, 52,0.4)]">
+        <div className="my-3 aspect-square w-full overflow-hidden rounded-2xl bg-gradient-to-tr from-[#1db954] via-[#1ed760] to-[#1ed760]/70 p-3 shadow-[0_14px_30px_rgba(22,101,52,0.4)]">
           <div className="flex h-full w-full items-end rounded-xl bg-black/20 p-2.5">
             <div className="flex h-5 items-end gap-0.5" aria-hidden="true">
               <span className={`h-3.5 w-1 rounded-full bg-white ${isPlaying ? 'eq-bar-1' : ''}`} />

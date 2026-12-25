@@ -6,7 +6,7 @@ export function StatsWrappedCard() {
       <div className="relative z-10 flex items-center justify-center">
         <div
           className="w-full max-w-[380px] -rotate-1 rounded-[22px] bg-[#f4f3ef] p-6 text-[#111018]"
-          style={{ boxShadow: '0 24px 48px rgba(34, 62, 0, 0.36)' }}
+          style={{ boxShadow: '0 24px 48px rgba(34,62,0,0.36)' }}
         >
           <div className="relative mb-6 h-24 overflow-hidden rounded-xl bg-[#111018]">
             <svg viewBox="0 0 360 96" className="h-full w-full" aria-hidden="true">

@@ -130,16 +130,16 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
 
       <BlurFade delay={0.1}>
         <div
-          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.18)] bg-[#111018]/92 backdrop-blur-xl"
+          className="relative overflow-hidden rounded-[26px] border border-[rgba(255,255,255,0.18)] bg-[#111018]/92 backdrop-blur-xl"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={10} />
 
           {/* Deck Header Strip */}
-          <div className="relative z-10 flex items-center justify-between border-b border-[rgba(255, 255, 255,0.1)] bg-[#171521]/80 px-5 py-3.5">
+          <div className="relative z-10 flex items-center justify-between border-b border-[rgba(255,255,255,0.1)] bg-[#171521]/80 px-5 py-3.5">
             <div className="flex items-center gap-2.5">
               <span
-                className="h-2.5 w-2.5 rounded-full bg-[#1ed760] shadow-[0_0_12px_rgba(30, 215, 96,0.85)]"
+                className="h-2.5 w-2.5 rounded-full bg-[#1ed760] shadow-[0_0_12px_rgba(30,215,96,0.85)]"
                 aria-hidden="true"
               />
               <span className="text-[13px] font-bold tracking-[-0.01em] text-[#ffffff]">
@@ -156,7 +156,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
             <div
               role="tablist"
               aria-label="Cadence Studio Deck modes"
-              className="flex overflow-x-auto border-b border-[rgba(255, 255, 255,0.1)] bg-[#141414]/75 md:flex-col md:border-b-0 md:border-r"
+              className="flex overflow-x-auto border-b border-[rgba(255,255,255,0.1)] bg-[#141414]/75 md:flex-col md:border-b-0 md:border-r"
             >
               {DECK_TABS.map(({ id, label, Icon }) => {
                 const active = mode === id;
@@ -170,7 +170,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     className={`relative flex shrink-0 items-center gap-3 px-5 py-3.5 text-[13.5px] font-semibold transition-colors md:w-full md:py-4 ${
                       active
                         ? 'text-[#ffffff]'
-                        : 'text-[#b3b3b3] hover:bg-[rgba(255, 255, 255,0.06)] hover:text-[#ffffff]'
+                        : 'text-[#b3b3b3] hover:bg-[rgba(255,255,255,0.06)] hover:text-[#ffffff]'
                     }`}
                   >
                     {active && (
@@ -212,10 +212,10 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     <div className="flex flex-wrap items-center justify-between gap-6">
                       <div className="flex items-center gap-4">
                         <div
-                          className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[rgba(255, 255, 255,0.24)]"
+                          className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[rgba(255,255,255,0.24)]"
                           style={{
                             background:
-                              'linear-gradient(135deg, rgba(29, 185, 84,0.45), rgba(30, 215, 96,0.34))',
+                              'linear-gradient(135deg, rgba(29,185,84,0.45), rgba(30,215,96,0.34))',
                           }}
                         >
                           <motion.div
@@ -265,7 +265,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                               background:
                                 i < Math.round((progress / 100) * 18)
                                   ? 'linear-gradient(180deg, #1ed760 0%, #1db954 100%)'
-                                  : 'rgba(255, 255, 255,0.14)',
+                                  : 'rgba(255,255,255,0.14)',
                             }}
                           />
                         );
@@ -302,7 +302,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-6"
                   >
-                    <div className="relative flex aspect-[16/8] w-full items-center justify-center overflow-hidden rounded-2xl border border-[rgba(255, 255, 255,0.2)] bg-gradient-to-tr from-[#3b0be8]/55 via-[#140d28] to-[#14532d]/50">
+                    <div className="relative flex aspect-[16/8] w-full items-center justify-center overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.2)] bg-gradient-to-tr from-[#3b0be8]/55 via-[#140d28] to-[#14532d]/50">
                       <button
                         type="button"
                         onClick={() => {
@@ -326,7 +326,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                             : { y: 0 }
                         }
                         transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                        className="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl border border-[rgba(255, 255, 255,0.28)] bg-[#09080e]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
+                        className="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl border border-[rgba(255,255,255,0.28)] bg-[#09080e]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-[#1ed760]" />
                         Mini window ready
@@ -423,7 +423,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                               : 'Offline mode · online · library synced'
                           );
                         }}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.24)] bg-[#171521] px-4 text-[13.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.24)] bg-[#171521] px-4 text-[13.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50"
                       >
                         {offlineOn ? <WifiOff size={14} className="text-[#1ed760]" /> : <Wifi size={14} className="text-[#1ed760]" />}
                         <span>{offlineOn ? 'Go online' : 'Test offline'}</span>
@@ -434,7 +434,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                       {['Liked Songs', 'Late Focus', 'Podcast Queue'].map((title) => (
                         <div
                           key={title}
-                          className="flex items-center justify-between rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#171521]/85 p-4"
+                          className="flex items-center justify-between rounded-2xl border border-[rgba(255,255,255,0.16)] bg-[#171521]/85 p-4"
                         >
                           <span className="text-[14.5px] font-semibold text-[#ffffff]">
                             {title}
@@ -453,7 +453,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
                     transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="divide-y divide-[rgba(255, 255, 255,0.1)]"
+                    className="divide-y divide-[rgba(255,255,255,0.1)]"
                   >
                     {queue.map((track, idx) => (
                       <motion.li
@@ -481,7 +481,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                             disabled={idx === 0}
                             aria-label={`Move ${track.title} up`}
                             onClick={() => moveQueueItem(idx, -1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(255, 255, 255,0.16)] text-[#ffffff] transition-colors hover:border-[#1ed760]/50 disabled:opacity-30"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(255,255,255,0.16)] text-[#ffffff] transition-colors hover:border-[#1ed760]/50 disabled:opacity-30"
                           >
                             <ArrowUp size={14} />
                           </button>
@@ -490,7 +490,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                             disabled={idx === queue.length - 1}
                             aria-label={`Move ${track.title} down`}
                             onClick={() => moveQueueItem(idx, 1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(255, 255, 255,0.16)] text-[#ffffff] transition-colors hover:border-[#1ed760]/50 disabled:opacity-30"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(255,255,255,0.16)] text-[#ffffff] transition-colors hover:border-[#1ed760]/50 disabled:opacity-30"
                           >
                             <ArrowDown size={14} />
                           </button>
@@ -544,7 +544,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                                 height: `${pct}%`,
                                 background: active
                                   ? 'linear-gradient(180deg, #1ed760 0%, #1db954 100%)'
-                                  : 'rgba(255, 255, 255,0.16)',
+                                  : 'rgba(255,255,255,0.16)',
                               }}
                             />
                             <span
@@ -564,7 +564,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
             </div>
           </div>
 
-          <div className="relative z-10 flex items-center justify-between gap-4 border-t border-[rgba(255, 255, 255,0.1)] bg-[#141414]/80 px-5 py-3 text-[12.5px] text-[#b3b3b3]">
+          <div className="relative z-10 flex items-center justify-between gap-4 border-t border-[rgba(255,255,255,0.1)] bg-[#141414]/80 px-5 py-3 text-[12.5px] text-[#b3b3b3]">
             <span className="truncate">{statusLog}</span>
             <span className="hidden shrink-0 font-semibold text-[#1ed760] sm:inline">Live preview</span>
           </div>

@@ -15,7 +15,7 @@ function PhoneSlotFrame({ slot, isClone }: { slot: MarqueeSlot; isClone?: boolea
   return (
     <figure className="group flex shrink-0 flex-col items-center gap-4 px-2 py-4">
       <div
-        className="relative h-[396px] w-[196px] overflow-hidden rounded-[30px] border border-[rgba(255, 255, 255,0.22)] bg-[#171521] p-[8px] transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-3 group-hover:scale-[1.045] group-hover:rotate-0 group-hover:border-[rgba(30, 215, 96,0.45)] group-hover:shadow-[0_28px_64px_rgba(29, 185, 84,0.3)] sm:h-[440px] sm:w-[216px] sm:rounded-[34px] sm:p-[9px]"
+        className="relative h-[396px] w-[196px] overflow-hidden rounded-[30px] border border-[rgba(255,255,255,0.22)] bg-[#171521] p-[8px] transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-3 group-hover:scale-[1.045] group-hover:rotate-0 group-hover:border-[rgba(30,215,96,0.45)] group-hover:shadow-[0_28px_64px_rgba(29,185,84,0.3)] sm:h-[440px] sm:w-[216px] sm:rounded-[34px] sm:p-[9px]"
         style={{
           transform: `rotate(${slot.tiltDeg}deg)`,
           boxShadow: 'var(--shadow-neutral)',

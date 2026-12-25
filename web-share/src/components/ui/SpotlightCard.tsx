@@ -14,7 +14,7 @@ interface SpotlightCardProps {
 export function SpotlightCard({
   children,
   className = '',
-  spotlightColor = 'rgba(30, 215, 96, 0.16)',
+  spotlightColor = 'rgba(30,215,96,0.16)',
   style,
 }: SpotlightCardProps) {
   const [pos, setPos] = useState<{ x: number; y: number; active: boolean }>({
@@ -45,7 +45,7 @@ export function SpotlightCard({
         className="pointer-events-none absolute -inset-px -z-10 rounded-[inherit] transition-opacity duration-300"
         style={{
           opacity: pos.active ? 1 : 0,
-          background: `radial-gradient(360px circle at ${pos.x}px ${pos.y}px, ${spotlightColor}, rgba(30, 215, 96, 0.06) 44%, transparent 72%)`,
+          background: `radial-gradient(360px circle at ${pos.x}px ${pos.y}px, ${spotlightColor}, rgba(30,215,96,0.06) 44%, transparent 72%)`,
         }}
       />
       {children}

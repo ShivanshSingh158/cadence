@@ -28,7 +28,7 @@ export function RoadmapStrip() {
             viewport={{ once: true, amount: 0.25 }}
             transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
           >
-            <SpotlightCard className="group relative flex h-full flex-col gap-5 overflow-hidden rounded-[22px] border border-[rgba(255, 255, 255,0.14)] bg-[#111018]/78 p-7 transition-colors hover:border-[rgba(30, 215, 96,0.34)]">
+            <SpotlightCard className="group relative flex h-full flex-col gap-5 overflow-hidden rounded-[22px] border border-[rgba(255,255,255,0.14)] bg-[#111018]/78 p-7 transition-colors hover:border-[rgba(30,215,96,0.34)]">
               <span
                 aria-hidden="true"
                 className="absolute inset-x-0 top-0 h-[2px] origin-left scale-x-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100"

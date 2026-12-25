@@ -36,7 +36,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
     <div
       ref={wrapperRef}
       aria-hidden="true"
-      className="relative w-full overflow-x-clip border-y border-[rgba(255, 255, 255,0.1)] bg-[#09080e]/70 py-3.5 backdrop-blur-sm"
+      className="relative w-full overflow-x-clip border-y border-[rgba(255,255,255,0.1)] bg-[#09080e]/70 py-3.5 backdrop-blur-sm"
     >
       <motion.div style={paused ? undefined : { x: shiftX }}>
         <div
@@ -48,7 +48,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
               {itemsTop.map((seg, i) => (
                 <span key={`${dup}-${i}`} className="inline-flex items-center">
                   <span>{seg}</span>
-                  <span className="mx-5 inline-block h-1.5 w-1.5 rounded-full bg-[#1ed760]/80 shadow-[0_0_8px_rgba(30, 215, 96,0.7)]" />
+                  <span className="mx-5 inline-block h-1.5 w-1.5 rounded-full bg-[#1ed760]/80 shadow-[0_0_8px_rgba(30,215,96,0.7)]" />
                 </span>
               ))}
             </span>

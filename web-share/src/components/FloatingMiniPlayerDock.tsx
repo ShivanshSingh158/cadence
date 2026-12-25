@@ -89,11 +89,11 @@ export function FloatingMiniPlayerDock() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.96 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-3 left-1/2 z-[95] w-[calc(100%-20px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(255, 255, 255,0.2)] bg-[#111018]/94 backdrop-blur-xl shadow-[0_20px_56px_rgba(18, 18, 18,0.72)] sm:bottom-4 sm:w-[calc(100%-32px)]"
+          className="fixed bottom-3 left-1/2 z-[95] w-[calc(100%-20px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.2)] bg-[#111018]/94 backdrop-blur-xl shadow-[0_20px_56px_rgba(18,18,18,0.72)] sm:bottom-4 sm:w-[calc(100%-32px)]"
         >
           <div className="flex h-[56px] items-center justify-between gap-2 px-3 sm:h-[58px] sm:gap-2.5 sm:px-4">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[rgba(255, 255, 255,0.18)] bg-[#171521]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[rgba(255,255,255,0.18)] bg-[#171521]">
                 <CadenceLogo size={20} />
               </div>
               <div className="min-w-0">
@@ -142,7 +142,7 @@ export function FloatingMiniPlayerDock() {
                 aria-label="Previous section"
                 disabled={activeIdx === 0}
                 onClick={() => jumpTo(activeIdx - 1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255,255,255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
               >
                 <SkipBack size={15} strokeWidth={2} />
               </button>
@@ -166,7 +166,7 @@ export function FloatingMiniPlayerDock() {
                 aria-label="Next section"
                 disabled={activeIdx === TRACK_SECTIONS.length - 1}
                 onClick={() => jumpTo(activeIdx + 1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255,255,255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
               >
                 <SkipForward size={15} strokeWidth={2} />
               </button>
@@ -175,7 +175,7 @@ export function FloatingMiniPlayerDock() {
                 type="button"
                 aria-label="Dismiss mini player"
                 onClick={() => setDismissed(true)}
-                className="ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff]"
+                className="ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255,255,255,0.1)] hover:text-[#ffffff]"
               >
                 <X size={13} strokeWidth={2.2} />
               </button>

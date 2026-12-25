@@ -90,7 +90,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 bg-[rgba(255, 255, 255,0.12)]"
+                className="pointer-events-none absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 bg-[rgba(255,255,255,0.12)]"
               >
                 <motion.div
                   className="h-full origin-left"
@@ -112,24 +112,24 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
                       aria-hidden="true"
                       className={`absolute left-8 top-1/2 z-10 h-3 w-3 -translate-y-1/2 rounded-full ${
                         rel.live
-                          ? 'bg-[#1ed760] shadow-[0_0_20px_rgba(30, 215, 96,0.9)]'
+                          ? 'bg-[#1ed760] shadow-[0_0_20px_rgba(30,215,96,0.9)]'
                           : 'border-2 border-[#1db954] bg-[#09080e]'
                       }`}
                     />
                     <span
                       aria-hidden="true"
-                      className={`absolute left-[37px] w-px bg-[rgba(255, 255, 255,0.2)] ${
+                      className={`absolute left-[37px] w-px bg-[rgba(255,255,255,0.2)] ${
                         top ? 'bottom-1/2 h-8' : 'top-1/2 h-8'
                       }`}
                     />
 
                     <article
-                      className={`group rounded-[20px] border bg-[#111018]/92 p-6 backdrop-blur-md transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[rgba(30, 215, 96,0.4)] ${
+                      className={`group rounded-[20px] border bg-[#111018]/92 p-6 backdrop-blur-md transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[rgba(30,215,96,0.4)] ${
                         top ? 'mb-[188px]' : 'mt-[188px]'
                       } ${
                         rel.live
-                          ? 'border-[rgba(30, 215, 96,0.45)] shadow-[0_18px_44px_rgba(30, 215, 96,0.14)]'
-                          : 'border-[rgba(255, 255, 255,0.14)]'
+                          ? 'border-[rgba(30,215,96,0.45)] shadow-[0_18px_44px_rgba(30,215,96,0.14)]'
+                          : 'border-[rgba(255,255,255,0.14)]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[12px] font-semibold tabular-slashed">
@@ -170,7 +170,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
         <div className="relative pl-8">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-2 left-[5px] top-2 w-[2px] bg-[rgba(255, 255, 255,0.12)]"
+            className="pointer-events-none absolute bottom-2 left-[5px] top-2 w-[2px] bg-[rgba(255,255,255,0.12)]"
           >
             <motion.div
               className="h-full w-full origin-top"
@@ -186,14 +186,14 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
               <article
                 key={rel.version}
                 className={`relative rounded-[18px] border bg-[#111018]/90 p-5 ${
-                  rel.live ? 'border-[rgba(30, 215, 96,0.45)]' : 'border-[rgba(255, 255, 255,0.12)]'
+                  rel.live ? 'border-[rgba(30,215,96,0.45)]' : 'border-[rgba(255,255,255,0.12)]'
                 }`}
               >
                 <span
                   aria-hidden="true"
                   className={`absolute -left-[32px] top-6 h-2.5 w-2.5 rounded-full ${
                     rel.live
-                      ? 'bg-[#1ed760] shadow-[0_0_16px_rgba(30, 215, 96,0.9)]'
+                      ? 'bg-[#1ed760] shadow-[0_0_16px_rgba(30,215,96,0.9)]'
                       : 'border-2 border-[#1db954] bg-[#09080e]'
                   }`}
                 />
@@ -215,7 +215,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
           <AppLink
             href="/changelog"
             onNavigate={onNavigate}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#111018] px-5 text-[14px] font-semibold text-[#1ed760] hover:border-[#1ed760]/50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.2)] bg-[#111018] px-5 text-[14px] font-semibold text-[#1ed760] hover:border-[#1ed760]/50"
           >
             <span>Open full changelog</span>
             <ArrowRight size={15} />

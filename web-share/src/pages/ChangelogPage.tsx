@@ -37,7 +37,7 @@ export function ChangelogPage({ release, onNavigate }: ChangelogPageProps) {
         Every update shipped to Cadence Music, straight from our live release feed.
       </p>
 
-      <div className="mt-14 border-l border-[rgba(255, 255, 255,0.18)] pl-7">
+      <div className="mt-14 border-l border-[rgba(255,255,255,0.18)] pl-7">
         <article className="relative pb-12">
           <span
             aria-hidden="true"

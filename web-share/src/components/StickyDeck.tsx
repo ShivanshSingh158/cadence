@@ -104,7 +104,7 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
           style={prefersReduced ? undefined : { scale: markScale, y: markY }}
           className="mb-5 flex flex-col items-center gap-2.5"
         >
-          <div className="drop-shadow-[0_0_28px_rgba(29, 185, 84,0.55)]">
+          <div className="drop-shadow-[0_0_28px_rgba(29,185,84,0.55)]">
             <CadenceLogo size={54} />
           </div>
           <span className="text-[14px] font-semibold text-[#c084fc]">Cadence Music</span>

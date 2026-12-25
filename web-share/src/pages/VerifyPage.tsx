@@ -76,7 +76,7 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
       </p>
 
       {/* Live Release Verification */}
-      <section className="mt-14 border-t border-[rgba(255, 255, 255,0.12)] pt-10">
+      <section className="mt-14 border-t border-[rgba(255,255,255,0.12)] pt-10">
         <div className="flex items-center gap-2.5 text-[#1ed760]">
           <ShieldCheck size={22} strokeWidth={2} aria-hidden="true" />
           <h2 className="text-[22px] font-bold tracking-[-0.02em] text-[#ffffff]">
@@ -112,13 +112,13 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
         </dl>
 
         {release.sha256 && (
-          <div className="mt-8 border-t border-[rgba(255, 255, 255,0.08)] pt-6">
+          <div className="mt-8 border-t border-[rgba(255,255,255,0.08)] pt-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[14px] font-semibold text-[#ffffff]">APK SHA-256 checksum</span>
               <button
                 type="button"
                 onClick={() => copyValue('sha', release.sha256 || '', 'APK checksum')}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[rgba(255, 255, 255,0.18)] px-4 text-[12px] font-semibold text-[#ffffff] hover:bg-[rgba(255, 255, 255,0.09)]"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.18)] px-4 text-[12px] font-semibold text-[#ffffff] hover:bg-[rgba(255,255,255,0.09)]"
               >
                 {copiedKey === 'sha' ? (
                   <>
@@ -141,7 +141,7 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
       </section>
 
       {/* Android App Links Inspector */}
-      <section className="mt-14 border-t border-[rgba(255, 255, 255,0.12)] pt-10">
+      <section className="mt-14 border-t border-[rgba(255,255,255,0.12)] pt-10">
         <div className="flex items-center gap-2.5 text-[#1ed760]">
           <Smartphone size={22} strokeWidth={2} aria-hidden="true" />
           <h2 className="text-[22px] font-bold tracking-[-0.02em] text-[#ffffff]">
@@ -169,7 +169,7 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
                 <button
                   type="button"
                   onClick={() => copyValue('fp', fingerprint, 'Signing fingerprint')}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(255, 255, 255,0.18)] px-3.5 text-[12px] font-semibold text-[#ffffff] hover:bg-[rgba(255, 255, 255,0.09)]"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.18)] px-3.5 text-[12px] font-semibold text-[#ffffff] hover:bg-[rgba(255,255,255,0.09)]"
                 >
                   {copiedKey === 'fp' ? (
                     <>

@@ -88,7 +88,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
             </MagneticButton>
             <a
               href={OPEN_APP_INTENT}
-              className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.18)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255, 255, 255,0.09)]"
+              className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.18)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
             >
               <span>Open installed app</span>
               <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
@@ -96,8 +96,8 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
           </div>
 
           {/* Scannable desktop-to-phone APK QR handoff */}
-          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#111018]/90 p-3.5 pr-5">
-            <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(29, 185, 84,0.22)]">
+          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(255,255,255,0.16)] bg-[#111018]/90 p-3.5 pr-5">
+            <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(29,185,84,0.22)]">
               <img
                 src="/download-qr.svg"
                 alt="QR code to download Cadence Music APK directly on Android"
@@ -114,7 +114,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
             </div>
           </div>
 
-          <div className="mt-12 space-y-5 border-t border-[rgba(255, 255, 255,0.12)] pt-8">
+          <div className="mt-12 space-y-5 border-t border-[rgba(255,255,255,0.12)] pt-8">
             <h2 className="text-[16px] font-bold text-[#ffffff]">Quick install steps</h2>
             <div className="space-y-4">
               {[
@@ -132,7 +132,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
         </div>
 
         <div
-          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.16)] bg-[#111018] p-7"
+          className="relative overflow-hidden rounded-[26px] border border-[rgba(255,255,255,0.16)] bg-[#111018] p-7"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={9} />
@@ -154,7 +154,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
             </ul>
 
             {release.sha256 && (
-              <div className="mt-7 border-t border-[rgba(255, 255, 255,0.12)] pt-6">
+              <div className="mt-7 border-t border-[rgba(255,255,255,0.12)] pt-6">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[13px] font-semibold text-[#ffffff]">
                     SHA-256 checksum
@@ -162,7 +162,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
                   <button
                     type="button"
                     onClick={copyChecksum}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(255, 255, 255,0.18)] px-3.5 text-[12px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255, 255, 255,0.09)]"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.18)] px-3.5 text-[12px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
                   >
                     {copied ? (
                       <>
@@ -183,7 +183,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
               </div>
             )}
 
-            <div className="mt-6 flex flex-wrap gap-5 border-t border-[rgba(255, 255, 255,0.12)] pt-5 text-[13px] font-semibold">
+            <div className="mt-6 flex flex-wrap gap-5 border-t border-[rgba(255,255,255,0.12)] pt-5 text-[13px] font-semibold">
               <AppLink
                 href="/changelog"
                 onNavigate={onNavigate}

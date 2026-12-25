@@ -23,7 +23,7 @@ export function FaqSection() {
       </div>
 
       <BlurFade>
-        <div className="divide-y divide-[rgba(255, 255, 255,0.12)] border-y border-[rgba(255, 255, 255,0.12)]">
+        <div className="divide-y divide-[rgba(255,255,255,0.12)] border-y border-[rgba(255,255,255,0.12)]">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIdx === idx;
             const panelId = `faq-panel-${idx}`;
@@ -84,7 +84,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
   const year = new Date().getFullYear();
 
   return (
-    <footer className="relative overflow-hidden border-t border-[rgba(255, 255, 255,0.1)] bg-[#09080e] pt-16">
+    <footer className="relative overflow-hidden border-t border-[rgba(255,255,255,0.1)] bg-[#09080e] pt-16">
       <div className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-6">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[1.5fr_repeat(3,1fr)]">
           <div>
@@ -141,7 +141,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
           ))}
         </div>
 
-        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(255, 255, 255,0.08)] pt-6 text-[12px] text-[#b3b3b3] tabular-slashed">
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(255,255,255,0.08)] pt-6 text-[12px] text-[#b3b3b3] tabular-slashed">
           <span>&copy; {year} Cadence Music</span>
           <span>Android 8.0+ · Ad-free · WCAG 2.2 AA</span>
           <span>Made by Shivansh</span>

@@ -16,7 +16,7 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
 
   return (
     <>
-      <section aria-label="Build trust details" className="border-y border-[rgba(255, 255, 255,0.1)] py-10">
+      <section aria-label="Build trust details" className="border-y border-[rgba(255,255,255,0.1)] py-10">
         <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-x-6 gap-y-8 px-5 sm:px-6 lg:grid-cols-4 lg:gap-10">
           {TRUST_ITEMS.map((item, idx) => {
             const Icon = TRUST_ICONS[item.id];
