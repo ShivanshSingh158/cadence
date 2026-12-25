@@ -148,7 +148,7 @@ module.exports = async (req, res) => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '54px 62px',
-          background: 'linear-gradient(135deg, #1b0f35 0%, #121212 52%, #0a1f17 100%)',
+          background: 'linear-gradient(135deg, #1b0f35 0%, #09080e 52%, #0a1f17 100%)',
           border: '1px solid rgba(255, 255, 255,0.18)',
           color: '#ffffff',
           fontFamily: 'sans-serif'
@@ -230,7 +230,7 @@ module.exports = async (req, res) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'linear-gradient(145deg, #1b1530 0%, #181818 100%)',
+                  background: 'linear-gradient(145deg, #1b1530 0%, #111018 100%)',
                   border: '1px solid rgba(30, 215, 96,0.28)',
                   boxShadow: '0 24px 56px rgba(22, 101, 52,0.32)'
                 }

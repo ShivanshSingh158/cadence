@@ -26,16 +26,16 @@ export function ReleaseCenterpiece({
       : ['Performance improvements and bug fixes'];
 
   return (
-    <section id="release" className="relative mx-auto max-w-[1160px] px-5 py-24 text-center sm:px-6">
+    <section id="release" className="relative mx-auto max-w-[1160px] px-5 py-14 text-center sm:px-6 sm:py-16">
       <div className="relative flex flex-col items-center">
         <div
           aria-hidden="true"
           className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.26)]"
           style={{
             background:
-              'radial-gradient(circle at 50% 48%, rgba(29, 185, 84,0.36) 0%, rgba(30, 215, 96,0.12) 52%, transparent 74%)',
+              'radial-gradient(circle at 50% 48%, rgba(168, 85, 247,0.36) 0%, rgba(30, 215, 96,0.12) 52%, transparent 74%)',
             boxShadow:
-              '0 0 96px rgba(29, 185, 84,0.28), inset 0 0 42px rgba(30, 215, 96,0.12)',
+              '0 0 96px rgba(168, 85, 247,0.28), inset 0 0 42px rgba(30, 215, 96,0.12)',
           }}
         >
           <CadenceLogo size={128} variant="rim" />
@@ -55,7 +55,7 @@ export function ReleaseCenterpiece({
 
       <BlurFade delay={0.1} className="mx-auto mt-12 max-w-[760px] text-left">
         <div
-          className="relative overflow-hidden rounded-[24px] border border-[rgba(255, 255, 255,0.18)] bg-[#181818] p-6 sm:p-8"
+          className="relative overflow-hidden rounded-[24px] border border-[rgba(255, 255, 255,0.18)] bg-[#111018] p-6 sm:p-8"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={9} />

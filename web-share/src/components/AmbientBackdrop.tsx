@@ -8,56 +8,56 @@ interface MoodPreset {
 
 const SECTION_MOODS: Record<string, MoodPreset> = {
   top: {
-    primary: 'rgba(29, 185, 84, 0.16)',
-    secondary: 'rgba(30, 215, 96, 0.09)',
+    primary: 'rgba(168, 85, 247, 0.14)',
+    secondary: 'rgba(30, 215, 96, 0.08)',
   },
   showcase: {
-    primary: 'rgba(29, 185, 84, 0.14)',
-    secondary: 'rgba(22, 101, 52, 0.11)',
+    primary: 'rgba(168, 85, 247, 0.12)',
+    secondary: 'rgba(91, 43, 224, 0.10)',
   },
   features: {
-    primary: 'rgba(29, 185, 84, 0.12)',
-    secondary: 'rgba(29, 185, 84, 0.10)',
+    primary: 'rgba(201, 59, 11, 0.10)',
+    secondary: 'rgba(168, 85, 247, 0.09)',
   },
   bento: {
-    primary: 'rgba(30, 215, 96, 0.09)',
-    secondary: 'rgba(29, 185, 84, 0.10)',
+    primary: 'rgba(30, 215, 96, 0.07)',
+    secondary: 'rgba(168, 85, 247, 0.09)',
   },
   highlights: {
-    primary: 'rgba(22, 101, 52, 0.18)',
-    secondary: 'rgba(30, 215, 96, 0.11)',
+    primary: 'rgba(91, 43, 224, 0.15)',
+    secondary: 'rgba(192, 132, 252, 0.10)',
   },
   'studio-deck': {
-    primary: 'rgba(29, 185, 84, 0.16)',
-    secondary: 'rgba(30, 215, 96, 0.11)',
+    primary: 'rgba(168, 85, 247, 0.14)',
+    secondary: 'rgba(30, 215, 96, 0.08)',
   },
   'how-it-works': {
-    primary: 'rgba(30, 215, 96, 0.11)',
-    secondary: 'rgba(29, 185, 84, 0.08)',
+    primary: 'rgba(30, 215, 96, 0.08)',
+    secondary: 'rgba(168, 85, 247, 0.08)',
   },
   releases: {
-    primary: 'rgba(30, 215, 96, 0.13)',
-    secondary: 'rgba(30, 215, 96, 0.08)',
+    primary: 'rgba(168, 85, 247, 0.12)',
+    secondary: 'rgba(30, 215, 96, 0.06)',
   },
   release: {
-    primary: 'rgba(29, 185, 84, 0.17)',
-    secondary: 'rgba(30, 215, 96, 0.09)',
-  },
-  roadmap: {
-    primary: 'rgba(22, 101, 52, 0.12)',
+    primary: 'rgba(168, 85, 247, 0.14)',
     secondary: 'rgba(30, 215, 96, 0.08)',
   },
-  faq: {
-    primary: 'rgba(22, 101, 52, 0.10)',
+  roadmap: {
+    primary: 'rgba(91, 43, 224, 0.10)',
     secondary: 'rgba(30, 215, 96, 0.06)',
+  },
+  faq: {
+    primary: 'rgba(91, 43, 224, 0.08)',
+    secondary: 'rgba(30, 215, 96, 0.05)',
   },
 };
 
 const WATCH_IDS = Object.keys(SECTION_MOODS);
 
 /**
- * Seamless ambient mood wash that crossfades softly as the visitor scrolls
- * through each chapter of Cadence Music.
+ * Balanced V4 ambient mood wash (subtle Violet + restrained Spotify Green)
+ * that crossfades softly as you scroll.
  */
 export function AmbientBackdrop() {
   const { prefersReduced } = useMotionPlayback();

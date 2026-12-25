@@ -106,11 +106,11 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
   return (
     <section
       id="studio-deck"
-      className="mx-auto w-full max-w-[1160px] px-5 py-24 sm:px-6"
+      className="mx-auto w-full max-w-[1160px] px-5 py-14 sm:px-6 sm:py-16"
     >
       <div className="mx-auto mb-12 max-w-[680px] text-center">
         <BlurFade>
-          <p className="text-[13px] font-semibold text-[#1ed760]">Interactive preview</p>
+          <p className="text-[13px] font-semibold text-[#c084fc]">Interactive preview</p>
         </BlurFade>
         <h2 className="mt-2.5 text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
@@ -130,13 +130,13 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
 
       <BlurFade delay={0.1}>
         <div
-          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.18)] bg-[#181818]/92 backdrop-blur-xl"
+          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.18)] bg-[#111018]/92 backdrop-blur-xl"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={10} />
 
           {/* Deck Header Strip */}
-          <div className="relative z-10 flex items-center justify-between border-b border-[rgba(255, 255, 255,0.1)] bg-[#242424]/80 px-5 py-3.5">
+          <div className="relative z-10 flex items-center justify-between border-b border-[rgba(255, 255, 255,0.1)] bg-[#171521]/80 px-5 py-3.5">
             <div className="flex items-center gap-2.5">
               <span
                 className="h-2.5 w-2.5 rounded-full bg-[#1ed760] shadow-[0_0_12px_rgba(30, 215, 96,0.85)]"
@@ -313,7 +313,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                           );
                         }}
                         aria-label={videoPlay ? 'Pause video preview' : 'Play video preview'}
-                        className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[#181818] shadow-xl transition-transform hover:scale-105"
+                        className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[#111018] shadow-xl transition-transform hover:scale-105"
                       >
                         {videoPlay ? <Pause size={22} className="fill-current" /> : <Play size={22} className="ml-0.5 fill-current" />}
                       </button>
@@ -326,7 +326,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                             : { y: 0 }
                         }
                         transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-                        className="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl border border-[rgba(255, 255, 255,0.28)] bg-[#121212]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
+                        className="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl border border-[rgba(255, 255, 255,0.28)] bg-[#09080e]/85 px-3 py-1.5 text-[11px] font-semibold text-[#1ed760] backdrop-blur-md"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-[#1ed760]" />
                         Mini window ready
@@ -423,7 +423,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                               : 'Offline mode · online · library synced'
                           );
                         }}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.24)] bg-[#242424] px-4 text-[13.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.24)] bg-[#171521] px-4 text-[13.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50"
                       >
                         {offlineOn ? <WifiOff size={14} className="text-[#1ed760]" /> : <Wifi size={14} className="text-[#1ed760]" />}
                         <span>{offlineOn ? 'Go online' : 'Test offline'}</span>
@@ -434,7 +434,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                       {['Liked Songs', 'Late Focus', 'Podcast Queue'].map((title) => (
                         <div
                           key={title}
-                          className="flex items-center justify-between rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#242424]/85 p-4"
+                          className="flex items-center justify-between rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#171521]/85 p-4"
                         >
                           <span className="text-[14.5px] font-semibold text-[#ffffff]">
                             {title}

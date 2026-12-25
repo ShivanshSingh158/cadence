@@ -48,8 +48,8 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6">
-        <div className="mx-auto mb-14 max-w-[680px] text-center">
+      <section className="mx-auto max-w-[1160px] px-5 py-14 sm:px-6 sm:py-16">
+        <div className="mx-auto mb-10 max-w-[680px] text-center">
           <h2 className="text-[clamp(30px,4.6vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
             <MaskReveal
               inView

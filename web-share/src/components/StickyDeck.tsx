@@ -97,9 +97,9 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
   ];
 
   return (
-    <section id="features" className="mx-auto max-w-[1160px] px-5 py-20 sm:px-6">
+    <section id="features" className="mx-auto max-w-[1160px] px-5 pt-8 pb-14 sm:px-6 sm:pt-10 sm:pb-16">
       {/* Unified frameless Play-Wave mark directly above heading — zero lonely box */}
-      <div ref={headRef} className="mx-auto mb-16 flex max-w-[680px] flex-col items-center text-center">
+      <div ref={headRef} className="mx-auto mb-10 flex max-w-[680px] flex-col items-center text-center">
         <motion.div
           style={prefersReduced ? undefined : { scale: markScale, y: markY }}
           className="mb-5 flex flex-col items-center gap-2.5"
@@ -107,7 +107,7 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
           <div className="drop-shadow-[0_0_28px_rgba(29, 185, 84,0.55)]">
             <CadenceLogo size={54} />
           </div>
-          <span className="text-[14px] font-semibold text-[#1ed760]">Cadence Music</span>
+          <span className="text-[14px] font-semibold text-[#c084fc]">Cadence Music</span>
         </motion.div>
 
         <h2 className="text-[clamp(32px,5vw,52px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-[#ffffff]">

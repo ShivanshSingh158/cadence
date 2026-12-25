@@ -15,13 +15,13 @@ function PhoneSlotFrame({ slot, isClone }: { slot: MarqueeSlot; isClone?: boolea
   return (
     <figure className="group flex shrink-0 flex-col items-center gap-4 px-2 py-4">
       <div
-        className="relative h-[396px] w-[196px] overflow-hidden rounded-[30px] border border-[rgba(255, 255, 255,0.22)] bg-[#242424] p-[8px] transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-3 group-hover:scale-[1.045] group-hover:rotate-0 group-hover:border-[rgba(30, 215, 96,0.45)] group-hover:shadow-[0_28px_64px_rgba(29, 185, 84,0.3)] sm:h-[440px] sm:w-[216px] sm:rounded-[34px] sm:p-[9px]"
+        className="relative h-[396px] w-[196px] overflow-hidden rounded-[30px] border border-[rgba(255, 255, 255,0.22)] bg-[#171521] p-[8px] transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-3 group-hover:scale-[1.045] group-hover:rotate-0 group-hover:border-[rgba(30, 215, 96,0.45)] group-hover:shadow-[0_28px_64px_rgba(29, 185, 84,0.3)] sm:h-[440px] sm:w-[216px] sm:rounded-[34px] sm:p-[9px]"
         style={{
           transform: `rotate(${slot.tiltDeg}deg)`,
           boxShadow: 'var(--shadow-neutral)',
         }}
       >
-        <div className="relative h-full w-full overflow-hidden rounded-[26px] bg-[#121212]">
+        <div className="relative h-full w-full overflow-hidden rounded-[26px] bg-[#09080e]">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute left-1/2 top-2.5 z-20 h-3 w-12 -translate-x-1/2 rounded-full bg-black/85"
@@ -67,10 +67,10 @@ export function PhoneMarquee() {
   const driftX = useTransform(smoothVelocity, [-1800, 1800], [-28, 28]);
 
   return (
-    <section id="showcase" className="overflow-x-clip py-20">
+    <section id="showcase" className="overflow-x-clip py-14">
       <div className="mx-auto mb-12 max-w-[680px] px-5 text-center sm:px-6">
         <BlurFade>
-          <p className="text-[13px] font-semibold text-[#1ed760]">See it in action</p>
+          <p className="text-[13px] font-semibold text-[#c084fc]">See it in action</p>
         </BlurFade>
         <h2 className="mt-2.5 text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal

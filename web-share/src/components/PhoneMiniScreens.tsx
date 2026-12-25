@@ -22,7 +22,7 @@ function MiniBottomNav({ active }: { active: 'home' | 'search' | 'podcast' | 'li
   ] as const;
 
   return (
-    <div className="mt-auto grid grid-cols-4 border-t border-white/10 bg-[#121212]/90 px-1 pt-2 pb-1.5">
+    <div className="mt-auto grid grid-cols-4 border-t border-white/10 bg-[#09080e]/90 px-1 pt-2 pb-1.5">
       {items.map(({ key, Icon, label }) => {
         const on = active === key;
         return (
@@ -63,7 +63,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
 
   if (id === 'home') {
     return (
-      <div className="flex h-full flex-col bg-gradient-to-b from-[#0b3d28] via-[#0d0c14] to-[#121212] pt-8">
+      <div className="flex h-full flex-col bg-gradient-to-b from-[#0b3d28] via-[#0d0c14] to-[#09080e] pt-8">
         <div className="px-3.5">
           <div className="flex gap-1.5">
             <span className="rounded-full bg-[#1ed760] px-2.5 py-0.5 text-[9px] font-bold text-[#000000]">
@@ -97,7 +97,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
           <div className="mt-4 text-[11px] font-extrabold text-white">Your mixes</div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <div>
-              <div className="aspect-square rounded-lg bg-gradient-to-br from-[#166534] via-[#1db954] to-[#181818]" />
+              <div className="aspect-square rounded-lg bg-gradient-to-br from-[#166534] via-[#1db954] to-[#111018]" />
               <div className="mt-1 text-[9px] font-semibold text-white">Late Night</div>
             </div>
             <div>
@@ -122,7 +122,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
 
   if (id === 'now-playing') {
     return (
-      <div className="flex h-full flex-col justify-between bg-gradient-to-b from-[#4c1d95] via-[#1a0d36] to-[#121212] px-4 pt-9 pb-5">
+      <div className="flex h-full flex-col justify-between bg-gradient-to-b from-[#4c1d95] via-[#1a0d36] to-[#09080e] px-4 pt-9 pb-5">
         <div className="text-center text-[8.5px] font-semibold text-white/75">
           Playing from mix
         </div>
@@ -299,7 +299,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
 
   if (id === 'podcast-video') {
     return (
-      <div className="flex h-full flex-col bg-gradient-to-b from-[#6e2107] via-[#1b0e12] to-[#121212] pt-9">
+      <div className="flex h-full flex-col bg-gradient-to-b from-[#6e2107] via-[#1b0e12] to-[#09080e] pt-9">
         <div className="px-3.5">
           <div className="text-center text-[8.5px] font-semibold text-white/75">
             Podcast Video
@@ -341,11 +341,11 @@ export function PhoneMiniScreen({ id }: { id: string }) {
 
   if (id === 'stats') {
     return (
-      <div className="flex h-full flex-col bg-gradient-to-b from-[#2f5d00] via-[#121a0d] to-[#121212] px-3.5 pt-8">
+      <div className="flex h-full flex-col bg-gradient-to-b from-[#2f5d00] via-[#121a0d] to-[#09080e] px-3.5 pt-8">
         <div className="text-[14px] font-extrabold text-white">Insights</div>
         <div className="mt-0.5 text-[8.5px] text-white/65">Kept private on device</div>
 
-        <div className="mt-3 rounded-xl bg-[#f4f3ef] p-3 text-[#181818]">
+        <div className="mt-3 rounded-xl bg-[#f4f3ef] p-3 text-[#111018]">
           <div className="text-[8.5px] font-semibold text-[#524e62]">This month</div>
           <div className="mt-0.5 text-[22px] font-extrabold leading-none tracking-[-0.04em] tabular-slashed">
             1,420 min
@@ -354,7 +354,7 @@ export function PhoneMiniScreen({ id }: { id: string }) {
             {[42, 68, 54, 88, 62, 95, 72].map((h, i) => (
               <span
                 key={i}
-                className={`flex-1 rounded-t-sm ${i === 5 ? 'bg-[#1ed760]' : 'bg-[#181818]/25'}`}
+                className={`flex-1 rounded-t-sm ${i === 5 ? 'bg-[#1ed760]' : 'bg-[#111018]/25'}`}
                 style={{ height: `${h}%` }}
               />
             ))}

@@ -12,7 +12,7 @@ export function FaqSection() {
   const prefersReduced = useReducedMotion();
 
   return (
-    <section id="faq" aria-labelledby="faq-heading" className="mx-auto max-w-[820px] px-5 py-24 sm:px-6">
+    <section id="faq" aria-labelledby="faq-heading" className="mx-auto max-w-[820px] px-5 py-14 sm:px-6 sm:py-16">
       <div className="mb-12 text-center">
         <h2
           id="faq-heading"
@@ -84,7 +84,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
   const year = new Date().getFullYear();
 
   return (
-    <footer className="relative overflow-hidden border-t border-[rgba(255, 255, 255,0.1)] bg-[#121212] pt-16">
+    <footer className="relative overflow-hidden border-t border-[rgba(255, 255, 255,0.1)] bg-[#09080e] pt-16">
       <div className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-6">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[1.5fr_repeat(3,1fr)]">
           <div>

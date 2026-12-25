@@ -58,8 +58,8 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         height * 0.36,
         Math.max(width, height) * 0.56
       );
-      g1.addColorStop(0, 'rgba(29, 185, 84, 0.30)');
-      g1.addColorStop(0.45, 'rgba(22, 101, 52, 0.12)');
+      g1.addColorStop(0, 'rgba(168, 85, 247, 0.30)');
+      g1.addColorStop(0.45, 'rgba(91, 43, 224, 0.12)');
       g1.addColorStop(1, 'rgba(18, 18, 18, 0)');
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, width, height);
@@ -73,13 +73,13 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         Math.max(width, height) * 0.5
       );
       g2.addColorStop(0, 'rgba(30, 215, 96, 0.18)');
-      g2.addColorStop(0.5, 'rgba(29, 185, 84, 0.07)');
+      g2.addColorStop(0.5, 'rgba(168, 85, 247, 0.07)');
       g2.addColorStop(1, 'rgba(18, 18, 18, 0)');
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, width, height);
 
       const ribbons = [
-        { amp: 48, freq: 0.0032, speed: 0.5, yBase: 0.64, color: 'rgba(29, 185, 84, 0.26)', lw: 1.8 },
+        { amp: 48, freq: 0.0032, speed: 0.5, yBase: 0.64, color: 'rgba(168, 85, 247, 0.26)', lw: 1.8 },
         { amp: 62, freq: 0.0024, speed: 0.36, yBase: 0.7, color: 'rgba(30, 215, 96, 0.20)', lw: 1.3 },
         { amp: 38, freq: 0.0041, speed: 0.62, yBase: 0.76, color: 'rgba(30, 215, 96, 0.22)', lw: 1.3 },
       ];
@@ -147,7 +147,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
         style={{
           background:
-            'linear-gradient(to bottom, rgba(18, 18, 18,0) 0%, rgba(18, 18, 18,0.14) 24%, rgba(18, 18, 18,0.42) 52%, rgba(18, 18, 18,0.78) 78%, #121212 100%)',
+            'linear-gradient(to bottom, rgba(18, 18, 18,0) 0%, rgba(18, 18, 18,0.14) 24%, rgba(18, 18, 18,0.42) 52%, rgba(18, 18, 18,0.78) 78%, #09080e 100%)',
         }}
       />
 
@@ -208,7 +208,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           <AppLink
             href="/#showcase"
             onNavigate={onNavigate}
-            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/78 px-7 text-[15px] font-semibold text-[#ffffff] backdrop-blur-md transition-colors hover:border-[rgba(30, 215, 96,0.45)] hover:bg-[#242424]"
+            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#111018]/78 px-7 text-[15px] font-semibold text-[#ffffff] backdrop-blur-md transition-colors hover:border-[rgba(30, 215, 96,0.45)] hover:bg-[#171521]"
           >
             See previews
           </AppLink>
@@ -235,7 +235,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         onClick={togglePlaying}
         aria-pressed={!isPlaying}
         aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
-        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/85 text-[#ffffff] backdrop-blur-md transition-colors hover:border-[#1ed760]/50 hover:bg-[#2a2a2a] sm:right-6"
+        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#111018]/85 text-[#ffffff] backdrop-blur-md transition-colors hover:border-[#1ed760]/50 hover:bg-[#221f30] sm:right-6"
       >
         {isPlaying ? <Pause size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
       </button>

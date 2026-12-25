@@ -367,7 +367,7 @@ module.exports = async (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#121212" />
+  <meta name="theme-color" content="#09080e" />
   <title>${escapeHtml(title)} — Cadence Music</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <meta property="og:site_name" content="Cadence Music" />
@@ -387,7 +387,7 @@ module.exports = async (req, res) => {
   <style>
     :root {
       color-scheme: dark;
-      --bg: #121212;
+      --bg: #09080e;
       --card: rgba(17, 16, 24, 0.78);
       --line: rgba(255, 255, 255, 0.16);
       --line-soft: rgba(255, 255, 255, 0.09);
@@ -468,7 +468,7 @@ module.exports = async (req, res) => {
         rgba(18, 18, 18, 0.38) 0%,
         rgba(18, 18, 18, 0.62) 48%,
         rgba(18, 18, 18, 0.88) 82%,
-        #121212 100%
+        #09080e 100%
       );
     }
     .card {

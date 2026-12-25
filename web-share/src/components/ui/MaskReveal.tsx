@@ -14,8 +14,8 @@ interface MaskRevealProps {
 }
 
 /**
- * Clean split-line mask entrance (zero hacker glyph scramble).
- * Slides each line crisply out of an overflow-hidden baseline clip.
+ * Clean split-line heading reveal that is always reliable on every viewport height.
+ * Uses amount: "some" (never leaves headings blank/hidden) and a balanced V4 white→lavender→green accent.
  */
 export function MaskReveal({
   lines,
@@ -32,25 +32,25 @@ export function MaskReveal({
           ? { initial: { opacity: 1, y: '0%' }, animate: { opacity: 1, y: '0%' } }
           : inView
           ? {
-              initial: { y: '108%', opacity: 0.001 },
+              initial: { y: '36%', opacity: 0.01 },
               whileInView: { y: '0%', opacity: 1 },
-              viewport: { once: true, amount: 0.25 },
+              viewport: { once: true, amount: 'some' as const },
             }
           : {
-              initial: { y: '108%', opacity: 0.001 },
+              initial: { y: '36%', opacity: 0.01 },
               animate: { y: '0%', opacity: 1 },
             };
 
         return (
-          <span key={line.text} className="block overflow-hidden pb-[0.08em] -mb-[0.08em]">
+          <span key={line.text} className="block overflow-hidden pb-[0.06em] -mb-[0.06em]">
             <motion.span
               {...baseProps}
               transition={
                 prefersReduced
                   ? { duration: 0 }
                   : {
-                      duration: 0.68,
-                      delay: delay + idx * 0.09,
+                      duration: 0.56,
+                      delay: delay + idx * 0.07,
                       ease: [0.22, 1, 0.36, 1],
                     }
               }
@@ -59,7 +59,7 @@ export function MaskReveal({
                 line.accent
                   ? {
                       backgroundImage:
-                        'linear-gradient(95deg, #ffffff 0%, #1ed760 44%, #1ed760 100%)',
+                        'linear-gradient(95deg, #f8f7fc 0%, #c084fc 52%, #1ed760 100%)',
                       WebkitBackgroundClip: 'text',
                       backgroundClip: 'text',
                       color: 'transparent',

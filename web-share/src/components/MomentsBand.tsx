@@ -57,7 +57,7 @@ function PodcastMomentScene() {
           aria-label={localPlaying ? 'Pause podcast preview' : 'Play podcast preview'}
           className="group relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-tr from-[#c93b0b]/70 via-[#7d2658]/55 to-[#5b2be0]/65 transition-transform duration-300 hover:scale-[1.02]"
         >
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-[#181818] shadow-lg transition-transform duration-200 group-hover:scale-105">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-[#111018] shadow-lg transition-transform duration-200 group-hover:scale-105">
             {localPlaying ? (
               <Pause size={21} className="fill-current" aria-hidden="true" />
             ) : (
@@ -74,7 +74,7 @@ function PodcastMomentScene() {
               : { y: 0, x: 0 }
           }
           transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -bottom-3 -right-2 flex h-12 w-20 items-center justify-center rounded-xl border border-white/25 bg-[#181818]/92 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
+          className="absolute -bottom-3 -right-2 flex h-12 w-20 items-center justify-center rounded-xl border border-white/25 bg-[#111018]/92 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
         >
           <span className="h-2 w-2 rounded-full bg-[#1ed760]" />
         </motion.div>
@@ -257,7 +257,7 @@ export function MomentsBand() {
     <section
       id="highlights"
       ref={bandRef}
-      className="film-grain w-full overflow-x-clip py-24 sm:py-32"
+      className="film-grain w-full overflow-x-clip py-16 sm:py-14"
       style={{
         background:
           'linear-gradient(160deg, var(--band-electric-from) 0%, var(--band-electric-to) 100%)',
@@ -281,7 +281,7 @@ export function MomentsBand() {
           </BlurFade>
         </div>
 
-        <div className="mt-16 grid grid-cols-1 items-start gap-8 md:grid-cols-[0.9fr_1.24fr_0.96fr]">
+        <div className="mt-10 grid grid-cols-1 items-start gap-8 md:grid-cols-[0.9fr_1.24fr_0.96fr]">
           {MOMENTS_CARDS.map((card, i) => (
             <motion.figure
               key={card.id}

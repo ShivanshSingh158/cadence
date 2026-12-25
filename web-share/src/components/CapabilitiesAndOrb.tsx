@@ -18,8 +18,8 @@ const CAP_META: Record<
 
 export function CapabilitiesAndOrb() {
   return (
-    <section className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6">
-      <div className="mx-auto mb-16 flex max-w-[680px] flex-col items-center text-center">
+    <section className="mx-auto max-w-[1160px] px-5 pt-14 pb-8 sm:px-6 sm:pt-16 sm:pb-10">
+      <div className="mx-auto mb-10 flex max-w-[680px] flex-col items-center text-center">
         <BlurFade className="mb-3 inline-flex items-center gap-2 text-[14px] font-semibold text-[#1ed760]">
           <CadenceLogo size={20} />
           <span>Cadence Music</span>
@@ -40,7 +40,7 @@ export function CapabilitiesAndOrb() {
           const meta = CAP_META[cap.id];
           return (
             <BlurFade key={cap.id} delay={idx * 0.06} yOffset={16}>
-              <SpotlightCard className="group flex h-full flex-col items-start gap-4 rounded-[24px] border border-[rgba(255, 255, 255,0.12)] bg-[#181818]/72 p-6 transition-colors duration-200 hover:border-[rgba(30, 215, 96,0.34)]">
+              <SpotlightCard className="group flex h-full flex-col items-start gap-4 rounded-[24px] border border-[rgba(255, 255, 255,0.12)] bg-[#111018]/72 p-6 transition-colors duration-200 hover:border-[rgba(30, 215, 96,0.34)]">
                 <Icon3D name={meta.icon3d} fallback={meta.fallback} size={74} />
                 <div>
                   <h3 className="text-[20px] font-bold leading-[1.2] tracking-[-0.02em] text-[#ffffff] transition-colors group-hover:text-[#1ed760]">

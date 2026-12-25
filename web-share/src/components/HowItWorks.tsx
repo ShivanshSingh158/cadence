@@ -28,9 +28,9 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
     <section
       id="how-it-works"
       ref={sectionRef}
-      className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6"
+      className="mx-auto max-w-[1160px] px-5 py-14 sm:px-6 sm:py-16"
     >
-      <div className="mx-auto mb-16 max-w-[640px] text-center">
+      <div className="mx-auto mb-10 max-w-[640px] text-center">
         <h2 className="text-[clamp(30px,4.6vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
@@ -73,7 +73,7 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
                 <article className="group relative flex h-full flex-col gap-3.5 pl-11 md:pl-0 md:pt-12">
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.5)] bg-[#181818] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(30, 215, 96,0.28)] md:top-0"
+                    className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.5)] bg-[#111018] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(30, 215, 96,0.28)] md:top-0"
                   >
                     {idx + 1}
                   </span>

@@ -91,7 +91,7 @@ export function ChangelogPage({ release, onNavigate }: ChangelogPageProps) {
         <article className="relative">
           <span
             aria-hidden="true"
-            className="absolute -left-[33px] top-2 h-3 w-3 rounded-full border-2 border-[#b3b3b3] bg-[#121212]"
+            className="absolute -left-[33px] top-2 h-3 w-3 rounded-full border-2 border-[#b3b3b3] bg-[#09080e]"
           />
           <h2 className="text-[20px] font-bold text-[#ffffff]">Earlier releases</h2>
           <p className="mt-2 text-[15px] leading-[1.55] text-[#b3b3b3]">

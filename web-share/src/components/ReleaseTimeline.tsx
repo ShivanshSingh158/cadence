@@ -113,7 +113,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
                       className={`absolute left-8 top-1/2 z-10 h-3 w-3 -translate-y-1/2 rounded-full ${
                         rel.live
                           ? 'bg-[#1ed760] shadow-[0_0_20px_rgba(30, 215, 96,0.9)]'
-                          : 'border-2 border-[#1db954] bg-[#121212]'
+                          : 'border-2 border-[#1db954] bg-[#09080e]'
                       }`}
                     />
                     <span
@@ -124,7 +124,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
                     />
 
                     <article
-                      className={`group rounded-[20px] border bg-[#181818]/92 p-6 backdrop-blur-md transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[rgba(30, 215, 96,0.4)] ${
+                      className={`group rounded-[20px] border bg-[#111018]/92 p-6 backdrop-blur-md transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[rgba(30, 215, 96,0.4)] ${
                         top ? 'mb-[188px]' : 'mt-[188px]'
                       } ${
                         rel.live
@@ -158,7 +158,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
       {/* Mobile / Tablet vertical timeline */}
       <div
         ref={mobileRef}
-        className="mx-auto w-full max-w-[1160px] px-5 py-20 sm:px-6 lg:hidden"
+        className="mx-auto w-full max-w-[1160px] px-5 py-14 sm:px-6 lg:hidden"
       >
         <div className="mb-12">
           <p className="text-[13px] font-semibold text-[#1ed760]">Release history</p>
@@ -185,7 +185,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
             {[...items].reverse().map((rel) => (
               <article
                 key={rel.version}
-                className={`relative rounded-[18px] border bg-[#181818]/90 p-5 ${
+                className={`relative rounded-[18px] border bg-[#111018]/90 p-5 ${
                   rel.live ? 'border-[rgba(30, 215, 96,0.45)]' : 'border-[rgba(255, 255, 255,0.12)]'
                 }`}
               >
@@ -194,7 +194,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
                   className={`absolute -left-[32px] top-6 h-2.5 w-2.5 rounded-full ${
                     rel.live
                       ? 'bg-[#1ed760] shadow-[0_0_16px_rgba(30, 215, 96,0.9)]'
-                      : 'border-2 border-[#1db954] bg-[#121212]'
+                      : 'border-2 border-[#1db954] bg-[#09080e]'
                   }`}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold tabular-slashed">
@@ -215,7 +215,7 @@ export function ReleaseTimeline({ release, onNavigate }: ReleaseTimelineProps) {
           <AppLink
             href="/changelog"
             onNavigate={onNavigate}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818] px-5 text-[14px] font-semibold text-[#1ed760] hover:border-[#1ed760]/50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#111018] px-5 text-[14px] font-semibold text-[#1ed760] hover:border-[#1ed760]/50"
           >
             <span>Open full changelog</span>
             <ArrowRight size={15} />

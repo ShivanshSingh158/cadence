@@ -96,7 +96,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
           </div>
 
           {/* Scannable desktop-to-phone APK QR handoff */}
-          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#181818]/90 p-3.5 pr-5">
+          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(255, 255, 255,0.16)] bg-[#111018]/90 p-3.5 pr-5">
             <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(29, 185, 84,0.22)]">
               <img
                 src="/download-qr.svg"
@@ -132,7 +132,7 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
         </div>
 
         <div
-          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.16)] bg-[#181818] p-7"
+          className="relative overflow-hidden rounded-[26px] border border-[rgba(255, 255, 255,0.16)] bg-[#111018] p-7"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={9} />

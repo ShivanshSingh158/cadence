@@ -36,7 +36,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
     <div
       ref={wrapperRef}
       aria-hidden="true"
-      className="relative w-full overflow-x-clip border-y border-[rgba(255, 255, 255,0.1)] bg-[#121212]/70 py-3.5 backdrop-blur-sm"
+      className="relative w-full overflow-x-clip border-y border-[rgba(255, 255, 255,0.1)] bg-[#09080e]/70 py-3.5 backdrop-blur-sm"
     >
       <motion.div style={paused ? undefined : { x: shiftX }}>
         <div
