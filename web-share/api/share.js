@@ -1,7 +1,9 @@
 const zlib = require('zlib');
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
+const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
+const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
+const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY || (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
 
 function isSafeHttpsUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;

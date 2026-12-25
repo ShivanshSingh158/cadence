@@ -1,10 +1,11 @@
 const crypto = require('crypto');
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
+const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
+const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
 const SUPABASE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
-  'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
+  (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const DIGITS = '23456789';
@@ -79,6 +80,11 @@ async function readJsonBody(req) {
 
 module.exports = async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    res.status(503).json({ error: 'Shortener service not configured' });
+    return;
+  }
+
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;

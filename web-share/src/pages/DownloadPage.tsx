@@ -45,8 +45,8 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
 
       <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.05fr_0.95fr]">
         <div>
-          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#1ed760] tabular-slashed">
-            <ShieldCheck size={17} strokeWidth={2.2} aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#c084fc] tabular-slashed">
+            <ShieldCheck size={17} strokeWidth={2.2} className="text-[#1ed760]" aria-hidden="true" />
             <span>
               Signed Android release · v{release.latestVersionName}
             </span>
@@ -96,8 +96,8 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
           </div>
 
           {/* Scannable desktop-to-phone APK QR handoff */}
-          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(255,255,255,0.16)] bg-[#111018]/90 p-3.5 pr-5">
-            <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(29,185,84,0.22)]">
+          <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(192,132,252,0.2)] bg-[#111018]/90 p-3.5 pr-5">
+            <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(168,85,247,0.22)]">
               <img
                 src="/download-qr.svg"
                 alt="QR code to download Cadence Music APK directly on Android"
