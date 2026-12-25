@@ -36,8 +36,8 @@
   },
   "theme": {
     "studioPrimaryHex": "#1ed760",
-    "studioVioletHex": "#1db954",
-    "studioBackgroundHex": "#121212"
+    "studioVioletHex": "#a855f7",
+    "studioBackgroundHex": "#09080e"
   },
   "links": {
     "website": "https://cadenceplay.vercel.app",

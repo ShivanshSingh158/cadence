@@ -3,6 +3,16 @@ const zlib = require('zlib');
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
 
+function isSafeHttpsUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -167,8 +177,9 @@ module.exports = async (req, res) => {
   let extra = {};
   let title = ti;
   let creator = creatorParam;
-  let imageUrl = imgParam;
-  let description = 'Open directly in Cadence Music for ad-free streaming, Canvas, synced lyrics, podcasts, and offline playback.';
+  let imageUrl = isSafeHttpsUrl(imgParam) ? imgParam.trim() : '';
+  feedUrl = isSafeHttpsUrl(feedUrl) ? feedUrl.trim() : '';
+  let description = 'Open directly in Cadence Music for ad-free streaming, Canvas, synced lyrics, video podcasts, and offline playback.';
   let tracks = [];
 
   // 1. Check unified short-links registry first when rawSlug looks like a short code
@@ -182,8 +193,8 @@ module.exports = async (req, res) => {
       seriesSlug = shortRow.series_slug || seriesSlug;
       title = title || shortRow.title || '';
       creator = creator || shortRow.creator || '';
-      imageUrl = imageUrl || shortRow.image_url || '';
-      feedUrl = feedUrl || shortRow.feed_url || '';
+      if (!imageUrl && isSafeHttpsUrl(shortRow.image_url)) imageUrl = shortRow.image_url.trim();
+      if (!feedUrl && isSafeHttpsUrl(shortRow.feed_url)) feedUrl = shortRow.feed_url.trim();
       extra = (shortRow.extra_json && typeof shortRow.extra_json === 'object') ? shortRow.extra_json : {};
     }
   }
@@ -197,16 +208,18 @@ module.exports = async (req, res) => {
     if (dbRow) {
       title = title || dbRow.title || meta.fallbackTitle;
       creator = creator || dbRow.creator_label || 'Cadence Listener';
-      imageUrl = imageUrl || dbRow.cover_url || '';
+      if (!imageUrl && isSafeHttpsUrl(dbRow.cover_url)) imageUrl = dbRow.cover_url.trim();
       tracks = Array.isArray(dbRow.tracks_json) ? dbRow.tracks_json : [];
+      const itemWord = tracks.length === 1 ? 'track' : 'tracks';
       const descPart = dbRow.description ? `${dbRow.description} • ` : '';
-      description = `${descPart}${tracks.length} talk${tracks.length === 1 ? '' : 's'} curated by ${creator}.`;
+      description = `${descPart}${tracks.length} ${itemWord} curated by ${creator}.`;
     } else if (compact) {
       title = title || compact.n || meta.fallbackTitle;
       creator = creator || compact.c || 'Cadence Listener';
-      imageUrl = imageUrl || compact.img || '';
+      if (!imageUrl && isSafeHttpsUrl(compact.img)) imageUrl = compact.img.trim();
       tracks = Array.isArray(compact.tr) ? compact.tr : [];
-      description = `${tracks.length} talk${tracks.length === 1 ? '' : 's'} curated by ${creator}. Open to save a copy to your Library.`;
+      const itemWord = tracks.length === 1 ? 'track' : 'tracks';
+      description = `${tracks.length} ${itemWord} curated by ${creator}. Open to save a copy to your Library.`;
     }
   } else if (kind === 'e' && resolvedSlug && (!title || !imageUrl)) {
     const discEp = await supabaseGetFirst(
@@ -217,7 +230,7 @@ module.exports = async (req, res) => {
     if (discEp) {
       title = title || discEp.title || '';
       creator = creator || discEp.creator_name || '';
-      imageUrl = imageUrl || discEp.thumbnail_url || '';
+      if (!imageUrl && isSafeHttpsUrl(discEp.thumbnail_url)) imageUrl = discEp.thumbnail_url.trim();
       seriesSlug = seriesSlug || discEp.series_slug || '';
     }
   } else if (kind === 's' && resolvedSlug && (!title || !imageUrl)) {
@@ -229,7 +242,7 @@ module.exports = async (req, res) => {
     if (discSeries) {
       title = title || discSeries.title || '';
       creator = creator || discSeries.author_or_host || '';
-      imageUrl = imageUrl || discSeries.artwork_url || '';
+      if (!imageUrl && isSafeHttpsUrl(discSeries.artwork_url)) imageUrl = discSeries.artwork_url.trim();
     }
   }
 
@@ -264,23 +277,26 @@ module.exports = async (req, res) => {
   const typeLabel = (() => {
     if (kind === 'e') return timeChip ? `Episode · ${timeChip}` : 'Episode';
     if (kind === 's') {
-      if (meta.badge === 'CHANNEL') return 'Podcast';
+      if (meta.badge === 'PODCAST' || meta.badge === 'CHANNEL') return 'Podcast';
       if (meta.badge === 'AUDIOBOOK') return 'Audiobook';
       return 'Series';
     }
-    if (kind === 'p') return tracks.length > 0 ? `Playlist · ${tracks.length} talk${tracks.length === 1 ? '' : 's'}` : 'Playlist';
+    if (kind === 'p') return tracks.length > 0 ? `Playlist · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}` : 'Playlist';
     if (kind === 'm') return 'Curated Mix';
-    return 'Cadence';
+    if (kind === 'song') return 'Song';
+    if (kind === 'album') return 'Album';
+    if (kind === 'artist') return 'Artist';
+    return 'Cadence Music';
   })();
 
   if (extra.quote) {
-    description = `“${String(extra.quote).slice(0, 140)}” — ${creator || title || 'Cadence'}`;
+    description = `“${String(extra.quote).slice(0, 140)}” — ${creator || title || 'Cadence Music'}`;
   } else if (kind === 'p' && tracks.length > 0) {
-    description = `${creator || 'Cadence'} · ${tracks.length} talk${tracks.length === 1 ? '' : 's'}`;
+    description = `${creator || 'Cadence Music'} · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
   } else if (creator) {
     description = `${creator} · ${typeLabel}`;
   } else {
-    description = `${typeLabel} · Cadence`;
+    description = `${typeLabel} · Cadence Music`;
   }
 
   if (wantsJson) {
@@ -306,7 +322,6 @@ module.exports = async (req, res) => {
   cleanedSearchParams.delete('slug');
   const querySuffix = cleanedSearchParams.toString() ? `?${cleanedSearchParams.toString()}` : '';
   const safeSlugPath = rawSlug.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  const isMusicKind = kind === 'song' || kind === 'album' || kind === 'artist' || kind === 'playlist';
   const canonicalUrl = (() => {
     if (kind === 'song') return `${proto}://${host}/watch?v=${encodeURIComponent(rawSlug)}${querySuffix ? `&${querySuffix.slice(1)}` : ''}`;
     if (kind === 'playlist') return `${proto}://${host}/playlist?list=${encodeURIComponent(rawSlug)}`;
@@ -315,13 +330,12 @@ module.exports = async (req, res) => {
     return `${proto}://${host}/`;
   })();
 
-  const customSchemeUrl = kind
-    ? `oshostream://open/${kind}/${safeSlugPath}${querySuffix}`
-    : `oshostream://resume`;
-  const targetPkg = isMusicKind ? 'com.oshostream.music' : 'com.oshostream.app';
+  // Route ALL links to Cadence Music (com.oshostream.music) with graceful fallback to /download
+  const targetPkg = 'com.oshostream.music';
+  const fallbackUrl = encodeURIComponent(`${proto}://${host}/download`);
   const intentUrl = canonicalUrl.startsWith('https://')
-    ? `intent://${canonicalUrl.slice('https://'.length)}#Intent;scheme=https;package=${targetPkg};end`
-    : `intent://resume#Intent;scheme=oshostream;package=${targetPkg};end`;
+    ? `intent://${canonicalUrl.slice('https://'.length)}#Intent;scheme=https;package=${targetPkg};S.browser_fallback_url=${fallbackUrl};end`
+    : `${proto}://${host}/download`;
 
   const ogParams = new URLSearchParams();
   if (title) ogParams.set('title', title);
@@ -351,7 +365,7 @@ module.exports = async (req, res) => {
     ? `<div class="tracks">
         <div class="tracks-label">Playlist preview (${tracks.length})</div>
         ${tracks.slice(0, 6).map((tr, idx) => {
-          const tTitle = escapeHtml(tr.t || tr.episodeTitle || tr.title || `Talk ${idx + 1}`);
+          const tTitle = escapeHtml(tr.t || tr.episodeTitle || tr.title || `Track ${idx + 1}`);
           const tCreator = escapeHtml(tr.s || tr.seriesTitle || tr.creatorName || '');
           return `<div class="track-row"><span class="idx">${idx + 1}</span><div class="tmeta"><div class="ttitle">${tTitle}</div>${tCreator ? `<div class="tsub">${tCreator}</div>` : ''}</div></div>`;
         }).join('')}
@@ -359,7 +373,7 @@ module.exports = async (req, res) => {
       </div>`
     : '';
 
-  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#1db954"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#1ed760"/></svg>`;
+  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#a855f7"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#1ed760"/></svg>`;
   const artClass = kind === 'artist' ? 'art art-round' : (kind === 'song' || kind === 'e' ? 'art art-wide' : 'art art-square');
 
   const html = `<!doctype html>
@@ -388,14 +402,14 @@ module.exports = async (req, res) => {
     :root {
       color-scheme: dark;
       --bg: #09080e;
-      --card: rgba(17, 16, 24, 0.78);
-      --line: rgba(255, 255, 255, 0.16);
-      --line-soft: rgba(255, 255, 255, 0.09);
+      --card: rgba(15, 13, 24, 0.84);
+      --line: rgba(192, 132, 252, 0.22);
+      --line-soft: rgba(255, 255, 255, 0.08);
       --ink: #ffffff;
-      --muted: #b3b3b3;
+      --muted: #a6a0b8;
       --accent: #1ed760;
-      --violet: #1db954;
-      --lavender: #1ed760;
+      --violet: #a855f7;
+      --lavender: #c084fc;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { background: var(--bg); }
@@ -456,8 +470,8 @@ module.exports = async (req, res) => {
       width: 100%;
       height: 100%;
       background:
-        radial-gradient(circle at 24% 24%, rgba(29, 185, 84, 0.28), transparent 52%),
-        radial-gradient(circle at 78% 72%, rgba(30, 215, 96, 0.16), transparent 50%),
+        radial-gradient(circle at 22% 24%, rgba(168, 85, 247, 0.34), transparent 52%),
+        radial-gradient(circle at 78% 74%, rgba(30, 215, 96, 0.18), transparent 50%),
         var(--bg);
     }
     .ambient-scrim {
@@ -480,9 +494,9 @@ module.exports = async (req, res) => {
       border: 1px solid var(--line);
       border-radius: 28px;
       padding: 22px;
-      backdrop-filter: blur(26px);
-      -webkit-backdrop-filter: blur(26px);
-      box-shadow: 0 32px 80px rgba(18, 18, 18, 0.72);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72), 0 0 64px rgba(168, 85, 247, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
     .brand {
       display: flex;

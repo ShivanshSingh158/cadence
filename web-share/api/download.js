@@ -46,7 +46,7 @@ module.exports = (req, res) => {
     return;
   }
 
-  const versionName = escapeHtml(manifest.latestVersionName || '1.4.26');
+  const versionName = escapeHtml(manifest.latestVersionName || '1.4.27');
   const versionCode = escapeHtml(manifest.latestVersionCode || '');
   const releaseDate = formatDate(manifest.releaseDate || '');
   const sizeMb = escapeHtml(manifest.sizeMb || '');
@@ -108,15 +108,15 @@ module.exports = (req, res) => {
     : '';
 
   const ogImageUrl = `https://cadenceplay.vercel.app/api/og?badge=ANDROID+RELEASE&title=${encodeURIComponent(
-    `Cadence Music v${manifest.latestVersionName || '1.4.26'}`
-  )}&creator=${encodeURIComponent('Signed APK · SHA-256 verified · Ad-free')}`;
+    `Cadence Music v${manifest.latestVersionName || '1.4.27'}`
+  )}&creator=${encodeURIComponent('Ad-free Android player · Latest release')}`;
 
   const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#121212" />
+  <meta name="theme-color" content="#09080e" />
   <title>Download Cadence Music v${versionName} | Release Hub</title>
   <meta name="description" content="${subhead}" />
   <meta property="og:site_name" content="Cadence Music" />
