@@ -8,48 +8,36 @@ interface MoodPreset {
 
 const SECTION_MOODS: Record<string, MoodPreset> = {
   top: {
-    primary: 'rgba(168,85,247,0.14)',
-    secondary: 'rgba(30,215,96,0.08)',
+    primary: 'rgba(168,85,247,0.16)',
+    secondary: 'rgba(30,215,96,0.09)',
   },
   showcase: {
-    primary: 'rgba(168,85,247,0.12)',
-    secondary: 'rgba(91,43,224,0.10)',
+    primary: 'rgba(124,58,237,0.15)',
+    secondary: 'rgba(168,85,247,0.11)',
   },
   features: {
-    primary: 'rgba(201,59,11,0.10)',
-    secondary: 'rgba(168,85,247,0.09)',
-  },
-  bento: {
-    primary: 'rgba(30,215,96,0.07)',
-    secondary: 'rgba(168,85,247,0.09)',
+    primary: 'rgba(30,215,96,0.12)',
+    secondary: 'rgba(168,85,247,0.10)',
   },
   highlights: {
-    primary: 'rgba(91,43,224,0.15)',
-    secondary: 'rgba(192,132,252,0.10)',
+    primary: 'rgba(192,132,252,0.14)',
+    secondary: 'rgba(30,215,96,0.10)',
   },
   'studio-deck': {
-    primary: 'rgba(168,85,247,0.14)',
-    secondary: 'rgba(30,215,96,0.08)',
+    primary: 'rgba(91,43,224,0.16)',
+    secondary: 'rgba(30,215,96,0.11)',
   },
-  'how-it-works': {
-    primary: 'rgba(30,215,96,0.08)',
-    secondary: 'rgba(168,85,247,0.08)',
-  },
-  releases: {
-    primary: 'rgba(168,85,247,0.12)',
-    secondary: 'rgba(30,215,96,0.06)',
+  capabilities: {
+    primary: 'rgba(30,215,96,0.10)',
+    secondary: 'rgba(168,85,247,0.10)',
   },
   release: {
-    primary: 'rgba(168,85,247,0.14)',
-    secondary: 'rgba(30,215,96,0.08)',
-  },
-  roadmap: {
-    primary: 'rgba(91,43,224,0.10)',
-    secondary: 'rgba(30,215,96,0.06)',
+    primary: 'rgba(168,85,247,0.18)',
+    secondary: 'rgba(30,215,96,0.10)',
   },
   faq: {
-    primary: 'rgba(91,43,224,0.08)',
-    secondary: 'rgba(30,215,96,0.05)',
+    primary: 'rgba(91,43,224,0.10)',
+    secondary: 'rgba(30,215,96,0.06)',
   },
 };
 

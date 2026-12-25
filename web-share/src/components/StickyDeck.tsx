@@ -110,8 +110,8 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
   ];
 
   return (
-    <section id="features" className="mx-auto max-w-[1160px] px-5 pt-8 pb-14 sm:px-6 sm:pt-10 sm:pb-16">
-      {/* Unified frameless Play-Wave mark directly above heading — zero lonely box */}
+    <section id="features" className="scroll-mt-24 mx-auto max-w-[1160px] px-5 pt-10 pb-16 sm:px-6 sm:pt-12 sm:pb-20">
+      {/* Unified frameless Play-Wave mark directly above heading */}
       <div ref={headRef} className="mx-auto mb-10 flex max-w-[680px] flex-col items-center text-center">
         <motion.div
           style={prefersReduced ? undefined : { scale: markScale, y: markY }}
@@ -120,15 +120,15 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
           <div className="drop-shadow-[0_0_28px_rgba(29,185,84,0.55)]">
             <CadenceLogo size={54} />
           </div>
-          <span className="text-[14px] font-semibold text-[#c084fc]">Cadence Music</span>
+          <span className="text-[14px] font-semibold text-[#c084fc]">Features</span>
         </motion.div>
 
         <h2 className="text-[clamp(32px,5vw,52px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-[#ffffff]">
-          <MaskReveal inView lines={[{ text: 'Fresh ways to' }, { text: 'discover music', accent: true }]} />
+          <MaskReveal inView lines={[{ text: 'Hit play on' }, { text: 'every feeling.', accent: true }]} />
         </h2>
         <BlurFade>
           <p className="mt-3.5 text-[17px] text-[#b3b3b3]">
-            Made for how you actually listen.
+            Music, lyrics, video, and stats — unified in one place.
           </p>
         </BlurFade>
       </div>

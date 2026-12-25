@@ -230,7 +230,7 @@ function MomentVisual({ id, filename }: { id: string; filename: string }) {
         alt=""
         loading="lazy"
         onError={() => setExt((p) => (p === 'webp' ? 'png' : 'fallback'))}
-        className="h-full w-full object-cover"
+        className="h-full w-full object-cover object-top"
       />
     );
   }
@@ -258,7 +258,7 @@ export function MomentsBand() {
     <section
       id="highlights"
       ref={bandRef}
-      className="relative w-full overflow-x-clip border-y border-white/[0.06] bg-[#09080e] py-16 sm:py-20"
+      className="scroll-mt-24 relative w-full overflow-x-clip border-y border-white/[0.06] bg-[#09080e] py-16 sm:py-24"
       style={{
         backgroundImage:
           'radial-gradient(ellipse 62% 52% at 18% 24%, rgba(168,85,247,0.14), transparent 72%), radial-gradient(ellipse 56% 48% at 84% 72%, rgba(30,215,96,0.10), transparent 72%)',
@@ -270,14 +270,14 @@ export function MomentsBand() {
             <MaskReveal
               inView
               lines={[
-                { text: 'Made for every' },
-                { text: 'listening moment', accent: true },
+                { text: 'Your music.' },
+                { text: 'Every moment.', accent: true },
               ]}
             />
           </h2>
           <BlurFade delay={0.08}>
             <p className="mt-4 max-w-[520px] text-[17px] leading-[1.55] text-[#b3b3b3]">
-              Real screens from Cadence Music — video podcasts, unified offline library, and live synced lyrics.
+              Real screens straight from the app — podcasts, library, and live lyrics.
             </p>
           </BlurFade>
         </div>

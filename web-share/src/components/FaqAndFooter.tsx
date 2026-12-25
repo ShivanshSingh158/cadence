@@ -12,13 +12,13 @@ export function FaqSection() {
   const prefersReduced = useReducedMotion();
 
   return (
-    <section id="faq" aria-labelledby="faq-heading" className="mx-auto max-w-[820px] px-5 py-14 sm:px-6 sm:py-16">
+    <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-24 mx-auto max-w-[820px] px-5 py-16 sm:px-6 sm:py-20">
       <div className="mb-12 text-center">
         <h2
           id="faq-heading"
           className="text-[clamp(30px,4.4vw,46px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]"
         >
-          <MaskReveal inView lines={[{ text: 'Questions, answered plainly' }]} />
+          <MaskReveal inView lines={[{ text: 'Good to know.' }]} />
         </h2>
       </div>
 
@@ -96,8 +96,8 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
               <CadenceLogo size={26} />
               <span>Cadence Music</span>
             </AppLink>
-            <p className="mt-3 max-w-[290px] text-[13px] leading-[1.55] text-[#b3b3b3]">
-              A calm, ad-free Android client for music, synced lyrics, and podcasts. Cadence Music does not host any audio files.
+            <p className="mt-3 max-w-[290px] text-[13.5px] leading-[1.55] text-[#b3b3b3]">
+              Music, synced lyrics, and video podcasts on Android — with zero ads in your way.
             </p>
           </div>
 
@@ -143,8 +143,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
 
         <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(255,255,255,0.08)] pt-6 text-[12px] text-[#b3b3b3] tabular-slashed">
           <span>&copy; {year} Cadence Music</span>
-          <span>Android 8.0+ · Ad-free · WCAG 2.2 AA</span>
-          <span>Made by Shivansh</span>
+          <span>Made for listeners on Android</span>
         </div>
       </div>
 

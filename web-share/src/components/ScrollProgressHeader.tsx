@@ -15,8 +15,8 @@ import { CadenceLogo } from './CadenceLogo';
 const HOME_NAV_ITEMS = [
   { id: 'showcase', label: 'Preview', href: '/#showcase' },
   { id: 'features', label: 'Features', href: '/#features' },
+  { id: 'highlights', label: 'Moments', href: '/#highlights' },
   { id: 'studio-deck', label: 'Studio', href: '/#studio-deck' },
-  { id: 'releases', label: 'Releases', href: '/#releases' },
   { id: 'faq', label: 'FAQ', href: '/#faq' },
 ] as const;
 

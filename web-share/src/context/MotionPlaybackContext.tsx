@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -32,21 +33,29 @@ export function MotionPlaybackProvider({
 }) {
   const prefersReduced = Boolean(useReducedMotion());
   const [isPlaying, setIsPlaying] = useState(!prefersReduced);
+  const isPlayingRef = useRef(isPlaying);
 
   useEffect(() => {
-    if (prefersReduced) setIsPlaying(false);
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (prefersReduced) {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+    }
   }, [prefersReduced]);
 
   const setPlaying = useCallback((next: boolean) => {
+    isPlayingRef.current = next;
     setIsPlaying(next);
   }, []);
 
   const togglePlaying = useCallback(() => {
-    setIsPlaying((prev) => {
-      const next = !prev;
-      onAnnounce?.(next ? 'Ambient motion playing.' : 'Ambient motion paused.');
-      return next;
-    });
+    const next = !isPlayingRef.current;
+    isPlayingRef.current = next;
+    setIsPlaying(next);
+    onAnnounce?.(next ? 'Ambient motion playing.' : 'Ambient motion paused.');
   }, [onAnnounce]);
 
   const value = useMemo(

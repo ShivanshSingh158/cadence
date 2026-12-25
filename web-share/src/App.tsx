@@ -6,23 +6,16 @@ import { FloatingMiniPlayerDock } from './components/FloatingMiniPlayerDock';
 import { SmoothScrollProvider } from './components/SmoothScrollProvider';
 import { ScrollProgressHeader } from './components/ScrollProgressHeader';
 import { AmbientHero } from './components/AmbientHero';
-import { TrustAndProblem } from './components/TrustAndProblem';
 import { PhoneMarquee } from './components/PhoneMarquee';
-import { KineticVelocityRibbon } from './components/KineticVelocityRibbon';
 import { CapabilitiesAndOrb } from './components/CapabilitiesAndOrb';
 import { StickyDeck } from './components/StickyDeck';
-import { BentoGrid } from './components/BentoGrid';
 import { MomentsBand } from './components/MomentsBand';
 import { StudioDeckSection } from './components/StudioDeckSection';
-import { HowItWorks } from './components/HowItWorks';
-import { ReleaseTimeline } from './components/ReleaseTimeline';
 import { ReleaseCenterpiece } from './components/ReleaseCenterpiece';
-import { RoadmapStrip } from './components/RoadmapStrip';
 import { FaqSection, SiteFooter } from './components/FaqAndFooter';
 import { DownloadPage } from './pages/DownloadPage';
 import { ChangelogPage } from './pages/ChangelogPage';
 import { VerifyPage } from './pages/VerifyPage';
-import { RIBBON_ONE, RIBBON_TWO } from './data/siteContent';
 import { useReleaseManifest } from './hooks/useReleaseManifest';
 import { useRoute } from './hooks/useRoute';
 
@@ -62,23 +55,16 @@ export default function App() {
                   transition={{ duration: 0.2 }}
                 >
                   <AmbientHero release={release} onNavigate={navigate} />
-                  <TrustAndProblem release={release} />
                   <PhoneMarquee />
-                  <KineticVelocityRibbon topText={RIBBON_ONE} bottomText={RIBBON_TWO} />
-                  <CapabilitiesAndOrb />
                   <StickyDeck onAnnounce={announce} />
-                  <BentoGrid />
                   <MomentsBand />
                   <StudioDeckSection release={release} />
-                  <KineticVelocityRibbon topText={RIBBON_TWO} bottomText={RIBBON_ONE} />
-                  <HowItWorks onNavigate={navigate} />
-                  <ReleaseTimeline release={release} onNavigate={navigate} />
+                  <CapabilitiesAndOrb />
                   <ReleaseCenterpiece
                     release={release}
                     status={status}
                     onNavigate={navigate}
                   />
-                  <RoadmapStrip />
                   <FaqSection />
                 </motion.div>
               )}

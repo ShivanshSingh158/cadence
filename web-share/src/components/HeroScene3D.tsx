@@ -443,7 +443,7 @@ export default function HeroScene3D({
     const ambientLight = new THREE.AmbientLight('#a78bfa', 0.3);
     scene.add(ambientLight);
 
-    const keyLight = new THREE.DirectionalLight('#ede9fe', 1.35);
+    const keyLight = new THREE.DirectionalLight('#ede9fe', 1.0);
     keyLight.position.set(4.5, 5.2, 6.0);
     scene.add(keyLight);
 
@@ -516,11 +516,11 @@ export default function HeroScene3D({
           ior: 1.48,
           roughness: 0.18,
           metalness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
+          clearcoat: 0.72,
+          clearcoatRoughness: 0.18,
           attenuationColor: new THREE.Color('#a855f7'),
           attenuationDistance: 1.7,
-          envMapIntensity: 1.35,
+          envMapIntensity: 0.9,
         });
 
     const bottomMat = isMobile
@@ -544,11 +544,11 @@ export default function HeroScene3D({
           ior: 1.5,
           roughness: 0.16,
           metalness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
+          clearcoat: 0.72,
+          clearcoatRoughness: 0.18,
           attenuationColor: new THREE.Color('#1ed760'),
           attenuationDistance: 1.85,
-          envMapIntensity: 1.35,
+          envMapIntensity: 0.9,
         });
 
     const topMesh = new THREE.Mesh(topGeo, topMat);
@@ -570,14 +570,14 @@ export default function HeroScene3D({
     const topEdgesMat = new THREE.LineBasicMaterial({
       color: '#d8b4fe',
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.28,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const bottomEdgesMat = new THREE.LineBasicMaterial({
       color: '#6ee7b7',
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });

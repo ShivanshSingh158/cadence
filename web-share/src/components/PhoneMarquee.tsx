@@ -24,7 +24,7 @@ function PhoneSlotFrame({ slot, isClone }: { slot: MarqueeSlot; isClone?: boolea
         <div className="relative h-full w-full overflow-hidden rounded-[26px] bg-[#09080e]">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-2.5 z-20 h-3 w-12 -translate-x-1/2 rounded-full bg-black/85"
+            className="pointer-events-none absolute left-1/2 top-1 z-20 h-2 w-8 -translate-x-1/2 rounded-full bg-black/75 ring-1 ring-white/10"
           />
 
           {ext !== 'fallback' ? (
@@ -67,23 +67,23 @@ export function PhoneMarquee() {
   const driftX = useTransform(smoothVelocity, [-1800, 1800], [-28, 28]);
 
   return (
-    <section id="showcase" className="overflow-x-clip py-14">
+    <section id="showcase" className="scroll-mt-24 overflow-x-clip py-16">
       <div className="mx-auto mb-12 max-w-[680px] px-5 text-center sm:px-6">
         <BlurFade>
-          <p className="text-[13px] font-semibold text-[#c084fc]">See it in action</p>
+          <p className="text-[13px] font-semibold text-[#c084fc]">Inside Cadence</p>
         </BlurFade>
         <h2 className="mt-2.5 text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
             lines={[
-              { text: 'Built for the way' },
-              { text: 'you actually listen', accent: true },
+              { text: 'Every screen,' },
+              { text: 'made to play.', accent: true },
             ]}
           />
         </h2>
         <BlurFade delay={0.08}>
           <p className="mt-3.5 text-[16px] leading-[1.55] text-[#b3b3b3]">
-            Hover, focus, or press and hold any screen to pause the glide and inspect it up close.
+            Hover or hold any screen to pause and take a closer look.
           </p>
         </BlurFade>
       </div>

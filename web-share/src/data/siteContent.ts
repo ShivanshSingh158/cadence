@@ -13,27 +13,24 @@ export interface ReleaseManifest {
 }
 
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  latestVersionName: '1.4.26',
-  latestVersionCode: 187,
-  minSupportedVersionCode: 187,
+  latestVersionName: '1.4.27',
+  latestVersionCode: 188,
+  minSupportedVersionCode: 188,
   forceUpdate: true,
   releaseDate: '2026-12-25',
   sizeMb: '40.2',
-  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.26/cadence-music-v1.4.26-v123.apk',
-  sha256: '718a0e58f3b44d78cabaca585083a09ca566f6a2d2cbc86cf8c879b18b3e7ab4',
+  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.27/cadence-music-v1.4.27-v123.apk',
+  sha256: '2d1a332f6a036fbac1a1c50b326c5cc072aa4bacb3d21af38bcc8c7bfec98abc',
   title: 'Update required',
   message:
-    'Update to Cadence Music v1.4.26 for cleaner player navigation, reliable Spotify and podcast saving, offline playlists, and smoother bottom sheets.',
+    'Fresh design updates, faster playback, and smoother switching between music, lyrics, and video podcasts.',
   changelog: [
     {
       title: "What's new",
       items: [
-        'Cleaner spacing between the Mini Player and bottom navigation bar',
-        'Library and Queue confirmation messages now always appear clearly above the player',
-        'More reliable Spotify playlist saving with offline tracklists and automatic recovery',
-        'Fixed the Saved in playlist sheet so it always matches the song you tapped',
-        'Saved podcast episodes now show clear checkmarks right away',
-        'Compact bottom sheets that expand smoothly when dragged up',
+        'Updated domain and automatic in-app update checks',
+        'Faster library sync and offline playlist saving',
+        'Cleaner mini player spacing and smoother bottom sheets',
       ],
     },
   ],
@@ -177,23 +174,23 @@ export const PROBLEM_CONTRAST = [
 export const CAPABILITIES = [
   {
     id: 'ad-free',
-    title: 'Ad-free music listening',
-    description: 'All your music and podcasts without breaks, banners, or pop-ups.',
+    title: 'Zero ads',
+    description: 'Press play and stay in the song — no breaks, no banners, no upsells.',
   },
   {
     id: 'bitrate',
-    title: 'Very high audio quality',
-    description: 'Hear every song clearly with automatic high-quality streaming.',
+    title: 'Studio sound',
+    description: 'Crisp high-bitrate streaming tuned automatically for Wi-Fi and mobile.',
   },
   {
     id: 'offline',
-    title: 'Offline listening',
-    description: 'Save songs, playlists, and episodes for flights and low-signal days.',
+    title: 'Play offline',
+    description: 'Keep playlists, likes, and podcast episodes ready anywhere.',
   },
   {
     id: 'control',
-    title: 'Full playback control',
-    description: 'Swipe to queue, reorder easily, and jump right into synced lyrics.',
+    title: 'Your queue, your way',
+    description: 'Swipe to queue, reorder in a drag, and jump straight into any lyric.',
   },
 ] as const;
 
@@ -264,22 +261,22 @@ export const FEATURE_LIST = [
 export const MOMENTS_CARDS = [
   {
     id: 'podcasts',
-    title: 'Watch & listen video podcasts anywhere',
-    caption: 'Fullscreen landscape video with smooth brightness and volume gestures, plus a floating mini window.',
+    title: 'Watch the show. Or just listen.',
+    caption: 'Flip between fullscreen video and background audio without losing a second.',
     aspect: 'aspect-[9/16]',
     screenshot: 'podcast-video.webp',
   },
   {
     id: 'sync',
-    title: 'Your Spotify & YouTube Music library, kept offline',
-    caption: 'Playlists, likes, and followed shows stay saved cleanly even when your signal drops.',
+    title: 'Every playlist, right where you expect it.',
+    caption: 'Spotify and YouTube Music united in one fast library that works offline.',
     aspect: 'aspect-[9/16]',
     screenshot: 'library.webp',
   },
   {
     id: 'lyrics',
-    title: 'Live synced lyrics & looping Canvas',
-    caption: 'Crisp cover art stays visible until motion artwork is ready, so playback never flashes blank.',
+    title: 'Lyrics that move on the beat.',
+    caption: 'Tap any line to jump straight there — with looping motion art behind every chorus.',
     aspect: 'aspect-[9/16]',
     screenshot: 'lyrics.webp',
   },
@@ -408,59 +405,50 @@ export const RIBBON_TWO =
 
 export const FAQ_ITEMS = [
   {
-    q: 'Is Cadence Music safe to install?',
-    a: 'Yes. Every release is signed with the same private keystore and hosted directly on GitHub Releases. You can check the full checksum on our Download or Verify page.',
+    q: 'Is Cadence Music really free and ad-free?',
+    a: 'Yes. Zero ads, zero mid-song interruptions, and no subscription pop-ups.',
   },
   {
-    q: 'Do I lose my playlists when updating?',
-    a: 'No. Install the new APK over your existing copy — your playlists, likes, settings, and offline downloads stay intact.',
+    q: 'Do I keep my playlists when I update?',
+    a: 'Always. Installing a newer version updates right over your existing app with your library, likes, and downloads untouched.',
   },
   {
-    q: 'How do updates work once installed?',
-    a: 'Cadence checks for new builds automatically and shows a clean prompt whenever an update is ready.',
+    q: 'Does it work with Spotify and YouTube Music?',
+    a: 'Yes. Connect your accounts to bring your saved playlists, likes, and podcasts together in one place.',
   },
   {
-    q: 'Does switching between Audio and Video keep my spot?',
-    a: 'Yes. Podcast episodes keep your exact playback position whether you listen in the background or watch fullscreen.',
+    q: 'Can I switch between audio and video podcasts?',
+    a: 'In one tap. Your playback position stays synced whether you listen locked in your pocket or watch fullscreen.',
   },
   {
-    q: 'What happens if motion artwork fails or data is slow?',
-    a: 'Your cover art stays crisp on screen until motion artwork finishes loading, so playback never flashes blank.',
-  },
-  {
-    q: 'Are there ads, subscriptions, or tracking uploads?',
-    a: 'None. Listening is ad-free and your listening stats stay right on your device.',
-  },
-  {
-    q: 'Why didn’t a shared link open straight inside the app?',
-    a: 'Check our Verify page for the quick Android App Links setup steps. Older cadence-share.vercel.app links continue to work too.',
+    q: 'Does it work offline?',
+    a: 'Yes. Save songs, playlists, and podcast episodes so they play smoothly on flights or low-signal days.',
   },
 ] as const;
 
 export const FOOTER_COLUMNS = [
   {
-    heading: 'Product',
+    heading: 'Explore',
     links: [
       { label: 'Preview', href: '/#showcase' },
       { label: 'Features', href: '/#features' },
-      { label: 'Studio Deck', href: '/#studio-deck' },
-      { label: 'How it works', href: '/#how-it-works' },
+      { label: 'Moments', href: '/#highlights' },
+      { label: 'Studio', href: '/#studio-deck' },
     ],
   },
   {
-    heading: 'Releases',
+    heading: 'Get Cadence',
     links: [
       { label: 'Download APK', href: '/download' },
       { label: 'Changelog', href: '/changelog' },
-      { label: 'Verify & App Links', href: '/verify' },
+      { label: 'Verify', href: '/verify' },
     ],
   },
   {
-    heading: 'Links',
+    heading: 'Community',
     links: [
-      { label: 'GitHub Releases', href: 'https://github.com/ShivanshSingh158/cadence/releases', external: true },
-      { label: 'Report an issue', href: 'https://github.com/ShivanshSingh158/cadence/issues', external: true },
-      { label: 'Raw Version JSON', href: '/api/version', external: false, raw: true },
+      { label: 'GitHub', href: 'https://github.com/ShivanshSingh158/cadence/releases', external: true },
+      { label: 'Send feedback', href: 'https://github.com/ShivanshSingh158/cadence/issues', external: true },
     ],
   },
 ] as const;

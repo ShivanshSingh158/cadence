@@ -59,7 +59,6 @@ const WEEK_BARS = [
 export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
   const { isPlaying: globalPlaying, prefersReduced } = useMotionPlayback();
   const [mode, setMode] = useState<DeckMode>('audio');
-  const [statusLog, setStatusLog] = useState('Audio mode · uninterrupted playback active');
 
   const [audioPlay, setAudioPlay] = useState(true);
   const [progress, setProgress] = useState(42);
@@ -89,15 +88,6 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
 
   const selectMode = (next: DeckMode) => {
     setMode(next);
-    const messages: Record<DeckMode, string> = {
-      audio: 'Audio mode · uninterrupted playback active',
-      video: 'Video mode · timestamp synced between watch and listen',
-      lyrics: 'Lyrics mode · tap any line to jump straight in',
-      offline: `Offline mode · ${offlineOn ? 'cached playlists ready' : 'online streaming'}`,
-      queue: 'Queue mode · move tracks up or down cleanly',
-      stats: 'Stats mode · private on-device readouts only',
-    };
-    setStatusLog(messages[next]);
   };
 
   const moveQueueItem = (idx: number, dir: -1 | 1) => {
@@ -107,30 +97,29 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
     const [moved] = next.splice(idx, 1);
     next.splice(target, 0, moved);
     setQueue(next);
-    setStatusLog(`Queue mode · moved "${moved.title}" to #${target + 1}`);
   };
 
   return (
     <section
       id="studio-deck"
-      className="mx-auto w-full max-w-[1160px] px-5 py-14 sm:px-6 sm:py-16"
+      className="scroll-mt-24 mx-auto w-full max-w-[1160px] px-5 py-16 sm:px-6 sm:py-20"
     >
       <div className="mx-auto mb-12 max-w-[680px] text-center">
         <BlurFade>
-          <p className="text-[13px] font-semibold text-[#c084fc]">Interactive preview</p>
+          <p className="text-[13px] font-semibold text-[#c084fc]">Try it live</p>
         </BlurFade>
         <h2 className="mt-2.5 text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
             lines={[
-              { text: 'Six modes.' },
-              { text: 'One calm deck.', accent: true },
+              { text: 'Six ways to play.' },
+              { text: 'One smooth deck.', accent: true },
             ]}
           />
         </h2>
         <BlurFade delay={0.08}>
           <p className="mt-3.5 text-[16px] leading-[1.58] text-[#b3b3b3]">
-            Switch tabs below to try how Cadence handles audio, video podcasts, synced lyrics, offline cache, queue flow, and private stats.
+            Tap any tab to explore audio, video podcasts, lyrics, offline, queue, and stats.
           </p>
         </BlurFade>
       </div>
@@ -213,7 +202,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-8"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-6">
@@ -244,13 +233,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          const next = !audioPlay;
-                          setAudioPlay(next);
-                          setStatusLog(
-                            next ? 'Audio mode · playback resumed' : 'Audio mode · playback paused'
-                          );
-                        }}
+                        onClick={() => setAudioPlay((p) => !p)}
                         className="sheen-pill inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1ed760] px-5 text-[14px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-95"
                       >
                         {audioPlay ? <Pause size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
@@ -320,11 +303,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                         min={0}
                         max={100}
                         value={progress}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setProgress(v);
-                          setStatusLog(`Audio mode · scrubbed to ${v}%`);
-                        }}
+                        onChange={(e) => setProgress(Number(e.target.value))}
                         className="w-full cursor-pointer accent-[#1ed760]"
                       />
                     </div>
@@ -337,7 +316,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-6"
                   >
                     <div className="relative flex aspect-[16/8] w-full items-center justify-center overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.16)] bg-[#0b0a12]">
@@ -360,13 +339,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                       />
                       <button
                         type="button"
-                        onClick={() => {
-                          const next = !videoPlay;
-                          setVideoPlay(next);
-                          setStatusLog(
-                            next ? 'Video mode · playing episode' : 'Video mode · paused episode'
-                          );
-                        }}
+                        onClick={() => setVideoPlay((p) => !p)}
                         aria-label={videoPlay ? 'Pause video preview' : 'Play video preview'}
                         className="relative z-[3] flex h-14 w-14 items-center justify-center rounded-full border border-white/30 bg-[#0e0c16]/80 text-white shadow-[0_12px_32px_rgba(0,0,0,0.6)] backdrop-blur-md transition-transform hover:scale-105 hover:bg-white hover:text-[#0e0c16]"
                       >
@@ -409,7 +382,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="flex flex-col gap-3.5"
                   >
                     {KARAOKE_SAMPLE.map((line, i) => {
@@ -418,10 +391,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                         <button
                           key={line}
                           type="button"
-                          onClick={() => {
-                            setLyricIdx(i);
-                            setStatusLog(`Lyrics mode · jumped to line ${i + 1}`);
-                          }}
+                          onClick={() => setLyricIdx(i)}
                           className={`origin-left text-left font-bold leading-snug tracking-[-0.025em] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             active
                               ? 'translate-x-1 text-[clamp(22px,3vw,30px)]'
@@ -455,7 +425,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-6"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -469,15 +439,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          const next = !offlineOn;
-                          setOfflineOn(next);
-                          setStatusLog(
-                            next
-                              ? 'Offline mode · airplane simulated · cached playlists ready'
-                              : 'Offline mode · online · library synced'
-                          );
-                        }}
+                        onClick={() => setOfflineOn((p) => !p)}
                         className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.24)] bg-[#171521] px-4 text-[13.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50"
                       >
                         {offlineOn ? <WifiOff size={14} className="text-[#1ed760]" /> : <Wifi size={14} className="text-[#1ed760]" />}
@@ -507,7 +469,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="divide-y divide-[rgba(255,255,255,0.1)]"
                   >
                     {queue.map((track, idx) => (
@@ -561,7 +523,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                     initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="flex h-full flex-col justify-between gap-6"
                   >
                     <div>
@@ -584,10 +546,7 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                           <button
                             key={bar.day}
                             type="button"
-                            onMouseEnter={() => {
-                              setHoveredDay(idx);
-                              setStatusLog(`Stats mode · ${bar.day} sample · ${bar.min} min`);
-                            }}
+                            onMouseEnter={() => setHoveredDay(idx)}
                             onFocus={() => setHoveredDay(idx)}
                             onClick={() => setHoveredDay(idx)}
                             aria-label={`${bar.day}: ${bar.min} minutes`}
@@ -617,11 +576,6 @@ export function StudioDeckSection({ release }: { release: ReleaseManifest }) {
                 )}
               </AnimatePresence>
             </div>
-          </div>
-
-          <div className="relative z-10 flex items-center justify-between gap-4 border-t border-[rgba(255,255,255,0.1)] bg-[#141414]/80 px-5 py-3 text-[12.5px] text-[#b3b3b3]">
-            <span className="truncate">{statusLog}</span>
-            <span className="hidden shrink-0 font-semibold text-[#1ed760] sm:inline">Live preview</span>
           </div>
         </div>
       </BlurFade>

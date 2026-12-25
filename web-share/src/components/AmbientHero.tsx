@@ -45,8 +45,9 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
     target: sectionRef,
     offset: ['start start', 'end start'],
   });
-  const contentY = useTransform(scrollYProgress, [0, 1], [0, -64]);
-  const contentOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0.16]);
+  const contentY = useTransform(scrollYProgress, [0, 1], [0, -76]);
+  const contentScale = useTransform(scrollYProgress, [0, 1], [1, 0.93]);
+  const contentOpacity = useTransform(scrollYProgress, [0, 0.78], [1, 0.08]);
 
   const enterProps = (delay: number) =>
     prefersReduced
@@ -89,7 +90,11 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
       />
 
       <motion.div
-        style={prefersReduced ? undefined : { y: contentY, opacity: contentOpacity }}
+        style={
+          prefersReduced
+            ? undefined
+            : { y: contentY, scale: contentScale, opacity: contentOpacity }
+        }
         className="pointer-events-none relative z-10 mx-auto flex w-full min-w-0 max-w-[1160px] flex-col items-start px-5 sm:px-6"
       >
         <motion.div {...enterProps(0.04)} className="pointer-events-auto">
@@ -119,22 +124,22 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         <h1
           id="main-heading"
           tabIndex={-1}
-          className="w-full max-w-[820px] min-w-0 break-words text-[clamp(40px,7.4vw,86px)] font-extrabold leading-[1.03] tracking-[-0.04em] focus:outline-none"
+          className="w-full max-w-[820px] min-w-0 break-words text-[clamp(42px,7.6vw,88px)] font-extrabold leading-[1.01] tracking-[-0.045em] focus:outline-none"
         >
           <MaskReveal
             delay={0.08}
             lines={[
-              { text: 'Sound, without' },
-              { text: 'the noise.', accent: true },
+              { text: 'Music first.' },
+              { text: 'Zero noise.', accent: true },
             ]}
           />
         </h1>
 
         <motion.p
           {...enterProps(0.22)}
-          className="mt-6 w-full max-w-[540px] min-w-0 break-words text-[clamp(16px,2vw,19px)] leading-[1.58] text-[#b3b3b3]"
+          className="mt-6 w-full max-w-[520px] min-w-0 break-words text-[clamp(16px,2vw,19px)] leading-[1.58] text-[#c4c0d2]"
         >
-          An ad-free Android player built for uninterrupted listening — music, synced lyrics, video podcasts, and your saved playlists in one calm space.
+          Ad-free songs, synced lyrics, video podcasts, and your saved playlists — built for Android.
         </motion.p>
 
         <motion.div
@@ -174,7 +179,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            Signed release
+            Offline ready
           </span>
         </motion.div>
       </motion.div>
