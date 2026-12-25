@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Download, ExternalLink, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink } from 'lucide-react';
 import type { ReleaseManifest } from '../data/siteContent';
 import { formatReleaseDate } from '../hooks/useReleaseManifest';
 import { AppLink } from '../components/AppLink';
-import { BorderBeam } from '../components/ui/BorderBeam';
-import { MagneticButton } from '../components/ui/MagneticButton';
 
 const OPEN_APP_INTENT =
   'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.oshostream.music;end';
@@ -33,78 +31,66 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
   };
 
   return (
-    <div className="mx-auto min-h-[calc(100svh-160px)] max-w-[1160px] px-5 pt-32 pb-24 sm:px-6">
+    <div className="mx-auto min-h-[calc(100svh-120px)] max-w-[1160px] px-5 pt-28 pb-16 sm:px-8">
       <AppLink
         href="/"
         onNavigate={onNavigate}
-        className="mb-10 inline-flex items-center gap-2 text-[14px] font-semibold text-[#a7a3b8] transition-colors hover:text-[#f8f7fc]"
+        className="mb-10 inline-flex items-center gap-2 font-mono text-[11.5px] font-medium tracking-[0.1em] text-[var(--ink-muted)] uppercase transition-colors hover:text-[var(--ink-primary)]"
       >
-        <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
+        <ArrowLeft size={14} aria-hidden="true" />
         <span>Back to home</span>
       </AppLink>
 
-      <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.05fr_0.95fr]">
-        <div>
-          <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#1ed760] tabular-slashed">
-            <ShieldCheck size={17} strokeWidth={2.2} aria-hidden="true" />
-            <span>
-              Signed Android release · v{release.latestVersionName}
-            </span>
+      <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <div className="font-mono text-[11.5px] font-medium tracking-[0.14em] text-[var(--accent-rose)] uppercase tabular-slashed">
+            V{release.latestVersionName} · BUILD {release.latestVersionCode} · {release.sizeMb} MB
+            {dateLabel ? ` · ${dateLabel}` : ''}
           </div>
 
           <h1
             id="main-heading"
             tabIndex={-1}
-            className="mt-4 text-[clamp(36px,5.6vw,60px)] font-extrabold leading-[1.03] tracking-[-0.04em] text-[#f8f7fc] focus:outline-none"
+            className="mt-4 text-[clamp(36px,5.8vw,64px)] font-extrabold leading-[1.03] tracking-[-0.04em] text-[var(--ink-primary)] focus:outline-none"
           >
-            Download Cadence Music
+            Download Cadence Music.
           </h1>
 
-          <p className="mt-4 max-w-[520px] text-[17px] leading-[1.58] text-[#a7a3b8]">
+          <p className="mt-4 max-w-[54ch] text-[16.5px] leading-[1.6] text-[var(--ink-muted)]">
             {release.message}
           </p>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-[14px] font-medium text-[#a7a3b8] tabular-slashed">
-            <span>Version {release.latestVersionName} ({release.latestVersionCode})</span>
-            <span aria-hidden="true">·</span>
-            <span>{release.sizeMb} MB</span>
-            {dateLabel && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{dateLabel}</span>
-              </>
-            )}
-          </div>
+          <div className="mt-9 flex flex-wrap items-center gap-3.5">
+            <a href="/download?direct=1" className="studio-btn studio-btn-primary group">
+              <span className="btn-dot h-1.5 w-1.5 rounded-full bg-[var(--accent-rose)]" aria-hidden="true" />
+              <span>Download APK</span>
+              <ArrowRight
+                size={14}
+                className="transition-transform group-hover:translate-x-1"
+                aria-hidden="true"
+              />
+            </a>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <MagneticButton>
-              <a
-                href="/download?direct=1"
-                className="sheen-pill inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-black transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
-              >
-                <Download size={18} strokeWidth={2.2} aria-hidden="true" />
-                <span>Download APK</span>
-              </a>
-            </MagneticButton>
-            <a
-              href={OPEN_APP_INTENT}
-              className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(196,181,253,0.18)] px-6 text-[15px] font-semibold text-[#f8f7fc] transition-colors hover:bg-[rgba(196,181,253,0.09)]"
-            >
+            <a href={OPEN_APP_INTENT} className="studio-btn">
               <span>Open installed app</span>
-              <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
+              <ExternalLink size={13} aria-hidden="true" />
             </a>
           </div>
 
-          <div className="mt-12 space-y-5 border-t border-[rgba(196,181,253,0.12)] pt-8">
-            <h2 className="text-[16px] font-bold text-[#f8f7fc]">Quick install steps</h2>
-            <div className="space-y-4">
+          <div className="mt-14 border-t border-[var(--line-subtle)] pt-8">
+            <h2 className="font-mono text-[11.5px] font-medium tracking-[0.14em] text-[var(--ink-muted)] uppercase">
+              Install steps
+            </h2>
+            <div className="mt-5 space-y-4">
               {[
-                ['01', 'Tap Download APK above to save the signed Android build.'],
-                ['02', 'Open the downloaded file and allow Install unknown apps if prompted.'],
+                ['01', 'Tap Download APK above to save the signed Android release.'],
+                ['02', 'Open the file and allow Install unknown apps if Android prompts you.'],
                 ['03', 'Tap Update — your playlists, likes, and offline music stay intact.'],
               ].map(([num, text]) => (
-                <div key={num} className="flex gap-4 text-[15px] leading-[1.55] text-[#a7a3b8]">
-                  <span className="shrink-0 font-bold text-[#1ed760] tabular-slashed">{num}</span>
+                <div key={num} className="flex gap-4 text-[15px] leading-[1.58] text-[var(--ink-secondary)]">
+                  <span className="shrink-0 font-mono text-[12px] text-[var(--accent-copper)] tabular-slashed">
+                    {num}
+                  </span>
                   <span>{text}</span>
                 </div>
               ))}
@@ -112,74 +98,70 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
           </div>
         </div>
 
-        <div
-          className="relative overflow-hidden rounded-[26px] border border-[rgba(196,181,253,0.16)] bg-[#111018] p-7"
-          style={{ boxShadow: 'var(--shadow-violet)' }}
-        >
-          <BorderBeam durationSeconds={9} />
-          <div className="relative z-10">
-            <h2 className="text-[18px] font-bold text-[#f8f7fc]">What’s new in v{release.latestVersionName}</h2>
-            <ul className="mt-5 flex flex-col gap-3">
-              {items.map((item) => (
-                <li
-                  key={item}
-                  className="relative pl-5 text-[14px] leading-[1.55] text-[#a7a3b8]"
+        <div className="rounded-[16px] border border-[var(--line-default)] bg-[var(--bg-elevated)] p-7 lg:col-span-5">
+          <h2 className="font-mono text-[11.5px] font-medium tracking-[0.14em] text-[var(--accent-rose)] uppercase">
+            What’s new in v{release.latestVersionName}
+          </h2>
+          <ul className="mt-5 flex flex-col gap-3">
+            {items.map((item) => (
+              <li
+                key={item}
+                className="relative pl-5 text-[14px] leading-[1.58] text-[var(--ink-secondary)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-[0.68em] h-1.5 w-1.5 rounded-full bg-[var(--accent-copper)]"
+                />
+                {item}
+              </li>
+            ))}
+          </ul>
+
+          {release.sha256 && (
+            <div className="mt-7 border-t border-[var(--line-subtle)] pt-6">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-mono text-[11px] font-medium tracking-[0.12em] text-[var(--ink-muted)] uppercase">
+                  SHA-256 Checksum
+                </span>
+                <button
+                  type="button"
+                  onClick={copyChecksum}
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium tracking-[0.08em] text-[var(--accent-rose)] uppercase hover:text-[var(--ink-primary)]"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-1 top-[0.62em] h-1.5 w-1.5 rounded-full bg-[#1ed760]"
-                  />
-                  {item}
-                </li>
-              ))}
-            </ul>
-
-            {release.sha256 && (
-              <div className="mt-7 border-t border-[rgba(196,181,253,0.12)] pt-6">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[13px] font-semibold text-[#f8f7fc]">
-                    SHA-256 checksum
-                  </span>
-                  <button
-                    type="button"
-                    onClick={copyChecksum}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.18)] px-3.5 text-[12px] font-semibold text-[#f8f7fc] transition-colors hover:bg-[rgba(196,181,253,0.09)]"
-                  >
-                    {copied ? (
-                      <>
-                        <Check size={13} className="text-[#1ed760]" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} aria-hidden="true" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <code className="mt-2.5 block text-[12px] leading-[1.6] text-[#a7a3b8]">
-                  {release.sha256}
-                </code>
+                  {copied ? (
+                    <>
+                      <Check size={13} aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={13} aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
               </div>
-            )}
-
-            <div className="mt-6 flex flex-wrap gap-5 border-t border-[rgba(196,181,253,0.12)] pt-5 text-[13px] font-semibold">
-              <AppLink
-                href="/changelog"
-                onNavigate={onNavigate}
-                className="text-[#c084fc] hover:text-[#f8f7fc]"
-              >
-                View changelog
-              </AppLink>
-              <AppLink
-                href="/verify"
-                onNavigate={onNavigate}
-                className="text-[#1ed760] hover:text-[#f8f7fc]"
-              >
-                Verify &amp; App Links
-              </AppLink>
+              <code className="mt-2.5 block text-[12px] leading-[1.6] text-[var(--ink-muted)]">
+                {release.sha256}
+              </code>
             </div>
+          )}
+
+          <div className="mt-6 flex flex-wrap gap-6 border-t border-[var(--line-subtle)] pt-5 font-mono text-[11.5px] uppercase tracking-[0.08em]">
+            <AppLink
+              href="/changelog"
+              onNavigate={onNavigate}
+              className="text-[var(--accent-rose)] hover:text-[var(--ink-primary)]"
+            >
+              Full changelog →
+            </AppLink>
+            <AppLink
+              href="/verify"
+              onNavigate={onNavigate}
+              className="text-[var(--accent-copper)] hover:text-[var(--ink-primary)]"
+            >
+              Verify &amp; links →
+            </AppLink>
           </div>
         </div>
       </div>
