@@ -1,0 +1,51 @@
+name: Web Share CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web-share/**"
+      - ".github/workflows/web-share-ci.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "web-share/**"
+      - ".github/workflows/web-share-ci.yml"
+
+concurrency:
+  group: web-share-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Build, API Checks & Smoke Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-share
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web-share/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Syntax Check Serverless APIs
+        run: |
+          for f in api/*.js; do
+            node --check "$f"
+          done
+
+      - name: Typecheck, Build & Smoke Test
+        run: npm run verify
