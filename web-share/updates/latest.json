@@ -1,23 +1,26 @@
 {
-  "latestVersionName": "1.4.27",
-  "latestVersionCode": 188,
-  "minSupportedVersionCode": 188,
+  "latestVersionName": "1.4.28",
+  "latestVersionCode": 189,
+  "minSupportedVersionCode": 189,
   "forceUpdate": true,
-  "releaseDate": "2026-12-25",
+  "releaseDate": "2026-12-26",
   "sizeMb": "40.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.27/cadence-music-v1.4.27-v123.apk",
-  "sha256": "2d1a332f6a036fbac1a1c50b326c5cc072aa4bacb3d21af38bcc8c7bfec98abc",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.28/cadence-music-v1.4.28-v123.apk",
+  "sha256": "bb7e866060c0695887179fc093951770bca03aa5354e84e3b2c34d93f7d08d66",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.27 for the updated cadenceplay.vercel.app domain, zero-APK remote config OTA sync, SHA-256 update verification, and UI/updater polish.",
+  "message": "Update to Cadence Music v1.4.28 for persistent Spotify playlists, the dedicated Your Episodes screen, shared podcast episode sheets, smooth 1:1 draggable menus, accurate JioSaavn track matching, and fixed Repeat Mode.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Migrated outbound website, changelog, version, and App Links verification endpoints to cadenceplay.vercel.app (retaining cadence-share.vercel.app for legacy incoming links)",
-        "Added CadenceRemoteConfig OTA client backed by /api/config for instant server-driven flags, podcast thresholds, and banner updates",
-        "Refreshed updater, ForcedUpdateScreen, UpdateAvailableDialog, and UpdateSettings with SHA-256 APK checksum verification and App Links status checks",
-        "Unified Spotify Charcoal + Green palette updates across Theme, CadenceTokens, WelcomeDialog, UpdateNotificationHelper, and PodcastPlayerCards",
-        "Includes all v1.4.26 fixes: tighter docked Mini Player/nav spacing, visible root feedback snackbars, local-first Spotify playlist caching and REST sync, AddToPlaylistDialog target-song Liked Songs fix, and compact bottom sheets"
+        "Fixed Spotify playlists, albums, and artists disappearing during YouTube Music sync and restored missing playlists in Your Library (libraryV3 null track-count fix + cold-start heal)",
+        "Added a dedicated Your Episodes screen with Spotify-style episode cards, filters, clean empty state, and automatic duplicate cleanup",
+        "Extracted shared PodcastEpisodeDetailsSheet across Home resume tiles, Continue Listening, Recents, Show pages, and Your Episodes with instant open, background description/date fetch, and tappable show name",
+        "Synced real playlist cover art in Recents for local, YouTube Music, and Spotify playlists",
+        "Upgraded bottom sheets to continuous 1:1 drag (55% ↔ 92% ↔ dismiss) from handle, header, or list with haptic snap feedback, removed the extra top handle gap, and fixed Done pill gesture-bar clearance in AddToPlaylistDialog",
+        "Connected the scrolled player sticky header + button to AddToPlaylistDialog (songs) and SavedInEpisodeSheet (podcasts)",
+        "Added a 25s duration mismatch cutoff in TrackMatcher so alternate JioSaavn cuts (like Alfaaz 3:55 vs 3:04) fall back to the exact YouTube stream",
+        "Fixed Repeat Mode end-to-end: synchronous state updates, cancels stale crossfades on Repeat One, stops infinite radio/pagination during Repeat All, steps Repeat One → Repeat All on manual Next/Previous, syncs with Cast, and shows brief status feedback"
       ]
     }
   ]
