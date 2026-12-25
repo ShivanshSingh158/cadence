@@ -86,9 +86,9 @@ export function FloatingMiniPlayerDock() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.96 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-4 left-1/2 z-[95] w-[calc(100%-24px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(196,181,253,0.18)] bg-[#111018]/92 backdrop-blur-xl shadow-[0_20px_56px_rgba(7,6,11,0.72)]"
+          className="fixed bottom-3 left-1/2 z-[95] w-[calc(100%-20px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(196,181,253,0.18)] bg-[#111018]/94 backdrop-blur-xl shadow-[0_20px_56px_rgba(7,6,11,0.72)] sm:bottom-4 sm:w-[calc(100%-32px)]"
         >
-          <div className="flex h-[58px] items-center justify-between gap-2.5 px-3 sm:px-4">
+          <div className="flex h-[56px] items-center justify-between gap-2 px-3 sm:h-[58px] sm:gap-2.5 sm:px-4">
             {/* Left: Mini artwork + active section */}
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1a1728] border border-[rgba(196,181,253,0.16)]">

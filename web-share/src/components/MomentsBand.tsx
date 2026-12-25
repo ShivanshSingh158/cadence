@@ -202,7 +202,7 @@ function KaraokeLyricsMomentScene() {
               key={line}
               type="button"
               onClick={() => setActive(i)}
-              className={`origin-left text-left font-extrabold leading-snug tracking-[-0.02em] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`min-h-[34px] origin-left text-left font-extrabold leading-snug tracking-[-0.02em] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isCurrent
                   ? 'scale-[1.04] text-[20px] text-white opacity-100'
                   : dist === 1

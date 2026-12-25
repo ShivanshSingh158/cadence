@@ -77,3 +77,11 @@ Single-source style contract for `web-share/` (`https://cadenceplay.vercel.app`,
 - Zero hype words ("supercharge", "seamless", "magic", "revolutionize", "game-changing") and no exclamation marks in UI copy.
 - No meteors, shooting sparkles, matrix rain, rainbow text, or generic SaaS vector illustrations.
 - No catch-all SPA rewrite in `vercel.json` — unknown paths must return HTTP `404` with branded `404.html`.
+
+## App ↔ Website Unification Roadmap (Next Android Release)
+No APK edits are made during web-only deploys. Apply these 5 safe steps in `cadence-music/` during your next app update:
+1. **Unify `SongCardRenderer.kt`:** Align fallback brand glow to `#A855F7` / `#C084FC` and draw the two-path Play-Wave mark on exported 9:16 share cards.
+2. **Share Sheet Consistency:** Ensure song, album, artist, playlist, and podcast shares emit `https://cadenceplay.vercel.app/*` links so every share renders the ambient frosted web card (`api/share.js`) and Violet-Obsidian OG preview (`api/og.js`).
+3. **In-App Update Dialog Sync:** Match the website’s `#07060b` / `#111018` / `#1ed760` palette and add a `"View full changelog"` action pointing to `https://cadenceplay.vercel.app/changelog`.
+4. **App Links Health Shortcut:** Add a row under Settings → About linking to `https://cadenceplay.vercel.app/verify` to guide users through Android *Open by default → Add links*.
+5. **QR Code Share Option:** Optional QR code on playlist/song share sheets encoding the `cadenceplay.vercel.app` link for instant phone-to-phone sharing.

@@ -49,7 +49,7 @@ export function AudioVideoFlipCard({
       className="grid h-full grid-cols-1 items-center gap-10 md:grid-cols-[1.15fr_0.85fr] md:gap-12"
     >
       {/* Left: Clean frosted 3D card + ONE overlapping corner toggle pill (matches Spotify) */}
-      <div className="perspective-stage flex min-h-[290px] items-center justify-center sm:min-h-[320px]">
+      <div className="perspective-stage flex min-h-[250px] items-center justify-center sm:min-h-[320px]">
         <div className="relative w-full max-w-[440px]">
           <TiltCard className="w-full" maxDeg={4.5}>
             <motion.div
@@ -59,7 +59,7 @@ export function AudioVideoFlipCard({
                   ? { duration: 0 }
                   : { type: 'spring', stiffness: 130, damping: 18, mass: 0.9 }
               }
-              className="preserve-3d relative min-h-[250px] w-full sm:min-h-[268px]"
+              className="preserve-3d relative min-h-[212px] w-full sm:min-h-[268px]"
             >
               {/* FRONT FACE — VIDEO (clean, zero clutter pills) */}
               <div className="backface-hidden absolute inset-0 flex items-center justify-center">

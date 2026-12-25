@@ -112,6 +112,32 @@ module.exports = async (req, res) => {
     const ImageResponse = ogMod.ImageResponse || (ogMod.default && ogMod.default.ImageResponse);
     if (!ImageResponse) throw new Error('Missing ImageResponse');
 
+    const logoMark = el(
+      'svg',
+      { viewBox: '0 0 100 100', width: 38, height: 38, fill: 'none' },
+      el('path', {
+        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
+        fill: '#A855F7'
+      }),
+      el('path', {
+        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
+        fill: '#C084FC'
+      })
+    );
+
+    const monogramMark = el(
+      'svg',
+      { viewBox: '0 0 100 100', width: 112, height: 112, fill: 'none' },
+      el('path', {
+        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
+        fill: '#A855F7'
+      }),
+      el('path', {
+        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
+        fill: '#C084FC'
+      })
+    );
+
     const rootTree = el(
       'div',
       {
@@ -122,8 +148,9 @@ module.exports = async (req, res) => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '54px 62px',
-          background: 'linear-gradient(145deg, #13251a 0%, #0b0b0e 56%, #09090b 100%)',
-          color: '#f4f4f5',
+          background: 'linear-gradient(135deg, #1b0f35 0%, #07060b 52%, #0a1f17 100%)',
+          border: '1px solid rgba(196,181,253,0.18)',
+          color: '#f8f7fc',
           fontFamily: 'sans-serif'
         }
       },
@@ -142,14 +169,15 @@ module.exports = async (req, res) => {
             style: {
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              fontSize: '24px',
+              gap: '14px',
+              fontSize: '28px',
               fontWeight: 700,
-              letterSpacing: '2.5px',
-              color: '#1db954'
+              letterSpacing: '-0.5px',
+              color: '#f8f7fc'
             }
           },
-          'CADENCE MUSIC'
+          logoMark,
+          'Cadence Music'
         ),
         el(
           'div',
@@ -158,9 +186,10 @@ module.exports = async (req, res) => {
               display: 'flex',
               fontSize: '18px',
               fontWeight: 700,
-              letterSpacing: '2px',
-              color: '#a8b7be',
-              backgroundColor: 'rgba(255,255,255,0.08)',
+              letterSpacing: '1.2px',
+              color: '#c084fc',
+              backgroundColor: 'rgba(168,85,247,0.14)',
+              border: '1px solid rgba(192,132,252,0.28)',
               padding: '8px 18px',
               borderRadius: '999px'
             }
@@ -180,33 +209,33 @@ module.exports = async (req, res) => {
         img
           ? el('img', {
               src: img,
-              width: 260,
-              height: 260,
+              width: 264,
+              height: 264,
               style: {
-                width: '260px',
-                height: '260px',
-                borderRadius: '22px',
+                width: '264px',
+                height: '264px',
+                borderRadius: '26px',
                 objectFit: 'cover',
-                boxShadow: '0 24px 50px rgba(0,0,0,0.55)'
+                border: '1px solid rgba(196,181,253,0.24)',
+                boxShadow: '0 24px 56px rgba(91,43,224,0.34)'
               }
             })
           : el(
               'div',
               {
                 style: {
-                  width: '240px',
-                  height: '240px',
-                  borderRadius: '22px',
+                  width: '248px',
+                  height: '248px',
+                  borderRadius: '34px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: '#1a2625',
-                  color: '#5eead4',
-                  fontSize: '64px',
-                  fontWeight: 700
+                  background: 'linear-gradient(145deg, #1b1530 0%, #111018 100%)',
+                  border: '1px solid rgba(192,132,252,0.28)',
+                  boxShadow: '0 24px 56px rgba(91,43,224,0.32)'
                 }
               },
-              'C'
+              monogramMark
             ),
         el(
           'div',
@@ -222,10 +251,11 @@ module.exports = async (req, res) => {
             'div',
             {
               style: {
-                fontSize: title.length > 46 ? '42px' : '50px',
-                fontWeight: 700,
-                lineHeight: 1.15,
-                color: '#ffffff'
+                fontSize: title.length > 46 ? '44px' : '54px',
+                fontWeight: 800,
+                lineHeight: 1.12,
+                letterSpacing: '-1px',
+                color: '#f8f7fc'
               }
             },
             title
@@ -234,9 +264,9 @@ module.exports = async (req, res) => {
             'div',
             {
               style: {
-                fontSize: '26px',
+                fontSize: '27px',
                 fontWeight: 500,
-                color: '#b4c0c7'
+                color: '#a7a3b8'
               }
             },
             creator
@@ -250,8 +280,8 @@ module.exports = async (req, res) => {
                     alignSelf: 'flex-start',
                     fontSize: '21px',
                     fontWeight: 700,
-                    color: '#071412',
-                    backgroundColor: '#5eead4',
+                    color: '#000000',
+                    backgroundColor: '#1ed760',
                     padding: '8px 20px',
                     borderRadius: '999px'
                   }
@@ -268,14 +298,14 @@ module.exports = async (req, res) => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: '1px solid rgba(255,255,255,0.12)',
+            borderTop: '1px solid rgba(196,181,253,0.14)',
             paddingTop: '20px',
             fontSize: '21px',
-            color: '#8f9ca4'
+            color: '#a7a3b8'
           }
         },
         el('span', null, 'Open directly in Cadence Music'),
-        el('span', { style: { color: '#1db954' } }, host)
+        el('span', { style: { color: '#1ed760', fontWeight: 700 } }, host)
       )
     );
 

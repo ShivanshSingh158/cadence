@@ -127,7 +127,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
     <section
       id="top"
       ref={sectionRef}
-      className="relative flex min-h-[92svh] w-full flex-col justify-center overflow-hidden pt-24 pb-20"
+      className="relative flex min-h-[90svh] w-full flex-col justify-center overflow-hidden pt-28 pb-20 sm:min-h-[92svh] sm:pt-24"
     >
       <canvas
         ref={canvasRef}

@@ -77,7 +77,7 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-[rgba(196,181,253,0.08)] bg-[#07060b] py-16">
+    <footer className="border-t border-[rgba(196,181,253,0.08)] bg-[#07060b] pt-16 pb-24 sm:py-16">
       <div className="mx-auto max-w-[1160px] px-5 sm:px-6">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-[1.5fr_repeat(3,1fr)]">
           <div>
