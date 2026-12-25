@@ -1,26 +1,24 @@
 {
-  "latestVersionName": "1.4.25",
-  "latestVersionCode": 186,
-  "minSupportedVersionCode": 186,
+  "latestVersionName": "1.4.26",
+  "latestVersionCode": 187,
+  "minSupportedVersionCode": 187,
   "forceUpdate": true,
   "releaseDate": "2026-12-25",
-  "sizeMb": "42.4",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.25/cadence-music-v1.4.25-v123.apk",
-  "sha256": "9fe81e07c6826bac9929647d685667b88fd6a3af3badc43146724ecb3e5c2eba",
+  "sizeMb": "40.2",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.26/cadence-music-v1.4.26-v123.apk",
+  "sha256": "718a0e58f3b44d78cabaca585083a09ca566f6a2d2cbc86cf8c879b18b3e7ab4",
   "title": "Update required",
-  "message": "Update to Cadence Music v1.4.25 for silky-smooth UI and Mini Player swiping, dynamic Spotify & YT Music Home, New Release hero cards, and Podcasts/Search fixes.",
+  "message": "Update to Cadence Music v1.4.26 for tighter docked navigation spacing, reliable local-first Spotify & podcast saving, offline playlist caching, visible feedback snackbars, and compact bottom sheets.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Major UI smoothness & Mini Player swipe overhaul: removed always-on full-screen BottomSheet clip layer, deferred heavy player warm-up, switched Mini Player drags to a conflated Channel with horizontal axis lock, reduced background blurs, and tightened nav/player transitions",
-        "Dynamic server-driven Home feed for both Spotify and YouTube Music: removed static Made for you priority lock, kept 1-item New Release hero cards, and preserved full live YT Music shelves",
-        "Spotify-style New release from <Artist> hero card with pressable artist header, instant Room DB Save-to-Library (+ / green check), and white circular Play button",
-        "Instant Spotify playlist saving to Your Library backed by Room DB with direct spotify_playlist routing",
-        "Fixed Podcasts Search button crash (route mismatch) and button spacing, restored edge-to-edge hero cards, added full-width Follow podcasts button, fixed New Episodes blank screen with podcast fallback and episode count label",
-        "Matched YT Music Liked Songs layout to Spotify (status bar clearance, clean meta line, rounded active row with green check)",
-        "Smoky translucent bottom nav fade with larger 28dp icons, crisp zero-bounce press feedback, compact Mini Player controls, smooth Search re-tap scroll-to-top, and cleaner Profile Drawer",
-        "Upgraded YouTube Music Premium detection and audio routing so JioSaavn AAC 320 kbps is used seamlessly whenever YT Music does not deliver a real >= 240 kbps stream"
+        "Tighter Spotify-style docked Mini Player and bottom navigation spacing (56dp nav bar, 12dp gap, 26dp icons, 11sp labels)",
+        "Fixed root SnackbarHost placement so 'Added to Your Library' and 'Added to Queue' feedback cards always display above the miniplayer/gesture bar",
+        "Local-first Spotify playlist saving with offline JSON tracklist caching, REST follow/unfollow sync, bounded 5-attempt retries, and automatic healing of missing Library bookmarks",
+        "Fixed 'Saved in' sheet (AddToPlaylistDialog) to show and toggle the tapped song's Liked Songs state instead of the currently playing track, clear stale state on dismiss, and show a clean 'No playlists yet' state when no editable playlists exist",
+        "Podcast channel screen now shows reactive green ticks on saved episodes, fixes Follow DB updates, and aligns 'Saved in' episode sheet spacing above the gesture bar",
+        "Compact half-height default for 'Saved in' and 'Sort by' bottom sheets (still draggable to full screen) and removed redundant top/bottom inset padding inside the Library Spotify sheet"
       ]
     }
   ]
