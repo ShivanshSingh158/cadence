@@ -44,9 +44,9 @@ function PodcastMomentScene() {
       <div className="flex items-center justify-between text-white/75">
         <Volume2 size={18} strokeWidth={1.9} aria-hidden="true" />
         <div className="flex h-3.5 items-end gap-1" aria-hidden="true">
-          <span className={`h-2 w-1 rounded-full bg-[#2dd4bf] ${running ? 'eq-bar-1' : ''}`} />
+          <span className={`h-2 w-1 rounded-full bg-[#1ed760] ${running ? 'eq-bar-1' : ''}`} />
           <span className={`h-3.5 w-1 rounded-full bg-[#c084fc] ${running ? 'eq-bar-2' : ''}`} />
-          <span className={`h-2.5 w-1 rounded-full bg-[#2dd4bf] ${running ? 'eq-bar-3' : ''}`} />
+          <span className={`h-2.5 w-1 rounded-full bg-[#1ed760] ${running ? 'eq-bar-3' : ''}`} />
         </div>
       </div>
 
@@ -57,7 +57,7 @@ function PodcastMomentScene() {
           aria-label={localPlaying ? 'Pause podcast preview' : 'Play podcast preview'}
           className="group relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-tr from-[#c93b0b]/70 via-[#7d2658]/55 to-[#5b2be0]/65 transition-transform duration-300 hover:scale-[1.02]"
         >
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-[#111018] shadow-lg transition-transform duration-200 group-hover:scale-105">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-[#181818] shadow-lg transition-transform duration-200 group-hover:scale-105">
             {localPlaying ? (
               <Pause size={21} className="fill-current" aria-hidden="true" />
             ) : (
@@ -74,9 +74,9 @@ function PodcastMomentScene() {
               : { y: 0, x: 0 }
           }
           transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -bottom-3 -right-2 flex h-12 w-20 items-center justify-center rounded-xl border border-white/25 bg-[#111018]/92 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
+          className="absolute -bottom-3 -right-2 flex h-12 w-20 items-center justify-center rounded-xl border border-white/25 bg-[#181818]/92 shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
         >
-          <span className="h-2 w-2 rounded-full bg-[#2dd4bf]" />
+          <span className="h-2 w-2 rounded-full bg-[#1ed760]" />
         </motion.div>
       </div>
 
@@ -90,7 +90,7 @@ function PodcastMomentScene() {
           className="h-1.5 w-full overflow-hidden rounded-full bg-white/15"
         >
           <div
-            className="h-full rounded-full bg-[#2dd4bf] transition-[width] duration-700 ease-linear"
+            className="h-full rounded-full bg-[#1ed760] transition-[width] duration-700 ease-linear"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -145,9 +145,9 @@ function SyncLibraryMomentScene() {
               : { scale: 1, y: 0 }
           }
           transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-          className="relative z-10 flex h-28 w-28 items-end justify-end rounded-2xl bg-gradient-to-br from-[#2dd4bf] to-[#0f766e] p-2.5 shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
+          className="relative z-10 flex h-28 w-28 items-end justify-end rounded-2xl bg-gradient-to-br from-[#1ed760] to-[#0f766e] p-2.5 shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-[#2dd4bf]">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-[#1ed760]">
             <Check size={14} strokeWidth={2.8} />
           </span>
         </motion.div>
@@ -158,7 +158,7 @@ function SyncLibraryMomentScene() {
           <motion.div
             animate={isPlaying && !prefersReduced ? { rotate: 360 } : { rotate: 0 }}
             transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/12 text-[#2dd4bf]"
+            className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/12 text-[#1ed760]"
           >
             <Disc3 size={22} strokeWidth={1.9} aria-hidden="true" />
           </motion.div>
@@ -168,9 +168,9 @@ function SyncLibraryMomentScene() {
           </div>
         </div>
         <div className="flex h-5 items-end gap-1" aria-hidden="true">
-          <span className={`h-4 w-1 rounded-full bg-[#2dd4bf] ${isPlaying ? 'eq-bar-1' : ''}`} />
+          <span className={`h-4 w-1 rounded-full bg-[#1ed760] ${isPlaying ? 'eq-bar-1' : ''}`} />
           <span className={`h-5 w-1 rounded-full bg-[#c084fc] ${isPlaying ? 'eq-bar-2' : ''}`} />
-          <span className={`h-3 w-1 rounded-full bg-[#2dd4bf] ${isPlaying ? 'eq-bar-3' : ''}`} />
+          <span className={`h-3 w-1 rounded-full bg-[#1ed760] ${isPlaying ? 'eq-bar-3' : ''}`} />
         </div>
       </div>
     </div>

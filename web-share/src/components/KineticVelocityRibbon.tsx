@@ -36,11 +36,11 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
     <div
       ref={wrapperRef}
       aria-hidden="true"
-      className="relative w-full overflow-x-clip border-y border-[rgba(196,181,253,0.1)] bg-[#0b0912]/70 py-3.5 backdrop-blur-sm"
+      className="relative w-full overflow-x-clip border-y border-[rgba(255, 255, 255,0.1)] bg-[#121212]/70 py-3.5 backdrop-blur-sm"
     >
       <motion.div style={paused ? undefined : { x: shiftX }}>
         <div
-          className="ribbon-track text-[11.5px] font-bold tracking-[0.18em] text-[#c4b5fd]/75 uppercase"
+          className="ribbon-track text-[11.5px] font-bold tracking-[0.18em] text-[#d9f9e5]/75 uppercase"
           data-paused={paused ? 'true' : 'false'}
         >
           {[0, 1].map((dup) => (
@@ -48,7 +48,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
               {itemsTop.map((seg, i) => (
                 <span key={`${dup}-${i}`} className="inline-flex items-center">
                   <span>{seg}</span>
-                  <span className="mx-5 inline-block h-1.5 w-1.5 rounded-full bg-[#2dd4bf]/80 shadow-[0_0_8px_rgba(45,212,191,0.7)]" />
+                  <span className="mx-5 inline-block h-1.5 w-1.5 rounded-full bg-[#1ed760]/80 shadow-[0_0_8px_rgba(30, 215, 96,0.7)]" />
                 </span>
               ))}
             </span>
@@ -59,7 +59,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
       {itemsBottom.length > 0 && (
         <motion.div style={paused ? undefined : { x: shiftXRev }} className="mt-2">
           <div
-            className="ribbon-track-reverse text-[11px] font-semibold tracking-[0.2em] text-[#a7a3b8]/65 uppercase"
+            className="ribbon-track-reverse text-[11px] font-semibold tracking-[0.2em] text-[#b3b3b3]/65 uppercase"
             data-paused={paused ? 'true' : 'false'}
           >
             {[0, 1].map((dup) => (
@@ -67,7 +67,7 @@ export function KineticVelocityRibbon({ topText, bottomText }: KineticVelocityRi
                 {itemsBottom.map((seg, i) => (
                   <span key={`${dup}-${i}`} className="inline-flex items-center">
                     <span>{seg}</span>
-                    <span className="mx-5 inline-block h-1 w-1 rounded-full bg-[#a855f7]/80" />
+                    <span className="mx-5 inline-block h-1 w-1 rounded-full bg-[#1db954]/80" />
                   </span>
                 ))}
               </span>

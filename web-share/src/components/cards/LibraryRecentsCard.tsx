@@ -8,13 +8,13 @@ export function LibraryRecentsCard() {
           <div className="absolute left-0 top-2 w-[78%] rounded-2xl border border-white/20 bg-black/30 p-4 backdrop-blur-md">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-white">
-                <Heart size={16} className="fill-[#2dd4bf] text-[#2dd4bf]" aria-hidden="true" />
+                <Heart size={16} className="fill-[#1ed760] text-[#1ed760]" aria-hidden="true" />
                 Liked Songs
               </span>
               <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
-                <span className="eq-bar-1 h-3 w-1 rounded-full bg-[#2dd4bf]" />
-                <span className="eq-bar-2 h-4 w-1 rounded-full bg-[#2dd4bf]" />
-                <span className="eq-bar-3 h-2.5 w-1 rounded-full bg-[#2dd4bf]" />
+                <span className="eq-bar-1 h-3 w-1 rounded-full bg-[#1ed760]" />
+                <span className="eq-bar-2 h-4 w-1 rounded-full bg-[#1ed760]" />
+                <span className="eq-bar-3 h-2.5 w-1 rounded-full bg-[#1ed760]" />
               </div>
             </div>
             <div className="mt-3 h-2 w-32 rounded-full bg-white/20" />

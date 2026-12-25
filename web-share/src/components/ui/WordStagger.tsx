@@ -14,7 +14,7 @@ export function WordStagger({ lines, className = '' }: WordStaggerProps) {
       {lines.map((line, lineIdx) => (
         <span
           key={lineIdx}
-          className={`block ${line.accent ? 'text-[#c084fc]' : 'text-[#f8f7fc]'}`}
+          className={`block ${line.accent ? 'text-[#1ed760]' : 'text-[#ffffff]'}`}
         >
           {line.text.split(' ').map((word, idx) => {
             const delay = wordIndex * 0.055;

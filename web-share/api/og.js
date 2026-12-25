@@ -117,11 +117,11 @@ module.exports = async (req, res) => {
       { viewBox: '0 0 100 100', width: 38, height: 38, fill: 'none' },
       el('path', {
         d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#A855F7'
+        fill: '#1db954'
       }),
       el('path', {
         d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#C084FC'
+        fill: '#1ed760'
       })
     );
 
@@ -130,11 +130,11 @@ module.exports = async (req, res) => {
       { viewBox: '0 0 100 100', width: 112, height: 112, fill: 'none' },
       el('path', {
         d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#A855F7'
+        fill: '#1db954'
       }),
       el('path', {
         d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#C084FC'
+        fill: '#1ed760'
       })
     );
 
@@ -148,9 +148,9 @@ module.exports = async (req, res) => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '54px 62px',
-          background: 'linear-gradient(135deg, #1b0f35 0%, #07060b 52%, #0a1f17 100%)',
-          border: '1px solid rgba(196,181,253,0.18)',
-          color: '#f8f7fc',
+          background: 'linear-gradient(135deg, #1b0f35 0%, #121212 52%, #0a1f17 100%)',
+          border: '1px solid rgba(255, 255, 255,0.18)',
+          color: '#ffffff',
           fontFamily: 'sans-serif'
         }
       },
@@ -173,7 +173,7 @@ module.exports = async (req, res) => {
               fontSize: '28px',
               fontWeight: 700,
               letterSpacing: '-0.5px',
-              color: '#f8f7fc'
+              color: '#ffffff'
             }
           },
           logoMark,
@@ -187,9 +187,9 @@ module.exports = async (req, res) => {
               fontSize: '18px',
               fontWeight: 700,
               letterSpacing: '1.2px',
-              color: '#c084fc',
-              backgroundColor: 'rgba(168,85,247,0.14)',
-              border: '1px solid rgba(192,132,252,0.28)',
+              color: '#1ed760',
+              backgroundColor: 'rgba(29, 185, 84,0.14)',
+              border: '1px solid rgba(30, 215, 96,0.28)',
               padding: '8px 18px',
               borderRadius: '999px'
             }
@@ -216,8 +216,8 @@ module.exports = async (req, res) => {
                 height: '264px',
                 borderRadius: '26px',
                 objectFit: 'cover',
-                border: '1px solid rgba(196,181,253,0.24)',
-                boxShadow: '0 24px 56px rgba(91,43,224,0.34)'
+                border: '1px solid rgba(255, 255, 255,0.24)',
+                boxShadow: '0 24px 56px rgba(22, 101, 52,0.34)'
               }
             })
           : el(
@@ -230,9 +230,9 @@ module.exports = async (req, res) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'linear-gradient(145deg, #1b1530 0%, #111018 100%)',
-                  border: '1px solid rgba(192,132,252,0.28)',
-                  boxShadow: '0 24px 56px rgba(91,43,224,0.32)'
+                  background: 'linear-gradient(145deg, #1b1530 0%, #181818 100%)',
+                  border: '1px solid rgba(30, 215, 96,0.28)',
+                  boxShadow: '0 24px 56px rgba(22, 101, 52,0.32)'
                 }
               },
               monogramMark
@@ -255,7 +255,7 @@ module.exports = async (req, res) => {
                 fontWeight: 800,
                 lineHeight: 1.12,
                 letterSpacing: '-1px',
-                color: '#f8f7fc'
+                color: '#ffffff'
               }
             },
             title
@@ -266,7 +266,7 @@ module.exports = async (req, res) => {
               style: {
                 fontSize: '27px',
                 fontWeight: 500,
-                color: '#a7a3b8'
+                color: '#b3b3b3'
               }
             },
             creator
@@ -281,7 +281,7 @@ module.exports = async (req, res) => {
                     fontSize: '21px',
                     fontWeight: 700,
                     color: '#000000',
-                    backgroundColor: '#2dd4bf',
+                    backgroundColor: '#1ed760',
                     padding: '8px 20px',
                     borderRadius: '999px'
                   }
@@ -298,14 +298,14 @@ module.exports = async (req, res) => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: '1px solid rgba(196,181,253,0.14)',
+            borderTop: '1px solid rgba(255, 255, 255,0.14)',
             paddingTop: '20px',
             fontSize: '21px',
-            color: '#a7a3b8'
+            color: '#b3b3b3'
           }
         },
         el('span', null, 'Open directly in Cadence Music'),
-        el('span', { style: { color: '#2dd4bf', fontWeight: 700 } }, host)
+        el('span', { style: { color: '#1ed760', fontWeight: 700 } }, host)
       )
     );
 

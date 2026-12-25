@@ -107,7 +107,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
         className="fixed top-0 left-0 right-0 z-[130] h-[2.5px] origin-left pointer-events-none"
         style={{
           scaleX,
-          background: 'linear-gradient(90deg, #a855f7 0%, #c084fc 48%, #2dd4bf 100%)',
+          background: 'linear-gradient(90deg, #1db954 0%, #1ed760 48%, #1ed760 100%)',
         }}
       />
 
@@ -124,7 +124,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
           }
           className={`pointer-events-auto relative w-full transition-[max-width,margin-top,border-radius,height,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             floating
-              ? 'mt-3 h-[56px] max-w-[940px] rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/86 backdrop-blur-xl shadow-[0_18px_48px_rgba(7,6,11,0.68)]'
+              ? 'mt-3 h-[56px] max-w-[940px] rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/86 backdrop-blur-xl shadow-[0_18px_48px_rgba(18, 18, 18,0.68)]'
               : 'mt-0 h-[72px] max-w-[1160px] rounded-none border border-transparent bg-transparent backdrop-blur-sm'
           }`}
         >
@@ -132,7 +132,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
             <AppLink
               href="/"
               onNavigate={onNavigate}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 text-[14px] font-bold tracking-[-0.025em] text-[#f8f7fc] transition-colors hover:bg-[rgba(196,181,253,0.09)] sm:gap-2 sm:px-2 sm:text-[16px]"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 text-[14px] font-bold tracking-[-0.025em] text-[#ffffff] transition-colors hover:bg-[rgba(255, 255, 255,0.09)] sm:gap-2 sm:px-2 sm:text-[16px]"
             >
               <CadenceLogo size={22} className="shrink-0 sm:h-6 sm:w-6" />
               <span>Cadence Music</span>
@@ -147,14 +147,14 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                     href={item.href}
                     onNavigate={onNavigate}
                     className={`relative rounded-full px-3.5 py-2 text-[13.5px] font-semibold transition-colors ${
-                      isActive ? 'text-[#f8f7fc]' : 'text-[#a7a3b8] hover:text-[#f8f7fc]'
+                      isActive ? 'text-[#ffffff]' : 'text-[#b3b3b3] hover:text-[#ffffff]'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="nav-active-pill"
                         transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                        className="absolute inset-0 -z-10 rounded-full border border-[rgba(196,181,253,0.18)] bg-[rgba(168,85,247,0.16)]"
+                        className="absolute inset-0 -z-10 rounded-full border border-[rgba(255, 255, 255,0.18)] bg-[rgba(29, 185, 84,0.16)]"
                       />
                     )}
                     {item.label}
@@ -167,7 +167,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
               <AppLink
                 href="/download"
                 onNavigate={onNavigate}
-                className="inline-flex min-h-[36px] items-center justify-center rounded-full bg-[#2dd4bf] px-3.5 text-[12.5px] font-bold text-[#041614] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_0_24px_rgba(45,212,191,0.38)] active:scale-[0.98] sm:min-h-[38px] sm:px-5 sm:text-[13.5px]"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-full bg-[#1ed760] px-3.5 text-[12.5px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_0_24px_rgba(30, 215, 96,0.38)] active:scale-[0.98] sm:min-h-[38px] sm:px-5 sm:text-[13.5px]"
               >
                 Download
               </AppLink>
@@ -179,7 +179,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                 aria-expanded={menuOpen}
                 aria-controls="mobile-nav-drawer"
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(196,181,253,0.16)] bg-[#111018]/90 text-[#f8f7fc] transition-colors hover:bg-[#171521] sm:h-10 sm:w-10 md:hidden"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.16)] bg-[#181818]/90 text-[#ffffff] transition-colors hover:bg-[#242424] sm:h-10 sm:w-10 md:hidden"
               >
                 {menuOpen ? <X size={17} strokeWidth={2} /> : <Menu size={17} strokeWidth={2} />}
               </button>
@@ -195,7 +195,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.98 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute left-0 right-0 top-[calc(100%+10px)] rounded-3xl border border-[rgba(196,181,253,0.16)] bg-[#111018]/96 p-3 backdrop-blur-xl shadow-[0_24px_56px_rgba(7,6,11,0.72)] md:hidden"
+                className="absolute left-0 right-0 top-[calc(100%+10px)] rounded-3xl border border-[rgba(255, 255, 255,0.16)] bg-[#181818]/96 p-3 backdrop-blur-xl shadow-[0_24px_56px_rgba(18, 18, 18,0.72)] md:hidden"
               >
                 <ul className="flex flex-col gap-0.5">
                   {HOME_NAV_ITEMS.map((item) => (
@@ -206,20 +206,20 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                           setMenuOpen(false);
                           onNavigate(href);
                         }}
-                        className="flex min-h-[46px] items-center rounded-2xl px-4 text-[15px] font-semibold text-[#f8f7fc] transition-colors hover:bg-[rgba(196,181,253,0.1)]"
+                        className="flex min-h-[46px] items-center rounded-2xl px-4 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255, 255, 255,0.1)]"
                       >
                         {item.label}
                       </AppLink>
                     </li>
                   ))}
-                  <li className="mt-1 border-t border-[rgba(196,181,253,0.1)] pt-1">
+                  <li className="mt-1 border-t border-[rgba(255, 255, 255,0.1)] pt-1">
                     <AppLink
                       href="/changelog"
                       onNavigate={(href) => {
                         setMenuOpen(false);
                         onNavigate(href);
                       }}
-                      className="flex min-h-[44px] items-center rounded-2xl px-4 text-[14px] font-medium text-[#a7a3b8] transition-colors hover:bg-[rgba(196,181,253,0.08)] hover:text-[#f8f7fc]"
+                      className="flex min-h-[44px] items-center rounded-2xl px-4 text-[14px] font-medium text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.08)] hover:text-[#ffffff]"
                     >
                       Changelog
                     </AppLink>
@@ -231,7 +231,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                         setMenuOpen(false);
                         onNavigate(href);
                       }}
-                      className="flex min-h-[44px] items-center rounded-2xl px-4 text-[14px] font-medium text-[#a7a3b8] transition-colors hover:bg-[rgba(196,181,253,0.08)] hover:text-[#f8f7fc]"
+                      className="flex min-h-[44px] items-center rounded-2xl px-4 text-[14px] font-medium text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.08)] hover:text-[#ffffff]"
                     >
                       Verify &amp; App Links
                     </AppLink>

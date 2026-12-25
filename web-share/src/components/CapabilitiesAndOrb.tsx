@@ -20,11 +20,11 @@ export function CapabilitiesAndOrb() {
   return (
     <section className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6">
       <div className="mx-auto mb-16 flex max-w-[680px] flex-col items-center text-center">
-        <BlurFade className="mb-3 inline-flex items-center gap-2 text-[14px] font-semibold text-[#c084fc]">
+        <BlurFade className="mb-3 inline-flex items-center gap-2 text-[14px] font-semibold text-[#1ed760]">
           <CadenceLogo size={20} />
           <span>Cadence Music</span>
         </BlurFade>
-        <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]">
+        <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
             lines={[
@@ -40,13 +40,13 @@ export function CapabilitiesAndOrb() {
           const meta = CAP_META[cap.id];
           return (
             <BlurFade key={cap.id} delay={idx * 0.06} yOffset={16}>
-              <SpotlightCard className="group flex h-full flex-col items-start gap-4 rounded-[24px] border border-[rgba(196,181,253,0.12)] bg-[#111018]/72 p-6 transition-colors duration-200 hover:border-[rgba(192,132,252,0.34)]">
+              <SpotlightCard className="group flex h-full flex-col items-start gap-4 rounded-[24px] border border-[rgba(255, 255, 255,0.12)] bg-[#181818]/72 p-6 transition-colors duration-200 hover:border-[rgba(30, 215, 96,0.34)]">
                 <Icon3D name={meta.icon3d} fallback={meta.fallback} size={74} />
                 <div>
-                  <h3 className="text-[20px] font-bold leading-[1.2] tracking-[-0.02em] text-[#f8f7fc] transition-colors group-hover:text-[#2dd4bf]">
+                  <h3 className="text-[20px] font-bold leading-[1.2] tracking-[-0.02em] text-[#ffffff] transition-colors group-hover:text-[#1ed760]">
                     {cap.title}
                   </h3>
-                  <p className="mt-2 text-[15px] leading-[1.55] text-[#a7a3b8]">
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[#b3b3b3]">
                     {cap.description}
                   </p>
                 </div>

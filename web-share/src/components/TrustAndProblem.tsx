@@ -16,7 +16,7 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
 
   return (
     <>
-      <section aria-label="Build trust details" className="border-y border-[rgba(196,181,253,0.1)] py-10">
+      <section aria-label="Build trust details" className="border-y border-[rgba(255, 255, 255,0.1)] py-10">
         <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-x-6 gap-y-8 px-5 sm:px-6 lg:grid-cols-4 lg:gap-10">
           {TRUST_ITEMS.map((item, idx) => {
             const Icon = TRUST_ICONS[item.id];
@@ -30,14 +30,14 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
                   <Icon
                     size={22}
                     strokeWidth={2}
-                    className="text-[#2dd4bf] transition-transform duration-200 group-hover:scale-110"
+                    className="text-[#1ed760] transition-transform duration-200 group-hover:scale-110"
                     aria-hidden="true"
                   />
                   <div>
-                    <div className="text-[15px] font-bold tracking-[-0.015em] text-[#f8f7fc]">
+                    <div className="text-[15px] font-bold tracking-[-0.015em] text-[#ffffff]">
                       {item.label}
                     </div>
-                    <p className="mt-0.5 text-[13px] leading-[1.45] text-[#a7a3b8] tabular-slashed">
+                    <p className="mt-0.5 text-[13px] leading-[1.45] text-[#b3b3b3] tabular-slashed">
                       {detail}
                     </p>
                   </div>
@@ -50,7 +50,7 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
 
       <section className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6">
         <div className="mx-auto mb-14 max-w-[680px] text-center">
-          <h2 className="text-[clamp(30px,4.6vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]">
+          <h2 className="text-[clamp(30px,4.6vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
             <MaskReveal
               inView
               lines={[
@@ -71,18 +71,18 @@ export function TrustAndProblem({ release }: { release: ReleaseManifest }) {
                   whileInView={{ scaleX: 1 }}
                   viewport={{ once: true, amount: 0.3 }}
                   transition={{ duration: 0.65, delay: idx * 0.1, ease: [0.22, 1, 0.36, 1] }}
-                  className="mb-6 h-px w-full origin-left bg-gradient-to-r from-[#2dd4bf]/80 via-[#a855f7]/35 to-transparent transition-opacity group-hover:opacity-100"
+                  className="mb-6 h-px w-full origin-left bg-gradient-to-r from-[#1ed760]/80 via-[#1db954]/35 to-transparent transition-opacity group-hover:opacity-100"
                 />
-                <span className="text-[13px] font-bold text-[#c084fc] tabular-slashed">
+                <span className="text-[13px] font-bold text-[#1ed760] tabular-slashed">
                   0{idx + 1}
                 </span>
-                <h3 className="mt-2.5 text-[22px] font-extrabold leading-[1.18] tracking-[-0.025em] text-[#f8f7fc]">
+                <h3 className="mt-2.5 text-[22px] font-extrabold leading-[1.18] tracking-[-0.025em] text-[#ffffff]">
                   {row.problem}
                 </h3>
-                <p className="mt-2.5 text-[15px] leading-[1.58] text-[#a7a3b8]">
+                <p className="mt-2.5 text-[15px] leading-[1.58] text-[#b3b3b3]">
                   {row.cost}
                 </p>
-                <p className="mt-5 text-[15px] font-semibold leading-[1.5] text-[#2dd4bf]">
+                <p className="mt-5 text-[15px] font-semibold leading-[1.5] text-[#1ed760]">
                   {row.fix}
                 </p>
               </article>

@@ -89,15 +89,15 @@ export function FloatingMiniPlayerDock() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.96 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-3 left-1/2 z-[95] w-[calc(100%-20px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(196,181,253,0.2)] bg-[#111018]/94 backdrop-blur-xl shadow-[0_20px_56px_rgba(7,6,11,0.72)] sm:bottom-4 sm:w-[calc(100%-32px)]"
+          className="fixed bottom-3 left-1/2 z-[95] w-[calc(100%-20px)] max-w-[520px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/94 backdrop-blur-xl shadow-[0_20px_56px_rgba(18, 18, 18,0.72)] sm:bottom-4 sm:w-[calc(100%-32px)]"
         >
           <div className="flex h-[56px] items-center justify-between gap-2 px-3 sm:h-[58px] sm:gap-2.5 sm:px-4">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[rgba(196,181,253,0.18)] bg-[#1a1728]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[rgba(255, 255, 255,0.18)] bg-[#242424]">
                 <CadenceLogo size={20} />
               </div>
               <div className="min-w-0">
-                <div className="hidden text-[11px] font-medium text-[#a7a3b8] sm:block">
+                <div className="hidden text-[11px] font-medium text-[#b3b3b3] sm:block">
                   Now viewing
                 </div>
                 <AnimatePresence mode="wait">
@@ -107,7 +107,7 @@ export function FloatingMiniPlayerDock() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -6 }}
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    className="truncate text-[13.5px] font-bold text-[#f8f7fc]"
+                    className="truncate text-[13.5px] font-bold text-[#ffffff]"
                   >
                     {current.label}
                   </motion.div>
@@ -119,17 +119,17 @@ export function FloatingMiniPlayerDock() {
                 className="ml-1 hidden h-4 items-end gap-[2px] sm:flex"
               >
                 <span
-                  className={`h-3 w-[2.5px] rounded-full bg-[#a855f7] ${
+                  className={`h-3 w-[2.5px] rounded-full bg-[#1db954] ${
                     isPlaying ? 'eq-bar-1' : 'scale-y-[0.35]'
                   }`}
                 />
                 <span
-                  className={`h-4 w-[2.5px] rounded-full bg-[#c084fc] ${
+                  className={`h-4 w-[2.5px] rounded-full bg-[#1ed760] ${
                     isPlaying ? 'eq-bar-2' : 'scale-y-[0.5]'
                   }`}
                 />
                 <span
-                  className={`h-2.5 w-[2.5px] rounded-full bg-[#2dd4bf] ${
+                  className={`h-2.5 w-[2.5px] rounded-full bg-[#1ed760] ${
                     isPlaying ? 'eq-bar-3' : 'scale-y-[0.3]'
                   }`}
                 />
@@ -142,7 +142,7 @@ export function FloatingMiniPlayerDock() {
                 aria-label="Previous section"
                 disabled={activeIdx === 0}
                 onClick={() => jumpTo(activeIdx - 1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#a7a3b8] transition-colors hover:bg-[rgba(196,181,253,0.1)] hover:text-[#f8f7fc] disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
               >
                 <SkipBack size={15} strokeWidth={2} />
               </button>
@@ -152,7 +152,7 @@ export function FloatingMiniPlayerDock() {
                 onClick={togglePlaying}
                 aria-pressed={!isPlaying}
                 aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#2dd4bf] text-[#041614] transition-[transform,filter] hover:brightness-105 active:scale-95"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#1ed760] text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-95"
               >
                 {isPlaying ? (
                   <Pause size={15} strokeWidth={2.4} className="fill-current" />
@@ -166,7 +166,7 @@ export function FloatingMiniPlayerDock() {
                 aria-label="Next section"
                 disabled={activeIdx === TRACK_SECTIONS.length - 1}
                 onClick={() => jumpTo(activeIdx + 1)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#a7a3b8] transition-colors hover:bg-[rgba(196,181,253,0.1)] hover:text-[#f8f7fc] disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff] disabled:opacity-35"
               >
                 <SkipForward size={15} strokeWidth={2} />
               </button>
@@ -175,7 +175,7 @@ export function FloatingMiniPlayerDock() {
                 type="button"
                 aria-label="Dismiss mini player"
                 onClick={() => setDismissed(true)}
-                className="ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#a7a3b8] transition-colors hover:bg-[rgba(196,181,253,0.1)] hover:text-[#f8f7fc]"
+                className="ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#b3b3b3] transition-colors hover:bg-[rgba(255, 255, 255,0.1)] hover:text-[#ffffff]"
               >
                 <X size={13} strokeWidth={2.2} />
               </button>
@@ -187,7 +187,7 @@ export function FloatingMiniPlayerDock() {
               className="absolute inset-0 origin-left"
               style={{
                 scaleX: progress,
-                background: 'linear-gradient(90deg, #a855f7 0%, #c084fc 50%, #2dd4bf 100%)',
+                background: 'linear-gradient(90deg, #1db954 0%, #1ed760 50%, #1ed760 100%)',
               }}
             />
           </div>

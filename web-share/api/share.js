@@ -359,7 +359,7 @@ module.exports = async (req, res) => {
       </div>`
     : '';
 
-  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#A855F7"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#C084FC"/></svg>`;
+  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#1db954"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#1ed760"/></svg>`;
   const artClass = kind === 'artist' ? 'art art-round' : (kind === 'song' || kind === 'e' ? 'art art-wide' : 'art art-square');
 
   const html = `<!doctype html>
@@ -367,7 +367,7 @@ module.exports = async (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#07060b" />
+  <meta name="theme-color" content="#121212" />
   <title>${escapeHtml(title)} — Cadence Music</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <meta property="og:site_name" content="Cadence Music" />
@@ -387,15 +387,15 @@ module.exports = async (req, res) => {
   <style>
     :root {
       color-scheme: dark;
-      --bg: #07060b;
+      --bg: #121212;
       --card: rgba(17, 16, 24, 0.78);
-      --line: rgba(196, 181, 253, 0.16);
-      --line-soft: rgba(196, 181, 253, 0.09);
-      --ink: #f8f7fc;
-      --muted: #a7a3b8;
-      --accent: #2dd4bf;
-      --violet: #a855f7;
-      --lavender: #c084fc;
+      --line: rgba(255, 255, 255, 0.16);
+      --line-soft: rgba(255, 255, 255, 0.09);
+      --ink: #ffffff;
+      --muted: #b3b3b3;
+      --accent: #1ed760;
+      --violet: #1db954;
+      --lavender: #1ed760;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { background: var(--bg); }
@@ -456,8 +456,8 @@ module.exports = async (req, res) => {
       width: 100%;
       height: 100%;
       background:
-        radial-gradient(circle at 24% 24%, rgba(168, 85, 247, 0.28), transparent 52%),
-        radial-gradient(circle at 78% 72%, rgba(45, 212, 191, 0.16), transparent 50%),
+        radial-gradient(circle at 24% 24%, rgba(29, 185, 84, 0.28), transparent 52%),
+        radial-gradient(circle at 78% 72%, rgba(30, 215, 96, 0.16), transparent 50%),
         var(--bg);
     }
     .ambient-scrim {
@@ -465,10 +465,10 @@ module.exports = async (req, res) => {
       inset: 0;
       background: linear-gradient(
         180deg,
-        rgba(7, 6, 11, 0.38) 0%,
-        rgba(7, 6, 11, 0.62) 48%,
-        rgba(7, 6, 11, 0.88) 82%,
-        #07060b 100%
+        rgba(18, 18, 18, 0.38) 0%,
+        rgba(18, 18, 18, 0.62) 48%,
+        rgba(18, 18, 18, 0.88) 82%,
+        #121212 100%
       );
     }
     .card {
@@ -482,7 +482,7 @@ module.exports = async (req, res) => {
       padding: 22px;
       backdrop-filter: blur(26px);
       -webkit-backdrop-filter: blur(26px);
-      box-shadow: 0 32px 80px rgba(7, 6, 11, 0.72);
+      box-shadow: 0 32px 80px rgba(18, 18, 18, 0.72);
     }
     .brand {
       display: flex;
@@ -515,7 +515,7 @@ module.exports = async (req, res) => {
     .art {
       display: block;
       object-fit: cover;
-      background: #171521;
+      background: #242424;
       border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 20px 44px rgba(10, 6, 28, 0.55);
     }
@@ -556,7 +556,7 @@ module.exports = async (req, res) => {
       margin-bottom: 18px;
     }
     .tracks {
-      background: rgba(7, 6, 11, 0.42);
+      background: rgba(18, 18, 18, 0.42);
       border: 1px solid var(--line-soft);
       border-radius: 16px;
       padding: 12px 14px;
@@ -649,7 +649,7 @@ module.exports = async (req, res) => {
       cursor: pointer;
       transition: background 150ms ease, border-color 150ms ease;
     }
-    .btn-sec:hover { background: rgba(196, 181, 253, 0.1); border-color: rgba(196, 181, 253, 0.28); }
+    .btn-sec:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.28); }
     .foot {
       margin-top: 18px;
       padding-top: 14px;
@@ -706,9 +706,10 @@ module.exports = async (req, res) => {
 
     <a class="btn-primary" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
     <div class="sec-row">
-      <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">Copy link</button>
+      <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">${timeChip ? escapeHtml('Copy at ' + formatMs(tsMs)) : 'Copy link'}</button>
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
+    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
 
     <div class="foot">
       Tap Play on Android to open straight inside Cadence Music.
@@ -721,19 +722,21 @@ module.exports = async (req, res) => {
 
   <script>
     (function () {
-      var btn = document.querySelector('[data-copy-url]');
+      var btns = document.querySelectorAll('[data-copy-url]');
       var status = document.querySelector('[data-status]');
-      if (!btn) return;
-      btn.addEventListener('click', function () {
-        var url = btn.getAttribute('data-copy-url') || window.location.href;
-        if (!navigator.clipboard) return;
-        navigator.clipboard.writeText(url).then(function () {
-          var prev = btn.textContent;
-          btn.textContent = 'Copied';
-          if (status) status.textContent = 'Share link copied to clipboard.';
-          setTimeout(function () { btn.textContent = prev; }, 1800);
-        }).catch(function () {
-          if (status) status.textContent = 'Could not copy share link.';
+      if (!btns || !btns.length) return;
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var url = btn.getAttribute('data-copy-url') || window.location.href;
+          if (!navigator.clipboard) return;
+          navigator.clipboard.writeText(url).then(function () {
+            var prev = btn.textContent;
+            btn.textContent = 'Copied';
+            if (status) status.textContent = 'Share link copied to clipboard.';
+            setTimeout(function () { btn.textContent = prev; }, 1800);
+          }).catch(function () {
+            if (status) status.textContent = 'Could not copy share link.';
+          });
         });
       });
     })();

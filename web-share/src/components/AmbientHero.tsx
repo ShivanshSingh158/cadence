@@ -58,9 +58,9 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         height * 0.36,
         Math.max(width, height) * 0.56
       );
-      g1.addColorStop(0, 'rgba(168, 85, 247, 0.30)');
-      g1.addColorStop(0.45, 'rgba(91, 43, 224, 0.12)');
-      g1.addColorStop(1, 'rgba(7, 6, 11, 0)');
+      g1.addColorStop(0, 'rgba(29, 185, 84, 0.30)');
+      g1.addColorStop(0.45, 'rgba(22, 101, 52, 0.12)');
+      g1.addColorStop(1, 'rgba(18, 18, 18, 0)');
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, width, height);
 
@@ -72,16 +72,16 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         height * 0.5,
         Math.max(width, height) * 0.5
       );
-      g2.addColorStop(0, 'rgba(45, 212, 191, 0.18)');
-      g2.addColorStop(0.5, 'rgba(13, 148, 136, 0.07)');
-      g2.addColorStop(1, 'rgba(7, 6, 11, 0)');
+      g2.addColorStop(0, 'rgba(30, 215, 96, 0.18)');
+      g2.addColorStop(0.5, 'rgba(29, 185, 84, 0.07)');
+      g2.addColorStop(1, 'rgba(18, 18, 18, 0)');
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, width, height);
 
       const ribbons = [
-        { amp: 48, freq: 0.0032, speed: 0.5, yBase: 0.64, color: 'rgba(168, 85, 247, 0.26)', lw: 1.8 },
-        { amp: 62, freq: 0.0024, speed: 0.36, yBase: 0.7, color: 'rgba(192, 132, 252, 0.20)', lw: 1.3 },
-        { amp: 38, freq: 0.0041, speed: 0.62, yBase: 0.76, color: 'rgba(45, 212, 191, 0.22)', lw: 1.3 },
+        { amp: 48, freq: 0.0032, speed: 0.5, yBase: 0.64, color: 'rgba(29, 185, 84, 0.26)', lw: 1.8 },
+        { amp: 62, freq: 0.0024, speed: 0.36, yBase: 0.7, color: 'rgba(30, 215, 96, 0.20)', lw: 1.3 },
+        { amp: 38, freq: 0.0041, speed: 0.62, yBase: 0.76, color: 'rgba(30, 215, 96, 0.22)', lw: 1.3 },
       ];
 
       for (const r of ribbons) {
@@ -147,7 +147,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
         style={{
           background:
-            'linear-gradient(to bottom, rgba(7,6,11,0) 0%, rgba(7,6,11,0.14) 24%, rgba(7,6,11,0.42) 52%, rgba(7,6,11,0.78) 78%, #07060b 100%)',
+            'linear-gradient(to bottom, rgba(18, 18, 18,0) 0%, rgba(18, 18, 18,0.14) 24%, rgba(18, 18, 18,0.42) 52%, rgba(18, 18, 18,0.78) 78%, #121212 100%)',
         }}
       />
 
@@ -158,21 +158,21 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         <AppLink
           href="/download"
           onNavigate={onNavigate}
-          className="group mb-7 inline-flex whitespace-nowrap items-center gap-2 text-[13.5px] font-medium text-[#a7a3b8] transition-colors hover:text-[#f8f7fc] tabular-slashed sm:text-[14px]"
+          className="group mb-7 inline-flex whitespace-nowrap items-center gap-2 text-[13.5px] font-medium text-[#b3b3b3] transition-colors hover:text-[#ffffff] tabular-slashed sm:text-[14px]"
         >
           <span
-            className="h-2 w-2 shrink-0 rounded-full bg-[#2dd4bf] shadow-[0_0_12px_rgba(45,212,191,0.8)]"
+            className="h-2 w-2 shrink-0 rounded-full bg-[#1ed760] shadow-[0_0_12px_rgba(30, 215, 96,0.8)]"
             aria-hidden="true"
           />
           <span>
-            Android <strong className="font-semibold text-[#f8f7fc]">v{release.latestVersionName}</strong>
+            Android <strong className="font-semibold text-[#ffffff]">v{release.latestVersionName}</strong>
             <span className="mx-1.5" aria-hidden="true">·</span>
             {release.sizeMb} MB
           </span>
           <ArrowRight
             size={14}
             strokeWidth={2.2}
-            className="text-[#2dd4bf] transition-transform duration-150 group-hover:translate-x-0.5"
+            className="text-[#1ed760] transition-transform duration-150 group-hover:translate-x-0.5"
             aria-hidden="true"
           />
         </AppLink>
@@ -190,7 +190,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           />
         </h1>
 
-        <p className="mt-6 w-full max-w-[540px] min-w-0 break-words text-[clamp(16px,2vw,19px)] leading-[1.58] text-[#a7a3b8]">
+        <p className="mt-6 w-full max-w-[540px] min-w-0 break-words text-[clamp(16px,2vw,19px)] leading-[1.58] text-[#b3b3b3]">
           An ad-free Android player built for uninterrupted listening — music, synced lyrics, video podcasts, and your saved playlists in one calm space.
         </p>
 
@@ -198,7 +198,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           <MagneticButton>
             <a
               href="/download?direct=1"
-              className="sheen-pill inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[#2dd4bf] px-7 text-[15px] font-bold text-[#041614] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_14px_34px_rgba(45,212,191,0.34)] active:scale-[0.98]"
+              className="sheen-pill inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_14px_34px_rgba(30, 215, 96,0.34)] active:scale-[0.98]"
             >
               <Download size={18} strokeWidth={2.2} aria-hidden="true" />
               <span>Download APK</span>
@@ -208,23 +208,23 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           <AppLink
             href="/#showcase"
             onNavigate={onNavigate}
-            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/78 px-7 text-[15px] font-semibold text-[#f8f7fc] backdrop-blur-md transition-colors hover:border-[rgba(192,132,252,0.45)] hover:bg-[#171521]"
+            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/78 px-7 text-[15px] font-semibold text-[#ffffff] backdrop-blur-md transition-colors hover:border-[rgba(30, 215, 96,0.45)] hover:bg-[#242424]"
           >
             See previews
           </AppLink>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#a7a3b8] tabular-slashed sm:gap-x-6 sm:text-[13px]">
+        <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#b3b3b3] tabular-slashed sm:gap-x-6 sm:text-[13px]">
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
-            <Check size={14} strokeWidth={2.4} className="text-[#2dd4bf]" aria-hidden="true" />
+            <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
             Android 8.0+
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
-            <Check size={14} strokeWidth={2.4} className="text-[#2dd4bf]" aria-hidden="true" />
+            <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
             No ads, ever
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
-            <Check size={14} strokeWidth={2.4} className="text-[#2dd4bf]" aria-hidden="true" />
+            <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
             Signed release
           </span>
         </div>
@@ -235,7 +235,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         onClick={togglePlaying}
         aria-pressed={!isPlaying}
         aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
-        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/85 text-[#f8f7fc] backdrop-blur-md transition-colors hover:border-[#2dd4bf]/50 hover:bg-[#221f30] sm:right-6"
+        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(255, 255, 255,0.2)] bg-[#181818]/85 text-[#ffffff] backdrop-blur-md transition-colors hover:border-[#1ed760]/50 hover:bg-[#2a2a2a] sm:right-6"
       >
         {isPlaying ? <Pause size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
       </button>

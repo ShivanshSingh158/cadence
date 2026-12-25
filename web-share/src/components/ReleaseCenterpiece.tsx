@@ -30,23 +30,23 @@ export function ReleaseCenterpiece({
       <div className="relative flex flex-col items-center">
         <div
           aria-hidden="true"
-          className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(192,132,252,0.26)]"
+          className="pointer-events-none flex h-[220px] w-[220px] items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.26)]"
           style={{
             background:
-              'radial-gradient(circle at 50% 48%, rgba(168,85,247,0.36) 0%, rgba(45,212,191,0.12) 52%, transparent 74%)',
+              'radial-gradient(circle at 50% 48%, rgba(29, 185, 84,0.36) 0%, rgba(30, 215, 96,0.12) 52%, transparent 74%)',
             boxShadow:
-              '0 0 96px rgba(168,85,247,0.28), inset 0 0 42px rgba(45,212,191,0.12)',
+              '0 0 96px rgba(29, 185, 84,0.28), inset 0 0 42px rgba(30, 215, 96,0.12)',
           }}
         >
           <CadenceLogo size={128} variant="rim" />
         </div>
 
         <div className="-mt-6">
-          <h2 className="text-[clamp(34px,5.2vw,56px)] font-extrabold leading-[1.04] tracking-[-0.04em] text-[#f8f7fc]">
+          <h2 className="text-[clamp(34px,5.2vw,56px)] font-extrabold leading-[1.04] tracking-[-0.04em] text-[#ffffff]">
             <MaskReveal inView lines={[{ text: 'Listen the calm way.', accent: true }]} />
           </h2>
           <BlurFade delay={0.08}>
-            <p className="mx-auto mt-3.5 max-w-[520px] text-[17px] leading-[1.55] text-[#a7a3b8]">
+            <p className="mx-auto mt-3.5 max-w-[520px] text-[17px] leading-[1.55] text-[#b3b3b3]">
               One signed Android release. Zero ads. Updates cleanly over your existing copy with everything intact.
             </p>
           </BlurFade>
@@ -55,17 +55,17 @@ export function ReleaseCenterpiece({
 
       <BlurFade delay={0.1} className="mx-auto mt-12 max-w-[760px] text-left">
         <div
-          className="relative overflow-hidden rounded-[24px] border border-[rgba(196,181,253,0.18)] bg-[#111018] p-6 sm:p-8"
+          className="relative overflow-hidden rounded-[24px] border border-[rgba(255, 255, 255,0.18)] bg-[#181818] p-6 sm:p-8"
           style={{ boxShadow: 'var(--shadow-violet)' }}
         >
           <BorderBeam durationSeconds={9} />
 
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(196,181,253,0.1)] pb-5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(255, 255, 255,0.1)] pb-5">
             <div>
-              <div className="text-[22px] font-bold tracking-[-0.02em] text-[#f8f7fc] tabular-slashed">
+              <div className="text-[22px] font-bold tracking-[-0.02em] text-[#ffffff] tabular-slashed">
                 Cadence Music v{release.latestVersionName}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-[#a7a3b8] tabular-slashed">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-[#b3b3b3] tabular-slashed">
                 <span>{release.sizeMb} MB</span>
                 {dateLabel && (
                   <>
@@ -86,7 +86,7 @@ export function ReleaseCenterpiece({
               <MagneticButton>
                 <a
                   href="/download?direct=1"
-                  className="sheen-pill inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#2dd4bf] px-5 text-[14px] font-bold text-[#041614] transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
+                  className="sheen-pill inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1ed760] px-5 text-[14px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
                 >
                   <Download size={15} strokeWidth={2.2} aria-hidden="true" />
                   <span>Download APK</span>
@@ -95,14 +95,14 @@ export function ReleaseCenterpiece({
               <AppLink
                 href="/download"
                 onNavigate={onNavigate}
-                className="inline-flex min-h-[42px] items-center rounded-full border border-[rgba(196,181,253,0.2)] px-5 text-[14px] font-semibold text-[#f8f7fc] transition-colors hover:border-[#c084fc]/50 hover:bg-[rgba(196,181,253,0.09)]"
+                className="inline-flex min-h-[42px] items-center rounded-full border border-[rgba(255, 255, 255,0.2)] px-5 text-[14px] font-semibold text-[#ffffff] transition-colors hover:border-[#1ed760]/50 hover:bg-[rgba(255, 255, 255,0.09)]"
               >
                 Release hub
               </AppLink>
             </div>
           </div>
 
-          <p className="relative z-10 mt-5 text-[14px] leading-[1.6] text-[#c7c2d6]">
+          <p className="relative z-10 mt-5 text-[14px] leading-[1.6] text-[#d0d0d0]">
             {release.message}
           </p>
 
@@ -110,11 +110,11 @@ export function ReleaseCenterpiece({
             {changelogItems.map((item) => (
               <li
                 key={item}
-                className="relative pl-5 text-[14px] leading-[1.55] text-[#a7a3b8]"
+                className="relative pl-5 text-[14px] leading-[1.55] text-[#b3b3b3]"
               >
                 <span
                   aria-hidden="true"
-                  className="absolute left-1 top-[0.62em] h-1.5 w-1.5 rounded-full bg-[#2dd4bf]"
+                  className="absolute left-1 top-[0.62em] h-1.5 w-1.5 rounded-full bg-[#1ed760]"
                 />
                 {item}
               </li>

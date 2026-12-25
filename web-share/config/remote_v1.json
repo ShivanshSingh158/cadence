@@ -35,9 +35,9 @@
     "requestTimeoutSec": 30
   },
   "theme": {
-    "studioPrimaryHex": "#2DD4BF",
-    "studioVioletHex": "#A855F7",
-    "studioBackgroundHex": "#07060B"
+    "studioPrimaryHex": "#1ed760",
+    "studioVioletHex": "#1db954",
+    "studioBackgroundHex": "#121212"
   },
   "links": {
     "website": "https://cadenceplay.vercel.app",

@@ -104,17 +104,17 @@ export function StickyDeck({ onAnnounce }: { onAnnounce: (msg: string) => void }
           style={prefersReduced ? undefined : { scale: markScale, y: markY }}
           className="mb-5 flex flex-col items-center gap-2.5"
         >
-          <div className="drop-shadow-[0_0_28px_rgba(168,85,247,0.55)]">
+          <div className="drop-shadow-[0_0_28px_rgba(29, 185, 84,0.55)]">
             <CadenceLogo size={54} />
           </div>
-          <span className="text-[14px] font-semibold text-[#c084fc]">Cadence Music</span>
+          <span className="text-[14px] font-semibold text-[#1ed760]">Cadence Music</span>
         </motion.div>
 
-        <h2 className="text-[clamp(32px,5vw,52px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-[#f8f7fc]">
+        <h2 className="text-[clamp(32px,5vw,52px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal inView lines={[{ text: 'Fresh ways to' }, { text: 'discover music', accent: true }]} />
         </h2>
         <BlurFade>
-          <p className="mt-3.5 text-[17px] text-[#a7a3b8]">
+          <p className="mt-3.5 text-[17px] text-[#b3b3b3]">
             Made for how you actually listen.
           </p>
         </BlurFade>

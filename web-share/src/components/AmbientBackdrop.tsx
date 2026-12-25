@@ -8,48 +8,48 @@ interface MoodPreset {
 
 const SECTION_MOODS: Record<string, MoodPreset> = {
   top: {
-    primary: 'rgba(168, 85, 247, 0.16)',
-    secondary: 'rgba(45, 212, 191, 0.09)',
+    primary: 'rgba(29, 185, 84, 0.16)',
+    secondary: 'rgba(30, 215, 96, 0.09)',
   },
   showcase: {
-    primary: 'rgba(168, 85, 247, 0.14)',
-    secondary: 'rgba(91, 43, 224, 0.11)',
+    primary: 'rgba(29, 185, 84, 0.14)',
+    secondary: 'rgba(22, 101, 52, 0.11)',
   },
   features: {
-    primary: 'rgba(201, 59, 11, 0.12)',
-    secondary: 'rgba(168, 85, 247, 0.10)',
+    primary: 'rgba(29, 185, 84, 0.12)',
+    secondary: 'rgba(29, 185, 84, 0.10)',
   },
   bento: {
-    primary: 'rgba(45, 212, 191, 0.09)',
-    secondary: 'rgba(168, 85, 247, 0.10)',
+    primary: 'rgba(30, 215, 96, 0.09)',
+    secondary: 'rgba(29, 185, 84, 0.10)',
   },
   highlights: {
-    primary: 'rgba(91, 43, 224, 0.18)',
-    secondary: 'rgba(192, 132, 252, 0.11)',
+    primary: 'rgba(22, 101, 52, 0.18)',
+    secondary: 'rgba(30, 215, 96, 0.11)',
   },
   'studio-deck': {
-    primary: 'rgba(168, 85, 247, 0.16)',
-    secondary: 'rgba(45, 212, 191, 0.11)',
+    primary: 'rgba(29, 185, 84, 0.16)',
+    secondary: 'rgba(30, 215, 96, 0.11)',
   },
   'how-it-works': {
-    primary: 'rgba(45, 212, 191, 0.11)',
-    secondary: 'rgba(168, 85, 247, 0.08)',
+    primary: 'rgba(30, 215, 96, 0.11)',
+    secondary: 'rgba(29, 185, 84, 0.08)',
   },
   releases: {
-    primary: 'rgba(192, 132, 252, 0.13)',
-    secondary: 'rgba(14, 165, 233, 0.08)',
+    primary: 'rgba(30, 215, 96, 0.13)',
+    secondary: 'rgba(30, 215, 96, 0.08)',
   },
   release: {
-    primary: 'rgba(168, 85, 247, 0.17)',
-    secondary: 'rgba(45, 212, 191, 0.09)',
+    primary: 'rgba(29, 185, 84, 0.17)',
+    secondary: 'rgba(30, 215, 96, 0.09)',
   },
   roadmap: {
-    primary: 'rgba(91, 43, 224, 0.12)',
-    secondary: 'rgba(45, 212, 191, 0.08)',
+    primary: 'rgba(22, 101, 52, 0.12)',
+    secondary: 'rgba(30, 215, 96, 0.08)',
   },
   faq: {
-    primary: 'rgba(91, 43, 224, 0.10)',
-    secondary: 'rgba(45, 212, 191, 0.06)',
+    primary: 'rgba(22, 101, 52, 0.10)',
+    secondary: 'rgba(30, 215, 96, 0.06)',
   },
 };
 

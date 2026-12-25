@@ -32,7 +32,7 @@ export function BorderBeam({ className = '', durationSeconds = 7 }: BorderBeamPr
         style={{
           ...style,
           background:
-            'conic-gradient(from 0deg, transparent 0deg, transparent 255deg, rgba(168,85,247,0.88) 295deg, rgba(192,132,252,0.96) 325deg, rgba(45,212,191,0.92) 348deg, transparent 360deg)',
+            'conic-gradient(from 0deg, transparent 0deg, transparent 255deg, rgba(29, 185, 84,0.88) 295deg, rgba(30, 215, 96,0.96) 325deg, rgba(30, 215, 96,0.92) 348deg, transparent 360deg)',
         }}
       />
     </div>

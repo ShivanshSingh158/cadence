@@ -59,7 +59,7 @@ export function MaskReveal({
                 line.accent
                   ? {
                       backgroundImage:
-                        'linear-gradient(95deg, #f8f7fc 0%, #c084fc 44%, #2dd4bf 100%)',
+                        'linear-gradient(95deg, #ffffff 0%, #1ed760 44%, #1ed760 100%)',
                       WebkitBackgroundClip: 'text',
                       backgroundClip: 'text',
                       color: 'transparent',

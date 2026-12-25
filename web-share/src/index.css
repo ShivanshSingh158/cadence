@@ -2,61 +2,61 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --color-base: #07060b;
-  --color-surface: #111018;
-  --color-elevated: #171521;
-  --color-raised: #221f30;
-  --color-ink: #f8f7fc;
-  --color-muted: #a7a3b8;
-  --color-accent: #2dd4bf;
-  --color-violet: #a855f7;
-  --color-lavender: #c084fc;
+  --color-base: #121212;
+  --color-surface: #181818;
+  --color-elevated: #242424;
+  --color-raised: #2a2a2a;
+  --color-ink: #ffffff;
+  --color-muted: #b3b3b3;
+  --color-accent: #1ed760;
+  --color-violet: #1db954;
+  --color-lavender: #1ed760;
 }
 
 :root {
   /* Single-hue Violet-Obsidian ramp (260°) */
-  --color-surface-base: #07060b;
-  --color-surface-strong: #111018;
-  --color-surface-elevated: #171521;
-  --color-surface-raised: #221f30;
-  --color-surface-header: rgba(7, 6, 11, 0.76);
-  --color-surface-header-stuck: rgba(7, 6, 11, 0.94);
-  --color-hairline: rgba(196, 181, 253, 0.14);
-  --color-hairline-subtle: rgba(196, 181, 253, 0.08);
-  --color-hover-overlay: rgba(196, 181, 253, 0.09);
+  --color-surface-base: #121212;
+  --color-surface-strong: #181818;
+  --color-surface-elevated: #242424;
+  --color-surface-raised: #2a2a2a;
+  --color-surface-header: rgba(18, 18, 18, 0.76);
+  --color-surface-header-stuck: rgba(18, 18, 18, 0.94);
+  --color-hairline: rgba(255, 255, 255, 0.14);
+  --color-hairline-subtle: rgba(255, 255, 255, 0.08);
+  --color-hover-overlay: rgba(255, 255, 255, 0.09);
 
   /* Text & Brand Accents (Electric Violet + Cyan-Mint — zero Spotify green) */
-  --color-text-primary: #f8f7fc;
-  --color-text-muted: #a7a3b8;
-  --color-text-secondary: #2dd4bf;
-  --color-on-accent: #041614;
-  --color-brand-violet: #a855f7;
-  --color-brand-lavender: #c084fc;
-  --color-brand-mint: #2dd4bf;
-  --color-brand-glow: rgba(168, 85, 247, 0.30);
-  --color-accent-glow: rgba(45, 212, 191, 0.16);
-  --accent-gradient: linear-gradient(90deg, #a855f7 0%, #c084fc 48%, #2dd4bf 100%);
+  --color-text-primary: #ffffff;
+  --color-text-muted: #b3b3b3;
+  --color-text-secondary: #1ed760;
+  --color-on-accent: #000000;
+  --color-brand-violet: #1db954;
+  --color-brand-lavender: #1ed760;
+  --color-brand-mint: #1ed760;
+  --color-brand-glow: rgba(29, 185, 84, 0.30);
+  --color-accent-glow: rgba(30, 215, 96, 0.16);
+  --accent-gradient: linear-gradient(90deg, #1db954 0%, #1ed760 48%, #1ed760 100%);
 
   /* Tinted elevation shadows */
-  --shadow-neutral: 0 24px 56px rgba(24, 16, 48, 0.56);
-  --shadow-violet: 0 26px 60px rgba(91, 43, 224, 0.34);
-  --shadow-emerald: 0 26px 60px rgba(13, 118, 110, 0.30);
-  --shadow-orange: 0 26px 60px rgba(201, 59, 11, 0.30);
-  --shadow-magenta: 0 26px 60px rgba(173, 12, 118, 0.28);
+  --shadow-neutral: 0 24px 56px rgba(0, 0, 0, 0.56);
+  --shadow-violet: 0 26px 60px rgba(22, 101, 52, 0.34);
+  --shadow-emerald: 0 26px 60px rgba(20, 83, 45, 0.30);
+  --shadow-orange: 0 26px 60px rgba(29, 185, 84, 0.30);
+  --shadow-magenta: 0 26px 60px rgba(20, 83, 45, 0.28);
 
   /* Vibrant Editorial Sticky Deck Bands */
   --band-orange-from: #c93b0b;
   --band-orange-to: #e45a25;
-  --band-green-from: #0f766e;
-  --band-green-to: #14b8a6;
-  --band-violet-from: #5b2be0;
+  --band-green-from: #14532d;
+  --band-green-to: #1db954;
+  --band-violet-from: #166534;
   --band-violet-to: #7a52f5;
   --band-magenta-from: #a10b6e;
   --band-magenta-to: #d71e8f;
-  --band-emerald-from: #0c4a6e;
+  --band-emerald-from: #14532d;
   --band-emerald-to: #0d9488;
   --band-electric-from: #3b0be8;
-  --band-electric-to: #5b2be0;
+  --band-electric-to: #166534;
 
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -335,9 +335,9 @@
 .footer-arch-wordmark {
   background: linear-gradient(
     180deg,
-    rgba(192, 132, 252, 0.16) 0%,
-    rgba(168, 85, 247, 0.08) 50%,
-    rgba(45, 212, 191, 0.02) 100%
+    rgba(30, 215, 96, 0.16) 0%,
+    rgba(29, 185, 84, 0.08) 50%,
+    rgba(30, 215, 96, 0.02) 100%
   );
   -webkit-background-clip: text;
   background-clip: text;

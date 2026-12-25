@@ -31,7 +31,7 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
       className="mx-auto max-w-[1160px] px-5 py-24 sm:px-6"
     >
       <div className="mx-auto mb-16 max-w-[640px] text-center">
-        <h2 className="text-[clamp(30px,4.6vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#f8f7fc]">
+        <h2 className="text-[clamp(30px,4.6vw,48px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
             lines={[
@@ -46,10 +46,10 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
         {/* Desktop horizontal scroll-lit Violet→Cyan-Mint timeline connector */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 top-[14px] hidden h-[2px] bg-[rgba(196,181,253,0.12)] md:block"
+          className="pointer-events-none absolute left-0 right-0 top-[14px] hidden h-[2px] bg-[rgba(255, 255, 255,0.12)] md:block"
         >
           <motion.div
-            className="h-full origin-left bg-gradient-to-r from-[#a855f7] via-[#c084fc] to-[#2dd4bf]"
+            className="h-full origin-left bg-gradient-to-r from-[#1db954] via-[#1ed760] to-[#1ed760]"
             style={prefersReduced ? { scaleX: 1 } : { scaleX: lineScale }}
           />
         </div>
@@ -57,10 +57,10 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
         {/* Mobile vertical scroll-lit Violet→Cyan-Mint timeline connector */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-4 left-[13px] top-4 w-[2px] bg-[rgba(196,181,253,0.12)] md:hidden"
+          className="pointer-events-none absolute bottom-4 left-[13px] top-4 w-[2px] bg-[rgba(255, 255, 255,0.12)] md:hidden"
         >
           <motion.div
-            className="h-full w-full origin-top bg-gradient-to-b from-[#a855f7] via-[#c084fc] to-[#2dd4bf]"
+            className="h-full w-full origin-top bg-gradient-to-b from-[#1db954] via-[#1ed760] to-[#1ed760]"
             style={prefersReduced ? { scaleY: 1 } : { scaleY: lineScale }}
           />
         </div>
@@ -73,17 +73,17 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
                 <article className="group relative flex h-full flex-col gap-3.5 pl-11 md:pl-0 md:pt-12">
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(45,212,191,0.5)] bg-[#0d0c16] text-[11px] font-bold text-[#2dd4bf] tabular-slashed shadow-[0_0_20px_rgba(45,212,191,0.28)] md:top-0"
+                    className="absolute left-0 top-1 flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(30, 215, 96,0.5)] bg-[#181818] text-[11px] font-bold text-[#1ed760] tabular-slashed shadow-[0_0_20px_rgba(30, 215, 96,0.28)] md:top-0"
                   >
                     {idx + 1}
                   </span>
 
                   <Icon3D name={meta.icon3d} fallback={meta.fallback} size={76} className="mb-1" />
 
-                  <h3 className="text-[21px] font-bold tracking-[-0.02em] text-[#f8f7fc] transition-colors group-hover:text-[#2dd4bf]">
+                  <h3 className="text-[21px] font-bold tracking-[-0.02em] text-[#ffffff] transition-colors group-hover:text-[#1ed760]">
                     {step.title}
                   </h3>
-                  <p className="text-[15px] leading-[1.55] text-[#a7a3b8]">{step.body}</p>
+                  <p className="text-[15px] leading-[1.55] text-[#b3b3b3]">{step.body}</p>
                 </article>
               </BlurFade>
             );
@@ -95,7 +95,7 @@ export function HowItWorks({ onNavigate }: { onNavigate: (href: string) => void 
         <AppLink
           href="/download"
           onNavigate={onNavigate}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-semibold text-[#2dd4bf] transition-colors hover:bg-[rgba(45,212,191,0.1)]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-semibold text-[#1ed760] transition-colors hover:bg-[rgba(30, 215, 96,0.1)]"
         >
           <span>Open download hub and checksum</span>
           <ArrowRight size={15} strokeWidth={2.2} aria-hidden="true" />
