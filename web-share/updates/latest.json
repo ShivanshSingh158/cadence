@@ -1,13 +1,13 @@
 {
   "latestVersionName": "1.4.28",
   "latestVersionCode": 189,
-  "minSupportedVersionCode": 189,
-  "forceUpdate": true,
+  "minSupportedVersionCode": 1,
+  "forceUpdate": false,
   "releaseDate": "2026-12-26",
   "sizeMb": "40.2",
   "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.28/cadence-music-v1.4.28-v123.apk",
   "sha256": "bb7e866060c0695887179fc093951770bca03aa5354e84e3b2c34d93f7d08d66",
-  "title": "Update required",
+  "title": "New update available",
   "message": "Update to Cadence Music v1.4.28 for persistent Spotify playlists, the dedicated Your Episodes screen, shared podcast episode sheets, smooth 1:1 draggable menus, accurate JioSaavn track matching, and fixed Repeat Mode.",
   "changelog": [
     {
