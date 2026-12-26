@@ -180,8 +180,55 @@
   transform: translateX(110%);
 }
 
+/* 3D card flip helpers */
+.perspective-stage {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Border Beam animation */
+@keyframes border-beam-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.border-beam-spinner {
+  animation: border-beam-rotate var(--beam-duration, 7s) linear infinite;
+}
+
+/* Subtle colossal footer arch wordmark */
+.footer-arch-wordmark {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 215, 96, 0.16) 0%,
+    rgba(29, 185, 84, 0.08) 50%,
+    rgba(30, 215, 96, 0.02) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  user-select: none;
+}
+
 /* Motion preferences */
 @media (prefers-reduced-motion: reduce) {
+  .border-beam-spinner,
   .admin-shimmer,
   .live-pulse {
     animation: none !important;

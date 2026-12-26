@@ -11,16 +11,20 @@ interface MaskRevealProps {
   className?: string;
   inView?: boolean;
   delay?: number;
+  gradientAccent?: boolean;
 }
 
 /**
- * Clean split-line heading reveal using solid brand ink (zero gradient text).
+ * Clean split-line heading reveal.
+ * Defaults to solid brand ink (keeps Hero unchanged); opt-in gradientAccent restores
+ * the original white→lavender→green heading gradient where requested.
  */
 export function MaskReveal({
   lines,
   className = '',
   inView = false,
   delay = 0,
+  gradientAccent = false,
 }: MaskRevealProps) {
   const { prefersReduced } = useMotionPlayback();
 
@@ -53,7 +57,24 @@ export function MaskReveal({
                       ease: [0.22, 1, 0.36, 1],
                     }
               }
-              className={`block ${line.accent ? 'text-[#c084fc]' : ''}`}
+              className={`block ${
+                line.accent
+                  ? gradientAccent
+                    ? 'bg-clip-text text-transparent'
+                    : 'text-[#c084fc]'
+                  : ''
+              }`}
+              style={
+                line.accent && gradientAccent
+                  ? {
+                      backgroundImage:
+                        'linear-gradient(95deg, #f8f7fc 0%, #c084fc 52%, #1ed760 100%)',
+                      WebkitBackgroundClip: 'text',
+                      backgroundClip: 'text',
+                      color: 'transparent',
+                    }
+                  : undefined
+              }
             >
               {line.text}
             </motion.span>
