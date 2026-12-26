@@ -1,49 +1,48 @@
 {
-  "latestVersionName": "1.4.33",
-  "latestVersionCode": 194,
+  "latestVersionName": "1.4.34",
+  "latestVersionCode": 195,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-27",
   "sizeMb": "40.3",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/cadence-music-v1.4.33-arm64.apk",
-  "sha256": "e12facb45efc2f2aed78c1a50367bb52a71cfdd192a9cf2a2db0b2b17a2a8e39",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.34/cadence-music-v1.4.34-arm64.apk",
+  "sha256": "3e1928f4dd3b199c3ace0939a5446617983960dbedb589782be14e3d8ff27533",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.33 for the critical database migration hotfix plus the redesigned YouTube-first Podcasts feed, adaptive ABR video engine, Voice Clarity DSP, storyboard scrub previews, private SponsorBlock, and End of chapter sleep timer.",
+  "message": "Update to Cadence Music v1.4.34 for the true Spotify-style transparent bottom navigation bar and the restored YouTube Music Podcasts feed algorithm.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Hotfix: registered Room MIGRATION_54_55 in Hilt AppModule so v1.4.31/v1.4.32 users upgrade cleanly with zero data loss",
-        "Redesigned Podcasts tab: YouTube-first UULF RSS feed, instant Room cache, filter chips, and 'You're all caught up' ending",
-        "Adaptive ABR video engine with faster high-quality startup, H.264 retries, and Wi-Fi-aware inline previews",
-        "Playing Episode polish: tappable Auto quality pill in video mode, unclipped 2-line title, and Chapters/Transcript shortcut",
-        "Includes 9.2 MB delta patch from v1.4.31 and 9.0 MB patch from v1.4.32 (40.3 MB arm64 APK fallback)"
+        "True Spotify-style transparent bottom nav floating over the smooth gradient fade (removed solid black bar & Android 3-button gray scrim)",
+        "Restored the original v1.4.31 Podcasts feed algorithm (YT Music Podcasts chip, continuations, personalized seeds & endless discovery — zero music video clutter)",
+        "Keeps all v1.4.33 upgrades: MIGRATION_54_55 safety, adaptive ABR video engine, Storyboard scrub previews, private SponsorBlock, and End of chapter sleep timer",
+        "Includes 9.2 MB delta patch from v1.4.33 and 9.2 MB patch from v1.4.31 (40.3 MB arm64 APK fallback)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/cadence-music-v1.4.33-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.34/cadence-music-v1.4.34-arm64.apk",
       "sizeMb": "40.3",
-      "sha256": "e12facb45efc2f2aed78c1a50367bb52a71cfdd192a9cf2a2db0b2b17a2a8e39"
+      "sha256": "3e1928f4dd3b199c3ace0939a5446617983960dbedb589782be14e3d8ff27533"
     }
   },
   "patches": [
     {
+      "baseVersionCode": 194,
+      "baseSha256": "e12facb45efc2f2aed78c1a50367bb52a71cfdd192a9cf2a2db0b2b17a2a8e39",
+      "abi": "arm64-v8a",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.34/patch-194-to-195-arm64.cadpat",
+      "sizeMb": "9.2",
+      "sha256": "691f8d64993224094946978e273bf0424ce86bcdc9bdbe803b9fca8e58167620"
+    },
+    {
       "baseVersionCode": 192,
       "baseSha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/patch-192-to-194-arm64.cadpat",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.34/patch-192-to-195-arm64.cadpat",
       "sizeMb": "9.2",
-      "sha256": "8991fd4df44f78de8133e1070e4f6a96252fbee6820aa3c8dd69dcbdc4deec18"
-    },
-    {
-      "baseVersionCode": 193,
-      "baseSha256": "1fe5600f54a658fb3f7fee879f8d72e6025accb01eaef0b6b58eb9684f2c18b7",
-      "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/patch-193-to-194-arm64.cadpat",
-      "sizeMb": "9.0",
-      "sha256": "56933eb371a17ac96ecd3137f1e60ce9fe199f4c963ff9dde6c17fb19e410298"
+      "sha256": "07728b559826235ed351415c86e72d972841acbec033af6fc2bf0b12eb85eabb"
     }
   ]
 }
