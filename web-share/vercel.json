@@ -38,7 +38,11 @@
     },
     {
       "source": "/admin",
-      "destination": "/admin.html"
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin.html",
+      "destination": "/index.html"
     },
     {
       "source": "/download",

@@ -42,6 +42,9 @@ const PRIVATE_IP_RE =
   /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g;
 
 function redactUrl(raw) {
+  if (/\?\[REDACTED\]?$/.test(raw)) {
+    return raw;
+  }
   try {
     const u = new URL(raw);
     const host = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u.hostname)

@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
@@ -23,7 +23,6 @@ function copySharedAssets(): Plugin {
     ['app.js', 'app.js'],
     ['icon.svg', 'icon.svg'],
     ['404.html', '404.html'],
-    ['admin.html', 'admin.html'],
   ] as const;
 
   return {

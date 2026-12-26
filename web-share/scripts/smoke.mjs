@@ -126,10 +126,12 @@ const dirty =
   'email=alice@example.com path=/storage/emulated/0/Music/private.mp3 ' +
   'https://rr1---sn.googlevideo.com/videoplayback?sig=TOPSECRET&pot=PASS123';
 const cleaned = diagCommon.redactString(dirty);
+const doubleCleaned = diagCommon.redactString(cleaned);
 for (const secret of ['SUPERSECRET', 'eyJhbGciOi', 'alice@example.com', 'private.mp3', 'TOPSECRET', 'PASS123']) {
   assert.ok(!cleaned.includes(secret), `SecretRedactor leaked: ${secret} in ${cleaned}`);
 }
 assert.ok(cleaned.includes('googlevideo.com'), 'Must preserve failing host name');
+assert.ok(!doubleCleaned.includes('?[REDACTED]]'), `Double redaction must not duplicate closing bracket: ${doubleCleaned}`);
 
 const invalidRep = diagCommon.validateAndSanitizeReport({ kind: 'BAD', severity: 'FATAL', category: 'CRASH' });
 assert.ok(invalidRep.error, 'Invalid kind must be rejected');
@@ -193,8 +195,26 @@ await adminHandler(
 );
 assert.equal(adminWrong.statusCode, 401, 'api/admin-reports.js must reject wrong token with 401');
 
-// 11. Verify admin.html exists in dist after build
-assert.ok(fs.existsSync(path.join(root, 'dist/admin.html')), 'dist/admin.html must be copied by vite build');
+// 11. Verify SPA /admin route rewrite, noindex/no-store headers, and lazy AdminPage chunk
+const vercelCfg = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+const adminRewrite = vercelCfg.rewrites.find((r) => r.source === '/admin');
+assert.ok(adminRewrite && adminRewrite.destination === '/index.html', '/admin must rewrite to /index.html');
+const adminHeaders = vercelCfg.headers.find((h) => String(h.source).includes('admin'));
+assert.ok(adminHeaders, 'vercel.json must keep dedicated /admin headers');
+assert.ok(
+  adminHeaders.headers.some((h) => h.key === 'X-Robots-Tag' && h.value.includes('noindex')),
+  '/admin must send X-Robots-Tag: noindex',
+);
+assert.ok(
+  adminHeaders.headers.some((h) => h.key === 'Cache-Control' && h.value.includes('no-store')),
+  '/admin must send Cache-Control: no-store',
+);
+assert.ok(fs.existsSync(path.join(root, 'dist/index.html')), 'dist/index.html must exist after build');
+const distAssets = fs.readdirSync(path.join(root, 'dist/assets'));
+assert.ok(
+  distAssets.some((f) => /^AdminPage-.*\.js$/.test(f)),
+  'Vite build must emit a separate lazy AdminPage-*.js chunk',
+);
 
 console.log('ALL SMOKE CHECKS PASSED');
 

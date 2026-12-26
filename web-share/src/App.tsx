@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { Suspense, lazy, useCallback, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { MotionPlaybackProvider } from './context/MotionPlaybackContext';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
@@ -19,6 +19,10 @@ import { VerifyPage } from './pages/VerifyPage';
 import { useReleaseManifest } from './hooks/useReleaseManifest';
 import { useRoute } from './hooks/useRoute';
 
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+
 function AppContent() {
   const { release, status } = useReleaseManifest();
   const { route, navigate } = useRoute();
@@ -28,6 +32,26 @@ function AppContent() {
     setLiveMessage('');
     window.setTimeout(() => setLiveMessage(msg), 20);
   }, []);
+
+  if (route === '/admin') {
+    return (
+      <MotionPlaybackProvider onAnnounce={announce}>
+        <div role="status" aria-live="polite" className="sr-only">
+          {liveMessage}
+        </div>
+        <AmbientBackdrop />
+        <Suspense
+          fallback={
+            <div className="flex min-h-[100svh] items-center justify-center">
+              <div className="h-9 w-9 animate-spin rounded-full border-2 border-[rgba(196,181,253,0.18)] border-t-[#1ed760]" />
+            </div>
+          }
+        >
+          <AdminPage onNavigate={navigate} onAnnounce={announce} />
+        </Suspense>
+      </MotionPlaybackProvider>
+    );
+  }
 
   return (
     <MotionPlaybackProvider onAnnounce={announce}>

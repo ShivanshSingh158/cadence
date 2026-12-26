@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --color-base: #09080e;
   --color-surface: #111018;
   --color-elevated: #171521;
@@ -99,6 +100,46 @@
 
 .tabular-slashed {
   font-variant-numeric: slashed-zero tabular-nums;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: slashed-zero tabular-nums;
+}
+
+@keyframes admin-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.admin-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 20%,
+    rgba(192, 132, 252, 0.1) 50%,
+    rgba(255, 255, 255, 0.03) 80%
+  );
+  background-size: 200% 100%;
+  animation: admin-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.35);
+  }
+}
+
+.live-pulse {
+  animation: live-pulse 2s ease-in-out infinite;
 }
 
 .pull-quote {
@@ -361,6 +402,8 @@
     display: none;
   }
   .border-beam-spinner,
+  .admin-shimmer,
+  .live-pulse,
   .eq-bar-1,
   .eq-bar-2,
   .eq-bar-3,

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLenis } from 'lenis/react';
 
-export type AppRoute = '/' | '/download' | '/changelog' | '/verify';
+export type AppRoute = '/' | '/download' | '/changelog' | '/verify' | '/admin';
 
 function normalizePath(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/download') return '/download';
   if (clean === '/changelog') return '/changelog';
   if (clean === '/verify') return '/verify';
+  if (clean === '/admin' || clean === '/admin.html') return '/admin';
   return '/';
 }
 
@@ -18,7 +19,13 @@ export function isAppRouteHref(href: string): boolean {
   }
   const [pathOnly] = href.split('#');
   const clean = pathOnly.replace(/\/+$/, '') || '/';
-  return clean === '/' || clean === '/download' || clean === '/changelog' || clean === '/verify';
+  return (
+    clean === '/' ||
+    clean === '/download' ||
+    clean === '/changelog' ||
+    clean === '/verify' ||
+    clean === '/admin'
+  );
 }
 
 export function useRoute() {

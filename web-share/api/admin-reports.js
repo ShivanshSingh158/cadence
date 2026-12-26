@@ -109,18 +109,47 @@ module.exports = async (req, res) => {
       if (q) {
         filters.push(`title=ilike.*${encodeURIComponent(q.replace(/[%*]/g, ''))}*`);
       }
+      const buildType = String(query.buildType || '').trim().toLowerCase();
       const sort = query.sort === 'count' ? 'occurrence_count.desc,last_seen_at.desc' : 'last_seen_at.desc';
       const limit = Math.min(Math.max(Number(query.limit || 50) || 50, 1), 100);
       const filterStr = filters.length ? `${filters.join('&')}&` : '';
 
-      const issuesResp = await supaFetch(
-        `/rest/v1/diagnostic_issues?${filterStr}order=${sort}&limit=${limit}`,
-      );
+      const [issuesResp, latestBuildsResp] = await Promise.all([
+        supaFetch(`/rest/v1/diagnostic_issues?${filterStr}order=${sort}&limit=${limit}`),
+        supaFetch(
+          '/rest/v1/diagnostic_reports?select=fingerprint,build_type,version_name,created_at&order=created_at.desc&limit=500',
+        ),
+      ]);
       if (!issuesResp.ok) {
         res.status(502).json({ error: 'Failed to load issues' });
         return;
       }
-      const issues = await issuesResp.json();
+      const rawIssues = await issuesResp.json();
+      const metaByFp = new Map();
+      const buildRows = latestBuildsResp.ok ? await latestBuildsResp.json() : [];
+      for (const br of buildRows) {
+        if (!metaByFp.has(br.fingerprint)) {
+          metaByFp.set(br.fingerprint, {
+            build_type: br.build_type || 'release',
+            version_name: br.version_name || null,
+          });
+        }
+      }
+      const enrichedIssues = rawIssues
+        .map((it) => {
+          const meta = metaByFp.get(it.fingerprint);
+          return {
+            ...it,
+            build_type: meta?.build_type || 'release',
+            version_name: meta?.version_name || null,
+          };
+        })
+        .filter((it) =>
+          buildType === 'release' || buildType === 'debug'
+            ? String(it.build_type).toLowerCase() === buildType
+            : true,
+        );
+      const issues = enrichedIssues;
 
       const allOpenResp = await supaFetch(
         '/rest/v1/diagnostic_issues?select=status,severity,category,affected_installs,last_seen_at&limit=500',
