@@ -1,8 +1,8 @@
 {
   "latestVersionName": "1.4.29",
   "latestVersionCode": 190,
-  "minSupportedVersionCode": 186,
-  "forceUpdate": false,
+  "minSupportedVersionCode": 190,
+  "forceUpdate": true,
   "releaseDate": "2026-12-26",
   "sizeMb": "40.3",
   "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.29/cadence-music-v1.4.29-arm64.apk",
