@@ -47,6 +47,14 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'motion-vendor': ['motion', 'lenis', 'lucide-react'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

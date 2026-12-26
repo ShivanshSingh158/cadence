@@ -19,7 +19,7 @@ import { VerifyPage } from './pages/VerifyPage';
 import { useReleaseManifest } from './hooks/useReleaseManifest';
 import { useRoute } from './hooks/useRoute';
 
-export default function App() {
+function AppContent() {
   const { release, status } = useReleaseManifest();
   const { route, navigate } = useRoute();
   const [liveMessage, setLiveMessage] = useState('');
@@ -30,19 +30,17 @@ export default function App() {
   }, []);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <MotionPlaybackProvider onAnnounce={announce}>
-        <SmoothScrollProvider>
-          <a href="#main-heading" className="skip-link">
-            Skip to main content
-          </a>
+    <MotionPlaybackProvider onAnnounce={announce}>
+      <a href="#main-heading" className="skip-link">
+        Skip to main content
+      </a>
 
-          <div role="status" aria-live="polite" className="sr-only">
-            {liveMessage}
-          </div>
+      <div role="status" aria-live="polite" className="sr-only">
+        {liveMessage}
+      </div>
 
-          <AmbientBackdrop />
-          <ScrollProgressHeader route={route} onNavigate={navigate} />
+      <AmbientBackdrop />
+      <ScrollProgressHeader route={route} onNavigate={navigate} />
 
           <main>
             <AnimatePresence mode="wait">
@@ -58,7 +56,7 @@ export default function App() {
                   <PhoneMarquee />
                   <StickyDeck onAnnounce={announce} />
                   <MomentsBand />
-                  <StudioDeckSection release={release} />
+                  <StudioDeckSection release={release} onNavigate={navigate} />
                   <CapabilitiesAndOrb />
                   <ReleaseCenterpiece
                     release={release}
@@ -117,9 +115,17 @@ export default function App() {
 
           {route === '/' && <FloatingMiniPlayerDock />}
 
-          <SiteFooter onNavigate={navigate} />
-        </SmoothScrollProvider>
-      </MotionPlaybackProvider>
+      <SiteFooter onNavigate={navigate} />
+    </MotionPlaybackProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <SmoothScrollProvider>
+        <AppContent />
+      </SmoothScrollProvider>
     </MotionConfig>
   );
 }

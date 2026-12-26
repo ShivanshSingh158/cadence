@@ -6,6 +6,7 @@ export interface ReleaseManifest {
   releaseDate: string;
   sizeMb: string;
   apkUrl: string;
+  universalApkUrl?: string;
   sha256?: string;
   title?: string;
   message: string;
@@ -13,24 +14,24 @@ export interface ReleaseManifest {
 }
 
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  latestVersionName: '1.4.27',
-  latestVersionCode: 188,
-  minSupportedVersionCode: 188,
-  forceUpdate: true,
-  releaseDate: '2026-12-25',
+  latestVersionName: '1.4.28',
+  latestVersionCode: 189,
+  minSupportedVersionCode: 1,
+  forceUpdate: false,
+  releaseDate: '2026-12-26',
   sizeMb: '40.2',
-  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.27/cadence-music-v1.4.27-v123.apk',
-  sha256: '2d1a332f6a036fbac1a1c50b326c5cc072aa4bacb3d21af38bcc8c7bfec98abc',
-  title: 'Update required',
+  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.28/cadence-music-v1.4.28-v123.apk',
+  sha256: 'bb7e866060c0695887179fc093951770bca03aa5354e84e3b2c34d93f7d08d66',
+  title: 'New update available',
   message:
-    'Fresh design updates, faster playback, and smoother switching between music, lyrics, and video podcasts.',
+    'Persistent Spotify playlists, dedicated Your Episodes screen, shared podcast episode sheets, smooth draggable menus, and fixed Repeat Mode.',
   changelog: [
     {
       title: "What's new",
       items: [
-        'Updated domain and automatic in-app update checks',
-        'Faster library sync and offline playlist saving',
-        'Cleaner mini player spacing and smoother bottom sheets',
+        'Fixed Spotify playlists, albums, and artists disappearing during YouTube Music sync',
+        'Added dedicated Your Episodes screen and shared podcast episode sheets',
+        'Upgraded bottom sheets, TrackMatcher accuracy, and Repeat Mode sync',
       ],
     },
   ],
@@ -387,15 +388,6 @@ export const ROADMAP_COLUMNS = [
     ],
   },
 ] as const;
-
-export const KARAOKE_SAMPLE = [
-  'Turn the static down tonight',
-  'City lights drift past the glass',
-  'Every chord sits warm and low',
-  'Stay inside the track a little longer',
-  'Nothing else interrupts the room',
-  'Let the chorus carry home',
-];
 
 export const RIBBON_ONE =
   'SOUND WITHOUT THE NOISE  —  NO ADS, EVER  —  OFFLINE READY  —  SYNCED LYRICS  —  VIDEO PODCASTS  —  ';

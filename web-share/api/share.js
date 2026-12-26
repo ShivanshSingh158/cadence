@@ -45,7 +45,9 @@ function parseTimestampMs(atParam, tParam) {
     }
   }
   const n = Number(tParam || '0');
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // Backward-compatible: treat values < 10_000 as seconds (legacy app builds), >= 10_000 as ms.
+  return n < 10_000 ? Math.floor(n * 1000) : Math.floor(n);
 }
 
 const MAX_ENCODED_D_CHARS = 32768;

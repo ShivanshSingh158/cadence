@@ -8,6 +8,7 @@ import {
   useSpring,
 } from 'motion/react';
 import { Menu, X } from 'lucide-react';
+import { useLenis } from 'lenis/react';
 import type { AppRoute } from '../hooks/useRoute';
 import { AppLink } from './AppLink';
 import { CadenceLogo } from './CadenceLogo';
@@ -33,6 +34,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
   const lastYRef = useRef(0);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const prefersReduced = useReducedMotion();
+  const lenis = useLenis();
 
   const { scrollY, scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -88,6 +90,17 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
   }, [route]);
 
   useEffect(() => {
+    if (menuOpen) {
+      lenis?.stop();
+    } else {
+      lenis?.start();
+    }
+    return () => {
+      lenis?.start();
+    };
+  }, [menuOpen, lenis]);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -107,7 +120,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
         className="fixed top-0 left-0 right-0 z-[130] h-[2.5px] origin-left pointer-events-none"
         style={{
           scaleX,
-          background: 'linear-gradient(90deg, #1db954 0%, #1ed760 48%, #1ed760 100%)',
+          background: 'linear-gradient(90deg, #a855f7 0%, #c084fc 48%, #1ed760 100%)',
         }}
       />
 
@@ -181,7 +194,31 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                 onClick={() => setMenuOpen((prev) => !prev)}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(255,255,255,0.16)] bg-[#111018]/90 text-[#ffffff] transition-colors hover:bg-[#171521] sm:h-10 sm:w-10 md:hidden"
               >
-                {menuOpen ? <X size={17} strokeWidth={2} /> : <Menu size={17} strokeWidth={2} />}
+                <AnimatePresence mode="wait" initial={false}>
+                  {menuOpen ? (
+                    <motion.span
+                      key="close"
+                      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, rotate: -45, scale: 0.8 }}
+                      animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, rotate: 45, scale: 0.8 }}
+                      transition={prefersReduced ? { duration: 0 } : { duration: 0.14 }}
+                      className="flex items-center justify-center"
+                    >
+                      <X size={17} strokeWidth={2} />
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="menu"
+                      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, rotate: 45, scale: 0.8 }}
+                      animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, rotate: -45, scale: 0.8 }}
+                      transition={prefersReduced ? { duration: 0 } : { duration: 0.14 }}
+                      className="flex items-center justify-center"
+                    >
+                      <Menu size={17} strokeWidth={2} />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
               </button>
             </div>
           </div>

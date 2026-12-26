@@ -1,31 +1,39 @@
-import { useEffect, type ReactNode } from 'react';
-import Lenis from 'lenis';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { ReactLenis, type LenisRef } from 'lenis/react';
+import { cancelFrame, frame } from 'motion/react';
+import 'lenis/dist/lenis.css';
 
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
+  const lenisRef = useRef<LenisRef>(null);
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) return;
-
-    const lenis = new Lenis({
-      lerp: 0.09,
-      smoothWheel: true,
-      syncTouch: false,
-    });
-
-    let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = requestAnimationFrame(raf);
+    const update = (data: { timestamp: number }) => {
+      lenisRef.current?.lenis?.raf(data.timestamp);
     };
-    rafId = requestAnimationFrame(raf);
+    frame.update(update, true);
+    return () => cancelFrame(update);
+  }, [prefersReduced]);
 
-    return () => {
-      cancelAnimationFrame(rafId);
-      lenis.destroy();
-    };
-  }, []);
+  if (prefersReduced) {
+    return <>{children}</>;
+  }
 
-  return <>{children}</>;
+  return (
+    <ReactLenis
+      root
+      ref={lenisRef}
+      options={{
+        autoRaf: false,
+        lerp: 0.09,
+        smoothWheel: true,
+        syncTouch: false,
+      }}
+    >
+      {children}
+    </ReactLenis>
+  );
 }

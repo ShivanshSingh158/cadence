@@ -29,8 +29,9 @@ function parseTimestampLabel(atParam, tParam) {
         : `${m}:${String(s).padStart(2, '0')}`;
     }
   }
-  const ms = Number(tParam || '0');
-  if (Number.isFinite(ms) && ms >= 5000) {
+  const rawT = Number(tParam || '0');
+  const ms = Number.isFinite(rawT) && rawT > 0 ? (rawT < 10_000 ? rawT * 1000 : rawT) : 0;
+  if (ms >= 5000) {
     const sec = Math.floor(ms / 1000);
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);

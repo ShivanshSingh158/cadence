@@ -9,8 +9,8 @@
   --color-ink: #ffffff;
   --color-muted: #b3b3b3;
   --color-accent: #1ed760;
-  --color-violet: #1db954;
-  --color-lavender: #1ed760;
+  --color-violet: #a855f7;
+  --color-lavender: #c084fc;
 }
 
 :root {
@@ -25,7 +25,7 @@
   --color-hairline-subtle: rgba(196, 181, 253, 0.06);
   --color-hover-overlay: rgba(255, 255, 255, 0.09);
 
-  /* Text & Brand Accents (Electric Violet + Cyan-Mint — zero Spotify green) */
+  /* Text & Brand Accents (Electric Violet + Lavender + Emerald) */
   --color-text-primary: #ffffff;
   --color-text-muted: #b3b3b3;
   --color-text-secondary: #1ed760;

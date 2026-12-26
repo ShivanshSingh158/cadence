@@ -65,9 +65,15 @@ export function FaqSection() {
                       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                       className="overflow-hidden"
                     >
-                      <p className="pb-6 pl-[34px] text-[15px] leading-[1.6] text-[#b3b3b3]">
+                      <motion.p
+                        initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        transition={prefersReduced ? { duration: 0 } : { duration: 0.2, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
+                        className="pb-6 pl-[34px] text-[15px] leading-[1.6] text-[#b3b3b3]"
+                      >
                         {item.a}
-                      </p>
+                      </motion.p>
                     </motion.div>
                   )}
                 </AnimatePresence>

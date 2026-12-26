@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLenis } from 'lenis/react';
 
 export type AppRoute = '/' | '/download' | '/changelog' | '/verify';
 
@@ -21,6 +22,7 @@ export function isAppRouteHref(href: string): boolean {
 }
 
 export function useRoute() {
+  const lenis = useLenis();
   const [route, setRoute] = useState<AppRoute>(() =>
     typeof window === 'undefined' ? '/' : normalizePath(window.location.pathname)
   );
@@ -33,27 +35,37 @@ export function useRoute() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const navigate = useCallback((href: string) => {
-    if (typeof window === 'undefined') return;
-    const [rawPath, hash] = href.split('#');
-    const nextRoute = normalizePath(rawPath || '/');
-    const currentFull = `${normalizePath(window.location.pathname)}${window.location.hash}`;
-    const targetFull = `${nextRoute}${hash ? `#${hash}` : ''}`;
+  const navigate = useCallback(
+    (href: string) => {
+      if (typeof window === 'undefined') return;
+      const [rawPath, hash] = href.split('#');
+      const nextRoute = normalizePath(rawPath || '/');
+      const currentFull = `${normalizePath(window.location.pathname)}${window.location.hash}`;
+      const targetFull = `${nextRoute}${hash ? `#${hash}` : ''}`;
 
-    if (currentFull !== targetFull) {
-      window.history.pushState({}, '', targetFull);
-    }
-    setRoute(nextRoute);
+      if (currentFull !== targetFull) {
+        window.history.pushState({}, '', targetFull);
+      }
+      setRoute(nextRoute);
 
-    if (hash) {
-      window.setTimeout(() => {
-        const el = document.getElementById(hash);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }
-  }, []);
+      if (hash) {
+        window.setTimeout(() => {
+          const el = document.getElementById(hash);
+          if (!el) return;
+          if (lenis) {
+            lenis.scrollTo(el, { offset: -88, duration: 0.85 });
+          } else {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 60);
+      } else if (lenis) {
+        lenis.scrollTo(0, { immediate: true });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [lenis]
+  );
 
   return { route, navigate };
 }
