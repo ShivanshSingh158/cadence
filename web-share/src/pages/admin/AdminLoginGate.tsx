@@ -10,7 +10,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { CadenceLogo } from '../../components/CadenceLogo';
-import { BorderBeam } from '../../components/ui/BorderBeam';
 import { MagneticButton } from '../../components/ui/MagneticButton';
 import { MaskReveal } from '../../components/ui/MaskReveal';
 import { BlurFade } from '../../components/ui/BlurFade';
@@ -79,7 +78,7 @@ export function AdminLoginGate({
       <button
         type="button"
         onClick={onBackHome}
-        className="fixed top-5 left-5 z-20 inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018]/80 px-4 text-[13.5px] font-semibold text-[#cfc8e0] backdrop-blur-xl transition-colors hover:border-[rgba(192,132,252,0.34)] hover:text-white"
+        className="fixed top-5 left-5 z-20 inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[rgba(196,181,253,0.16)] bg-[#111018] px-4 text-[13.5px] font-semibold text-[#cfc8e0] transition-colors hover:border-[rgba(192,132,252,0.34)] hover:text-white"
       >
         <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
         <span>Website</span>
@@ -89,25 +88,17 @@ export function AdminLoginGate({
         {/* Brand emblem + headline */}
         <div className="mb-8 flex flex-col items-center text-center">
           <motion.div
-            animate={prefersReduced ? undefined : { y: [0, -6, 0] }}
+            animate={prefersReduced ? undefined : { y: [0, -5, 0] }}
             transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-            className="mb-5 flex h-[68px] w-[68px] items-center justify-center rounded-2xl border border-[rgba(192,132,252,0.22)] bg-[#171521]/90 shadow-[0_18px_48px_rgba(168,85,247,0.28)]"
+            className="mb-4"
           >
-            <CadenceLogo size={38} variant="rim" />
+            <CadenceLogo size={48} variant="rim" />
           </motion.div>
-
-          <BlurFade delay={0.04}>
-            <div className="mb-2.5 inline-flex items-center gap-2 rounded-full border border-[rgba(192,132,252,0.22)] bg-[rgba(168,85,247,0.1)] px-3.5 py-1 text-[12px] font-semibold text-[#d8b4fe]">
-              <span className="live-pulse h-1.5 w-1.5 rounded-full bg-[#1ed760]" />
-              <span>Admin Studio</span>
-            </div>
-          </BlurFade>
 
           <h1 className="text-[clamp(30px,5vw,40px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
             <MaskReveal
               lines={[
                 { text: 'Cadence Admin' },
-                { text: 'Clear view of your app.', accent: true },
               ]}
             />
           </h1>
@@ -119,7 +110,7 @@ export function AdminLoginGate({
           </BlurFade>
         </div>
 
-        {/* Glass sign-in card with traveling BorderBeam + shake on wrong passkey */}
+        {/* Sign-in card with shake on wrong passkey */}
         <motion.div
           key={shakeKey}
           initial={shakeKey > 0 && !prefersReduced ? { x: 0 } : false}
@@ -130,8 +121,7 @@ export function AdminLoginGate({
           }
           transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="film-grain relative overflow-hidden rounded-[22px] border border-[rgba(196,181,253,0.14)] bg-[#111018]/92 p-6 shadow-[0_30px_90px_rgba(0,0,0,0.68)] backdrop-blur-2xl sm:p-7">
-            <BorderBeam durationSeconds={8} />
+          <div className="relative overflow-hidden rounded-[22px] border border-[rgba(196,181,253,0.14)] bg-[#111018] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:p-7">
 
             <form onSubmit={handleSubmit} className="relative z-10 space-y-4">
               <div>
@@ -150,33 +140,33 @@ export function AdminLoginGate({
                     placeholder="Paste your passkey here"
                     autoComplete="off"
                     spellCheck={false}
-                    className="font-mono-code min-h-[48px] w-full rounded-xl border border-[rgba(196,181,253,0.16)] bg-[#09080e]/90 py-2.5 pr-22 pl-3.5 text-[13.5px] text-[#ffffff] placeholder-[#716b82] transition-colors focus:border-[rgba(30,215,96,0.58)]"
+                    className="font-mono-code min-h-[48px] w-full rounded-xl border border-[rgba(196,181,253,0.16)] bg-[#09080e]/90 py-2.5 pr-24 pl-3.5 text-[13.5px] text-[#ffffff] placeholder-[#9b96ad] transition-colors focus:border-[rgba(30,215,96,0.58)]"
                   />
-                  <div className="absolute right-2 flex items-center gap-1">
+                  <div className="absolute right-1.5 flex items-center gap-0.5">
                     <button
                       type="button"
                       onClick={handlePaste}
                       title="Paste from clipboard"
                       aria-label="Paste passkey from clipboard"
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                      className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                         pasteHint
                           ? 'bg-[rgba(30,215,96,0.18)] text-[#1ed760]'
                           : 'text-[#9ca3af] hover:bg-white/10 hover:text-white'
                       }`}
                     >
-                      <ClipboardPaste size={15} strokeWidth={2} aria-hidden="true" />
+                      <ClipboardPaste size={16} strokeWidth={2} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowToken((v) => !v)}
                       title={showToken ? 'Hide passkey' : 'Show passkey'}
                       aria-label={showToken ? 'Hide passkey' : 'Show passkey'}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9ca3af] transition-colors hover:bg-white/10 hover:text-white"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#9ca3af] transition-colors hover:bg-white/10 hover:text-white"
                     >
                       {showToken ? (
-                        <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
+                        <EyeOff size={16} strokeWidth={2} aria-hidden="true" />
                       ) : (
-                        <Eye size={15} strokeWidth={2} aria-hidden="true" />
+                        <Eye size={16} strokeWidth={2} aria-hidden="true" />
                       )}
                     </button>
                   </div>

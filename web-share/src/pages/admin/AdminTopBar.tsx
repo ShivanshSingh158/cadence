@@ -41,7 +41,7 @@ export function AdminTopBar({
   const prefersReduced = useReducedMotion();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[rgba(196,181,253,0.1)] bg-[#09080e]/82 backdrop-blur-2xl">
+    <header className="sticky top-0 z-40 border-b border-[rgba(196,181,253,0.12)] bg-[#09080e]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         {/* Brand */}
         <button
@@ -117,7 +117,7 @@ export function AdminTopBar({
             type="button"
             onClick={onToggleAutoRefresh}
             title="Toggle automatic refresh every 30 seconds"
-            className={`inline-flex min-h-[38px] items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${
+            className={`inline-flex min-h-[42px] items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${
               autoRefresh
                 ? 'border-[rgba(30,215,96,0.38)] bg-[rgba(30,215,96,0.1)] text-[#1ed760]'
                 : 'border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#9ca3af] hover:text-white'
@@ -137,7 +137,7 @@ export function AdminTopBar({
             disabled={loading}
             title="Refresh (R)"
             aria-label="Refresh reports"
-            className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#d4d0e0] transition-colors hover:border-[rgba(192,132,252,0.36)] hover:text-white disabled:opacity-60"
+            className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#d4d0e0] transition-colors hover:border-[rgba(192,132,252,0.36)] hover:text-white disabled:opacity-60"
           >
             <RefreshCw
               size={15}
@@ -151,7 +151,7 @@ export function AdminTopBar({
             type="button"
             onClick={onSignOut}
             title="Sign out"
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] px-3.5 text-[12.5px] font-semibold text-[#d4d0e0] transition-colors hover:border-[rgba(255,92,108,0.35)] hover:text-[#ff9aa4]"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] px-3.5 text-[12.5px] font-semibold text-[#d4d0e0] transition-colors hover:border-[rgba(255,92,108,0.35)] hover:text-[#ff9aa4]"
           >
             <LogOut size={14} strokeWidth={2.1} aria-hidden="true" />
             <span className="hidden sm:inline">Sign out</span>

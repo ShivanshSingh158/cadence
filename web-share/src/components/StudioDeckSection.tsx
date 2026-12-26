@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useMotionPlayback } from '../context/MotionPlaybackContext';
 import type { ReleaseManifest } from '../data/siteContent';
-import { BorderBeam } from './ui/BorderBeam';
 import { BlurFade } from './ui/BlurFade';
 import { MaskReveal } from './ui/MaskReveal';
 import { TiltCard } from './ui/TiltCard';
@@ -309,34 +308,30 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
       id="studio-deck"
       className="scroll-mt-24 mx-auto w-full max-w-[1160px] px-5 py-16 sm:px-6 sm:py-24"
     >
-      {/* Clean section heading */}
+      {/* Clean section heading (no kicker) */}
       <div className="mx-auto mb-10 max-w-[640px] text-center">
-        <BlurFade>
-          <p className="text-[13px] font-semibold text-[#c084fc]">Inside the app</p>
-        </BlurFade>
-        <h2 className="mt-2.5 text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
+        <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
           <MaskReveal
             inView
             lines={[
-              { text: 'Real screens.' },
-              { text: 'Zero fluff.', accent: true },
+              { text: 'Explore the Android app' },
             ]}
           />
         </h2>
         <BlurFade delay={0.08}>
           <p className="mt-3.5 text-[16px] leading-[1.58] text-[#b3b3b3]">
-            Six real views from Cadence Music on Android.
+            Six real views from Cadence Music, right out of the box.
           </p>
         </BlurFade>
       </div>
 
-      {/* Top horizontal pill switcher */}
+      {/* Top horizontal tab switcher */}
       <BlurFade delay={0.1}>
         <div className="mb-6 flex justify-center">
           <div
             role="tablist"
             aria-label="Cadence Music real screens"
-            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[rgba(255,255,255,0.12)] bg-[#111018]/85 p-1.5 backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {STUDIO_MODES.map((item, idx) => {
               const isActive = idx === activeIndex;
@@ -352,7 +347,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
                   tabIndex={isActive ? 0 : -1}
                   onClick={() => selectIndex(idx)}
                   onKeyDown={handleTabKeyDown}
-                  className={`relative flex min-h-[42px] shrink-0 items-center gap-2 overflow-hidden rounded-full px-4 text-[13.5px] font-semibold whitespace-nowrap transition-colors sm:px-5 ${
+                  className={`relative flex min-h-[44px] shrink-0 items-center gap-2 overflow-hidden rounded-full px-4 text-[13.5px] font-semibold whitespace-nowrap transition-colors sm:px-5 ${
                     isActive
                       ? 'text-[#ffffff]'
                       : 'text-[#b3b3b3] hover:text-[#ffffff]'
@@ -406,34 +401,9 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
           onMouseLeave={() => setHovered(false)}
           onFocusCapture={() => setFocused(true)}
           onBlurCapture={() => setFocused(false)}
-          className="relative overflow-hidden rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[#0d0c14]/92 backdrop-blur-xl"
-          style={{ boxShadow: '0 28px 80px rgba(0, 0, 0, 0.56)' }}
+          className="relative overflow-hidden rounded-[28px] border border-[rgba(196,181,253,0.14)] bg-[#111018]"
+          style={{ boxShadow: '0 28px 68px rgba(0, 0, 0, 0.56)' }}
         >
-          <BorderBeam durationSeconds={11} />
-
-          {/* Dynamic radial glow that shifts smoothly per tab */}
-          <motion.div
-            aria-hidden="true"
-            animate={{
-              opacity: 1,
-            }}
-            className="pointer-events-none absolute inset-0"
-          >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={active.id}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: prefersReduced ? 0 : 0.45 }}
-                className="absolute inset-0"
-                style={{
-                  background: `radial-gradient(circle at 74% 48%, ${active.glowA} 0%, transparent 48%), radial-gradient(circle at 58% 82%, ${active.glowB} 0%, transparent 46%)`,
-                }}
-              />
-            </AnimatePresence>
-          </motion.div>
-
           <div className="relative z-10 grid grid-cols-1 items-center gap-10 px-6 py-10 sm:px-10 sm:py-12 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12 lg:px-14 lg:py-14">
             {/* Left column: honest copy + 3 crisp facts + 1 real action */}
             <AnimatePresence mode="wait" custom={direction}>
@@ -443,27 +413,18 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
                 initial={
                   prefersReduced
                     ? { opacity: 1 }
-                    : { opacity: 0, x: direction * 18, filter: 'blur(4px)' }
+                    : { opacity: 0, x: direction * 18 }
                 }
-                animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+                animate={{ opacity: 1, x: 0 }}
                 exit={
                   prefersReduced
                     ? { opacity: 0 }
-                    : { opacity: 0, x: direction * -14, filter: 'blur(4px)' }
+                    : { opacity: 0, x: direction * -14 }
                 }
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 className="flex flex-col items-start"
               >
-                <div className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: active.accent }}>
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: active.accent }}
-                  />
-                  <span>{active.eyebrow}</span>
-                </div>
-
-                <h3 className="mt-3 text-[clamp(28px,3.8vw,42px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#ffffff]">
+                <h3 className="text-[clamp(28px,3.8vw,42px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#ffffff]">
                   {active.headline}
                 </h3>
 

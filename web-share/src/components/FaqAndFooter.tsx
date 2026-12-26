@@ -153,14 +153,30 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
         </div>
       </div>
 
-      {/* Subtle colossal faded CADENCE MUSIC arch wordmark */}
+      {/* Subtle colossal decorative CADENCE MUSIC wordmark */}
       <div
         aria-hidden="true"
         className="pointer-events-none mt-8 flex w-full items-end justify-center overflow-hidden pb-2"
       >
-        <span className="footer-arch-wordmark whitespace-nowrap text-[clamp(44px,12.2vw,176px)] font-extrabold leading-[0.82] tracking-[-0.045em] uppercase">
-          Cadence Music
-        </span>
+        <svg
+          viewBox="0 0 1200 132"
+          className="h-auto w-full max-w-[1440px] select-none"
+          role="presentation"
+          aria-hidden="true"
+        >
+          <text
+            x="50%"
+            y="112"
+            textAnchor="middle"
+            fill="rgba(255,255,255,0.06)"
+            fontFamily="inherit"
+            fontWeight="800"
+            fontSize="126"
+            letterSpacing="-5"
+          >
+            CADENCE MUSIC
+          </text>
+        </svg>
       </div>
     </footer>
   );

@@ -4,7 +4,6 @@ import { formatReleaseDate } from '../hooks/useReleaseManifest';
 import { AppLink } from '../components/AppLink';
 import { AnimatedCopyButton } from '../components/ui/AnimatedCopyButton';
 import { BlurFade } from '../components/ui/BlurFade';
-import { BorderBeam } from '../components/ui/BorderBeam';
 import { MagneticButton } from '../components/ui/MagneticButton';
 import { MaskReveal } from '../components/ui/MaskReveal';
 import { ScrollTimelineLine } from '../components/ui/ScrollTimelineLine';
@@ -91,8 +90,8 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
 
           {/* Scannable desktop-to-phone APK QR handoff */}
           <BlurFade delay={0.1}>
-            <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(192,132,252,0.2)] bg-[#111018]/90 p-3.5 pr-5">
-              <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_24px_rgba(168,85,247,0.22)]">
+            <div className="mt-8 inline-flex items-center gap-4 rounded-2xl border border-[rgba(196,181,253,0.16)] bg-[#111018] p-3.5 pr-5">
+              <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-xl bg-[#ffffff] p-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]">
                 <img
                   src="/download-qr.svg"
                   alt="QR code to download Cadence Music APK directly on Android"
@@ -133,10 +132,9 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
 
         <BlurFade delay={0.12}>
           <div
-            className="relative overflow-hidden rounded-[26px] border border-[rgba(255,255,255,0.16)] bg-[#111018] p-7"
-            style={{ boxShadow: 'var(--shadow-violet)' }}
+            className="relative overflow-hidden rounded-[26px] border border-[rgba(196,181,253,0.14)] bg-[#111018] p-7"
+            style={{ boxShadow: 'var(--shadow-neutral)' }}
           >
-            <BorderBeam durationSeconds={9} />
             <div className="relative z-10">
               <h2 className="text-[18px] font-bold text-[#ffffff]">What’s new in v{release.latestVersionName}</h2>
               <ul className="mt-5 flex flex-col gap-3">

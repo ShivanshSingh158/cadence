@@ -57,7 +57,7 @@ export function AnimatedCopyButton({
       type="button"
       onClick={handleCopy}
       whileTap={prefersReduced ? undefined : { scale: 0.96 }}
-      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.18)] px-3.5 text-[12px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)] ${className}`}
+      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.18)] px-3.5 text-[12.5px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)] ${className}`}
     >
       <span className="relative flex h-[13px] w-[13px] items-center justify-center">
         <AnimatePresence mode="wait" initial={false}>

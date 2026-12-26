@@ -56,7 +56,7 @@ export function AdminInsightsTab({ issues, loading }: AdminInsightsTabProps) {
 
   if (issues.length === 0) {
     return (
-      <div className="film-grain flex flex-col items-center justify-center rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/90 px-6 py-16 text-center">
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/90 px-6 py-16 text-center">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[rgba(168,85,247,0.14)] text-[#c084fc]">
           <BarChart3 size={28} strokeWidth={2} aria-hidden="true" />
         </div>
@@ -82,7 +82,7 @@ export function AdminInsightsTab({ issues, loading }: AdminInsightsTabProps) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {/* Severity Donut */}
-      <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
         <h3 className="text-[16px] font-bold text-white">How serious are they?</h3>
         <p className="mt-0.5 text-[12.5px] text-[#9b94ab]">Total events grouped by level</p>
 
@@ -154,7 +154,7 @@ export function AdminInsightsTab({ issues, loading }: AdminInsightsTabProps) {
       </SpotlightCard>
 
       {/* Top Problem Types */}
-      <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
         <h3 className="text-[16px] font-bold text-white">Top problem types</h3>
         <p className="mt-0.5 text-[12.5px] text-[#9b94ab]">Which errors happen most often</p>
 
@@ -189,7 +189,7 @@ export function AdminInsightsTab({ issues, loading }: AdminInsightsTabProps) {
       </SpotlightCard>
 
       {/* By App Version */}
-      <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
         <h3 className="text-[16px] font-bold text-white">Reports by app version</h3>
         <p className="mt-0.5 text-[12.5px] text-[#9b94ab]">
           See whether new updates reduced bugs
@@ -223,7 +223,7 @@ export function AdminInsightsTab({ issues, loading }: AdminInsightsTabProps) {
       </SpotlightCard>
 
       {/* Release vs Debug + Solved Rate */}
-      <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
         <h3 className="text-[16px] font-bold text-white">Progress &amp; build split</h3>
         <p className="mt-0.5 text-[12.5px] text-[#9b94ab]">
           Solved issues vs real users &amp; test builds

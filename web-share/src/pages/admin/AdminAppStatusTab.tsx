@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, Gauge, Radio, ShieldCheck, XCircle } from 'lucide-react';
-import { BorderBeam } from '../../components/ui/BorderBeam';
 import { SpotlightCard } from '../../components/ui/SpotlightCard';
 import { AnimatedCopyButton } from '../../components/ui/AnimatedCopyButton';
 
@@ -91,8 +90,7 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Live Release Card */}
-        <div className="film-grain relative overflow-hidden rounded-2xl border border-[rgba(196,181,253,0.14)] bg-[#111018]/94 p-5">
-          <BorderBeam durationSeconds={9} className="opacity-55" />
+        <div className="relative overflow-hidden rounded-2xl border border-[rgba(196,181,253,0.14)] bg-[#111018] p-5">
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#1ed760]">
@@ -153,7 +151,7 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
         </div>
 
         {/* Remote Diagnostics Switches */}
-        <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+        <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#c084fc]">
             <ShieldCheck size={15} aria-hidden="true" />
             <span>Automatic reporting settings</span>
@@ -214,7 +212,7 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
       </div>
 
       {/* Live API Latency */}
-      <SpotlightCard className="film-grain rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-5">
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
         <div className="flex items-center gap-2 text-[14px] font-bold text-white">
           <Gauge size={16} className="text-[#1ed760]" aria-hidden="true" />
           <span>Server health</span>

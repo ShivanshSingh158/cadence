@@ -92,6 +92,161 @@ async function supabaseGetFirst(table, queryString, timeoutMs = 2400) {
   }
 }
 
+const ALLOWED_PLATFORM_HOSTS = new Set([
+  'music.youtube.com',
+  'open.spotify.com',
+  'music.apple.com',
+  'tidal.com',
+  'listen.tidal.com'
+]);
+
+function normalizeMatchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*(?:feat\.?|ft\.?|official|video|audio|lyrics?)[^)]*\)/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function primaryArtistToken(artist) {
+  return normalizeMatchText(String(artist || '').split(/[,&•;/]/)[0] || '');
+}
+
+function isAllowedPlatformUrl(rawUrl, expectedHost) {
+  if (!isSafeHttpsUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_PLATFORM_HOSTS.has(host)) return false;
+    return expectedHost ? host === expectedHost : true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchStrictAppleMusicLink({ kind, title, creator }, timeoutMs = 2800) {
+  if (!title || !creator || (kind !== 'song' && kind !== 'album')) return null;
+  const wantTitle = normalizeMatchText(title);
+  const wantArtist = primaryArtistToken(creator);
+  if (!wantTitle || !wantArtist) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const entity = kind === 'album' ? 'album' : 'song';
+    const term = `${title} ${creator}`.trim();
+    const resp = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=5`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      }
+    );
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const results = Array.isArray(data && data.results) ? data.results : [];
+    for (const item of results) {
+      const gotTitle = normalizeMatchText(kind === 'album' ? item.collectionName : item.trackName);
+      const gotArtist = primaryArtistToken(item.artistName);
+      if (gotTitle !== wantTitle) continue;
+      if (!gotArtist || !(gotArtist === wantArtist || gotArtist.includes(wantArtist) || wantArtist.includes(gotArtist))) {
+        continue;
+      }
+      const rawUrl = kind === 'album' ? item.collectionViewUrl : item.trackViewUrl;
+      if (isAllowedPlatformUrl(rawUrl, 'music.apple.com')) {
+        return rawUrl.trim();
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchOptionalResolverLinks(sourceUrl, timeoutMs = 2000) {
+  const apiUrl = process.env.CROSS_LINK_API_URL || '';
+  const apiKey = process.env.CROSS_LINK_API_KEY || '';
+  if (!apiUrl || !apiKey || !isSafeHttpsUrl(apiUrl) || !isSafeHttpsUrl(sourceUrl)) return [];
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const sep = apiUrl.includes('?') ? '&' : '?';
+    const resp = await fetch(`${apiUrl}${sep}url=${encodeURIComponent(sourceUrl)}`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const links = data && typeof data.linksByPlatform === 'object' ? data.linksByPlatform : {};
+    const out = [];
+    if (links.spotify && isAllowedPlatformUrl(links.spotify.url, 'open.spotify.com')) {
+      out.push({ id: 'spotify', label: 'Spotify', url: links.spotify.url.trim() });
+    }
+    if (links.appleMusic && isAllowedPlatformUrl(links.appleMusic.url, 'music.apple.com')) {
+      out.push({ id: 'apple', label: 'Apple Music', url: links.appleMusic.url.trim() });
+    }
+    if (links.tidal && isAllowedPlatformUrl(links.tidal.url)) {
+      out.push({ id: 'tidal', label: 'Tidal', url: links.tidal.url.trim() });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra }) {
+  if (kind !== 'song' && kind !== 'album') return [];
+  const byId = new Map();
+
+  // 1. Exact YouTube Music link (zero network call, guaranteed exact track)
+  const ytCandidate = String(resolvedSlug || rawSlug || '').replace(/^ytv:/, '').trim();
+  if (kind === 'song' && /^[A-Za-z0-9_-]{11}$/.test(ytCandidate)) {
+    byId.set('ytmusic', {
+      id: 'ytmusic',
+      label: 'YouTube Music',
+      url: `https://music.youtube.com/watch?v=${ytCandidate}`
+    });
+  }
+
+  // 2. Exact Spotify ID if stored in share_links.extra_json or SP_ALB_ prefix
+  const rawSpotifyId = String(
+    (extra && extra.spotifyId) ||
+    (kind === 'album' && String(rawSlug || '').startsWith('SP_ALB_') ? String(rawSlug).slice(7) : '') ||
+    (kind === 'song' && String(rawSlug || '').startsWith('SP_') ? String(rawSlug).slice(3) : '') ||
+    ''
+  ).trim();
+  if (/^[A-Za-z0-9]{22}$/.test(rawSpotifyId)) {
+    const spPath = kind === 'album' ? 'album' : 'track';
+    byId.set('spotify', {
+      id: 'spotify',
+      label: 'Spotify',
+      url: `https://open.spotify.com/${spPath}/${rawSpotifyId}`
+    });
+  }
+
+  // 3. Strict-matched Apple Music URL (exact normalized title + primary artist only)
+  const appleUrl = await fetchStrictAppleMusicLink({ kind, title, creator });
+  if (appleUrl) {
+    byId.set('apple', { id: 'apple', label: 'Apple Music', url: appleUrl });
+  }
+
+  // 4. Optional server-side managed resolver (only when env vars are set)
+  if (!byId.has('spotify') || !byId.has('apple')) {
+    const seedUrl = byId.get('ytmusic')?.url || byId.get('spotify')?.url || '';
+    const extraLinks = await fetchOptionalResolverLinks(seedUrl);
+    for (const item of extraLinks) {
+      if (!byId.has(item.id)) byId.set(item.id, item);
+    }
+  }
+
+  return Array.from(byId.values());
+}
+
 async function fetchYoutubeOembed(videoId) {
   if (!videoId) return null;
   try {
@@ -324,6 +479,10 @@ module.exports = async (req, res) => {
   const cleanedSearchParams = new URLSearchParams(reqUrl.search);
   cleanedSearchParams.delete('kind');
   cleanedSearchParams.delete('slug');
+  // Strip unsafe image URLs so schemes like javascript: never enter intent:// deep links
+  if (cleanedSearchParams.has('img') && !isSafeHttpsUrl(cleanedSearchParams.get('img') || '')) {
+    cleanedSearchParams.delete('img');
+  }
   const querySuffix = cleanedSearchParams.toString() ? `?${cleanedSearchParams.toString()}` : '';
   const safeSlugPath = rawSlug.split('/').filter(Boolean).map(encodeURIComponent).join('/');
   const canonicalUrl = (() => {
@@ -348,6 +507,19 @@ module.exports = async (req, res) => {
   if (imageUrl) ogParams.set('img', imageUrl);
   if (atParam) ogParams.set('at', atParam);
   else if (tParam) ogParams.set('t', tParam);
+  const platformLinks = wantsJson
+    ? []
+    : await resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra });
+
+  const platformLinksHtml = platformLinks.length > 0
+    ? `<div class="platforms">
+        <div class="platforms-label">Also available on</div>
+        <div class="platforms-row">
+          ${platformLinks.map((p) => `<a class="platform-pill" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.label)}</a>`).join('')}
+        </div>
+      </div>`
+    : '';
+
   const ogCardUrl = kind ? `${proto}://${host}/api/og?${ogParams.toString()}` : '';
 
   // Use crisp direct artwork for Messaging apps (compact Spotify-style side thumbnail card),
@@ -690,6 +862,39 @@ module.exports = async (req, res) => {
       font-weight: 600;
     }
     .foot-links a.muted-link { color: var(--lavender); }
+    .platforms {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line-soft);
+      text-align: center;
+    }
+    .platforms-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .platforms-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .platform-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--line-soft);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+    .platform-pill:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.25); }
     @media (prefers-reduced-motion: reduce) {
       .btn-primary, .btn-sec { transition: none; }
     }
@@ -728,6 +933,8 @@ module.exports = async (req, res) => {
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
     ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
+
+    ${platformLinksHtml}
 
     <div class="foot">
       Tap Play on Android to open straight inside Cadence Music.

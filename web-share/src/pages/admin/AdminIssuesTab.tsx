@@ -255,7 +255,7 @@ export function AdminIssuesTab({
         <motion.div
           initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="film-grain flex flex-col items-center justify-center rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/90 px-6 py-16 text-center"
+          className="flex flex-col items-center justify-center rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/90 px-6 py-16 text-center"
         >
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[rgba(30,215,96,0.12)] text-[#1ed760]">
             <CheckCircle2 size={28} strokeWidth={2} aria-hidden="true" />

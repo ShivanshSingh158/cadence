@@ -45,7 +45,7 @@ export function DeleteConfirmModal({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 360, damping: 28 }
             }
-            className="film-grain relative z-10 w-full max-w-[420px] rounded-2xl border border-[rgba(255,92,108,0.3)] bg-[#111018] p-6 shadow-[0_28px_80px_rgba(0,0,0,0.72)]"
+            className="relative z-10 w-full max-w-[420px] rounded-2xl border border-[rgba(255,92,108,0.3)] bg-[#111018] p-6 shadow-[0_28px_72px_rgba(0,0,0,0.68)]"
           >
             <div className="flex items-start gap-3.5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[rgba(255,92,108,0.14)] text-[#ff5c6c]">
@@ -132,7 +132,7 @@ export function AdminToastStack({ toasts, onDismiss }: ToastStackProps) {
                   ? { duration: 0 }
                   : { type: 'spring', stiffness: 380, damping: 28 }
               }
-              className={`pointer-events-auto flex items-center gap-2.5 rounded-xl border ${borderColor} bg-[#171521]/95 px-3.5 py-2.5 text-[13.5px] font-medium text-[#ffffff] shadow-[0_18px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl`}
+              className={`pointer-events-auto flex items-center gap-2.5 rounded-xl border ${borderColor} bg-[#171521] px-3.5 py-2.5 text-[13.5px] font-medium text-[#ffffff] shadow-[0_18px_40px_rgba(0,0,0,0.55)]`}
             >
               {icon}
               <span className="min-w-0 flex-1">{toast.message}</span>

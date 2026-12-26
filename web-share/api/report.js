@@ -7,13 +7,21 @@ const {
 
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const HASH_SALT = process.env.DIAG_INSTALL_SALT || 'cadence-diag-v1';
+const HASH_SALT =
+  process.env.DIAG_INSTALL_SALT ||
+  (process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? sha256Short(`salt:${process.env.SUPABASE_SERVICE_ROLE_KEY}`, 32)
+    : process.env.VERCEL_PROJECT_ID || 'local-dev-ephemeral');
+if (!process.env.DIAG_INSTALL_SALT && process.env.VERCEL_ENV === 'production') {
+  console.warn('[api/report] DIAG_INSTALL_SALT is unset; using derived runtime fallback.');
+}
 
 const MAX_BODY_BYTES = 24 * 1024;
 const IP_MIN_LIMIT = 10;
 const IP_HR_LIMIT = 40;
 const INSTALL_DAY_LIMIT = 8;
 
+// Note: bounded per-instance sliding window; swap to Upstash Redis for cross-region limits.
 const ipBuckets = new Map();
 const installBuckets = new Map();
 

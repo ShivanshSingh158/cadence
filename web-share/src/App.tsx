@@ -2,15 +2,12 @@ import { Suspense, lazy, useCallback, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { MotionPlaybackProvider } from './context/MotionPlaybackContext';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
-import { FloatingMiniPlayerDock } from './components/FloatingMiniPlayerDock';
 import { SmoothScrollProvider } from './components/SmoothScrollProvider';
 import { ScrollProgressHeader } from './components/ScrollProgressHeader';
 import { AmbientHero } from './components/AmbientHero';
-import { PhoneMarquee } from './components/PhoneMarquee';
-import { CapabilitiesAndOrb } from './components/CapabilitiesAndOrb';
-import { StickyDeck } from './components/StickyDeck';
-import { MomentsBand } from './components/MomentsBand';
 import { StudioDeckSection } from './components/StudioDeckSection';
+import { StickyDeck } from './components/StickyDeck';
+import { CapabilitiesAndOrb } from './components/CapabilitiesAndOrb';
 import { ReleaseCenterpiece } from './components/ReleaseCenterpiece';
 import { FaqSection, SiteFooter } from './components/FaqAndFooter';
 import { DownloadPage } from './pages/DownloadPage';
@@ -66,78 +63,74 @@ function AppContent() {
       <AmbientBackdrop />
       <ScrollProgressHeader route={route} onNavigate={navigate} />
 
-          <main>
-            <AnimatePresence mode="wait">
-              {route === '/' && (
-                <motion.div
-                  key="home"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  <AmbientHero release={release} onNavigate={navigate} />
-                  <PhoneMarquee />
-                  <StickyDeck onAnnounce={announce} />
-                  <MomentsBand />
-                  <StudioDeckSection release={release} onNavigate={navigate} />
-                  <CapabilitiesAndOrb />
-                  <ReleaseCenterpiece
-                    release={release}
-                    status={status}
-                    onNavigate={navigate}
-                  />
-                  <FaqSection />
-                </motion.div>
-              )}
+      <main>
+        <AnimatePresence mode="wait">
+          {route === '/' && (
+            <motion.div
+              key="home"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <AmbientHero release={release} onNavigate={navigate} />
+              <StudioDeckSection release={release} onNavigate={navigate} />
+              <StickyDeck onAnnounce={announce} />
+              <CapabilitiesAndOrb />
+              <ReleaseCenterpiece
+                release={release}
+                status={status}
+                onNavigate={navigate}
+              />
+              <FaqSection />
+            </motion.div>
+          )}
 
-              {route === '/download' && (
-                <motion.div
-                  key="download"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <DownloadPage
-                    release={release}
-                    onNavigate={navigate}
-                    onAnnounce={announce}
-                  />
-                </motion.div>
-              )}
+          {route === '/download' && (
+            <motion.div
+              key="download"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <DownloadPage
+                release={release}
+                onNavigate={navigate}
+                onAnnounce={announce}
+              />
+            </motion.div>
+          )}
 
-              {route === '/changelog' && (
-                <motion.div
-                  key="changelog"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <ChangelogPage release={release} onNavigate={navigate} />
-                </motion.div>
-              )}
+          {route === '/changelog' && (
+            <motion.div
+              key="changelog"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <ChangelogPage release={release} onNavigate={navigate} />
+            </motion.div>
+          )}
 
-              {route === '/verify' && (
-                <motion.div
-                  key="verify"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <VerifyPage
-                    release={release}
-                    onNavigate={navigate}
-                    onAnnounce={announce}
-                  />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </main>
-
-          {route === '/' && <FloatingMiniPlayerDock />}
+          {route === '/verify' && (
+            <motion.div
+              key="verify"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <VerifyPage
+                release={release}
+                onNavigate={navigate}
+                onAnnounce={announce}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
 
       <SiteFooter onNavigate={navigate} />
     </MotionPlaybackProvider>

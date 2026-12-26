@@ -89,6 +89,7 @@ assert.ok(!shareRes.body.includes('com.oshostream.app'), 'must not route to lega
 assert.ok(!shareRes.body.includes('oshostream://'), 'must not emit dead custom scheme');
 assert.ok(shareRes.body.includes('S.browser_fallback_url='), 'must include browser fallback URL');
 assert.ok(!shareRes.body.includes('javascript:alert(1)'), 'must reject javascript: image URLs');
+assert.ok(!/javascript/i.test(shareRes.body), 'must strip javascript: scheme from intent:// deep link too');
 
 // 6. Test api/shorten.js guards (405, 400, 413)
 const shortenHandler = require(path.join(root, 'api/shorten.js'));
@@ -209,13 +210,16 @@ assert.ok(
   adminHeaders.headers.some((h) => h.key === 'Cache-Control' && h.value.includes('no-store')),
   '/admin must send Cache-Control: no-store',
 );
+const vercelGlobalHeaders = vercelCfg.headers.find((h) => h.source === '/(.*)');
+assert.ok(
+  vercelGlobalHeaders?.headers?.some((h) => h.key === 'Content-Security-Policy' && h.value.includes("script-src 'self'")),
+  'vercel.json must send a Content-Security-Policy header',
+);
 assert.ok(fs.existsSync(path.join(root, 'dist/index.html')), 'dist/index.html must exist after build');
 const distAssets = fs.readdirSync(path.join(root, 'dist/assets'));
 assert.ok(
   distAssets.some((f) => /^AdminPage-.*\.js$/.test(f)),
   'Vite build must emit a separate lazy AdminPage-*.js chunk',
 );
-
-console.log('ALL SMOKE CHECKS PASSED');
 
 console.log('ALL_SMOKE_TESTS_PASSED');

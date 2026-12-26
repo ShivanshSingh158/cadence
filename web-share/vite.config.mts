@@ -19,8 +19,6 @@ function copySharedAssets(): Plugin {
     ['.well-known/assetlinks.json', '.well-known/assetlinks.json'],
     ['discovery/latest_v2.json', 'discovery/latest_v2.json'],
     ['discovery/latest_v2.json.gz', 'discovery/latest_v2.json.gz'],
-    ['styles.css', 'styles.css'],
-    ['app.js', 'app.js'],
     ['icon.svg', 'icon.svg'],
     ['404.html', '404.html'],
   ] as const;

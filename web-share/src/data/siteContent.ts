@@ -14,24 +14,24 @@ export interface ReleaseManifest {
 }
 
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  latestVersionName: '1.4.28',
-  latestVersionCode: 189,
-  minSupportedVersionCode: 1,
+  latestVersionName: '1.4.31',
+  latestVersionCode: 192,
+  minSupportedVersionCode: 190,
   forceUpdate: false,
   releaseDate: '2026-12-26',
-  sizeMb: '40.2',
-  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.28/cadence-music-v1.4.28-v123.apk',
-  sha256: 'bb7e866060c0695887179fc093951770bca03aa5354e84e3b2c34d93f7d08d66',
+  sizeMb: '40.3',
+  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk',
+  sha256: '7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f',
   title: 'New update available',
   message:
-    'Persistent Spotify playlists, dedicated Your Episodes screen, shared podcast episode sheets, smooth draggable menus, and fixed Repeat Mode.',
+    'Redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.',
   changelog: [
     {
       title: "What's new",
       items: [
-        'Fixed Spotify playlists, albums, and artists disappearing during YouTube Music sync',
-        'Added dedicated Your Episodes screen and shared podcast episode sheets',
-        'Upgraded bottom sheets, TrackMatcher accuracy, and Repeat Mode sync',
+        'Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes',
+        'Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows',
+        'Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety',
       ],
     },
   ],
@@ -422,10 +422,10 @@ export const FOOTER_COLUMNS = [
   {
     heading: 'Explore',
     links: [
-      { label: 'Preview', href: '/#showcase' },
+      { label: 'Preview', href: '/#studio-deck' },
       { label: 'Features', href: '/#features' },
-      { label: 'Moments', href: '/#highlights' },
-      { label: 'Studio', href: '/#studio-deck' },
+      { label: 'Why Cadence', href: '/#capabilities' },
+      { label: 'FAQ', href: '/#faq' },
     ],
   },
   {

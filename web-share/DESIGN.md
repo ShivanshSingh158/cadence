@@ -1,50 +1,48 @@
-# Cadence Music — DESIGN.md (V5 Midnight Rose-Copper Studio)
+# Cadence Music — DESIGN.md (V4 De-Slopped Violet & Emerald)
 
-Single-source style contract for `web-share/` (`https://cadenceplay.vercel.app`, alias `https://cadence-share.vercel.app`).
+Single-source style contract for `web-share/` (https://cadenceplay.vercel.app, alias https://cadence-share.vercel.app).
 
 ## Identity & Direction
-- **Product:** Cadence Music — ad-free Android player for music, synced lyrics, video podcasts, and saved libraries.
-- **Character:** Quiet, tactile, nocturnal, studio-crafted. Zero Spotify green copy, zero rainbow decks, zero template pills.
-- **World:** Late-night listening room bathed in warm rose-copper studio light over obsidian glass.
-- **Signature Details:**
-  - Persistent `72px` left-side vertical chapter rail (`00–05`) on desktop + slide-in left drawer on mobile.
-  - One-shot glyph-scramble display headline (`"Sound, without the noise."`).
-  - Full-width hairline principle rows with a single luminous rose-copper sliding highlight bar (`layoutId`).
-  - Music-native 6-mode interactive Studio Listening Deck (`Audio`, `Video`, `Lyrics`, `Offline`, `Queue`, `Stats`).
-  - Pinned horizontal scroll-driven timeline of **real verified releases** (`v1.4.13` → `v1.4.26`).
-  - Colossal edge-to-edge `CADENCE MUSIC` wordmark rising inside a glowing rose-copper arch.
+- **Product:** Cadence Music — ad-free Android player for music, synced lyrics, video podcasts, and saved libraries (`com.oshostream.music`, currently **`v1.4.31` / build `192`**).
+- **Character:** Quiet, tactile, studio-dark, honest. No fake audio players, no duplicate phone carousels, no rainbow gradients, no eyebrow kickers above headings.
+- **Logo Mark:** Two-path Play-Wave mark in Violet/Lavender (`#A855F7` / `#C084FC`) everywhere — header, hero 3D glass centerpiece, release disc, `/admin`, `404.html`, and [`api/og.js`](api/og.js). Emerald (`#1ED760`) is reserved strictly for primary actions, live status dots, and keyboard focus rings.
 
-## Palette — Single-Hue Warm Midnight Obsidian (`~325°`)
+## Palette — Single-Hue Violet-Obsidian (`260°`) + Emerald Action
 | Role | Token | Value | Contrast |
 |---|---|---|---|
-| Canvas | `--bg-canvas` | `#09070a` | Base |
-| Elevated | `--bg-elevated` | `#110d13` | Subtle deck surface |
-| Surface | `--bg-surface` | `#18121b` | Hovered control |
-| Hairline | `--line-subtle` | `rgba(248, 224, 236, 0.08)` | Quiet structure |
-| Line Default | `--line-default` | `rgba(248, 224, 236, 0.14)` | Controls & frames |
-| Line Active | `--line-strong` | `rgba(244, 114, 182, 0.36)` | Hover & active edge |
-| Text Primary | `--ink-primary` | `#f8f4f6` | `> 19:1` |
-| Text Secondary | `--ink-secondary` | `#cfc5cc` | `> 11.5:1` |
-| Text Muted | `--ink-muted` | `#9a8f98` | `> 6.0:1` |
-| Accent Rose | `--accent-rose` | `#f472b6` | Signature highlight |
-| Accent Copper | `--accent-copper` | `#fb923c` | Warm gradient partner |
-| On Accent | `--on-accent` | `#09070a` | `> 8.8:1` |
+| Canvas | `--color-surface-base` | `#09080e` | Base |
+| Elevated | `--color-surface-strong` | `#111018` | Primary surface |
+| Panel | `--color-surface-elevated` | `#171521` | Hover / nested panel |
+| Raised | `--color-surface-raised` | `#221f30` | Active control |
+| Hairline | `--color-hairline` | `rgba(196, 181, 253, 0.14)` | Borders & dividers |
+| Ink Primary | `--color-text-primary` | `#ffffff` | `19.95:1` (AAA) |
+| Ink Body | `--color-text-body` | `#c4c0d2` | `11.23:1` (AAA) |
+| Ink Muted | `--color-text-muted` | `#b3b3b3` | `9.51:1` (AAA) |
+| Ink Subtle | `--color-text-subtle` | `#9b96ad` | `6.31–6.99:1` (AA) |
+| Brand Violet | `--color-brand-violet` | `#a855f7` | `5.04:1` (AA) |
+| Brand Lavender | `--color-brand-lavender` | `#c084fc` | `7.55:1` (AAA) |
+| Action Emerald | `--color-brand-mint` | `#1ed760` | `10.40:1` on base (`10.94:1` w/ `#000000`) |
 
-## Typography (Strictly 2 Families)
-- **Display & Body:** `'Plus Jakarta Sans'` (`400`, `500`, `600`, `700`, `800`) — matches Android `AppFont.PLUS_JAKARTA_SANS`.
-- **Indices, Meta, Hashes:** `'JetBrains Mono'` (`400`, `500`, `600`) with `font-variant-numeric: slashed-zero tabular-nums`.
-- **Forbidden:** thin weights (`100–300`), `100vh`/`100dvh` (use `100svh`), `outline: none`, `outline: 0`.
+## Typography
+- **Display & Body:** `'Plus Jakarta Sans'` (`400`, `500`, `600`, `700`, `800`) — intentionally matches Android `AppFont.PLUS_JAKARTA_SANS`.
+- **Technical / Data:** System monospace (`ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`) with `font-variant-numeric: slashed-zero tabular-nums` for versions, build codes, checksums, and timestamps.
+- **Rules:**
+  - Tracking floor `-0.04em` on display headings.
+  - Balanced headings (`text-wrap: balance`) and pretty body paragraphs (`text-wrap: pretty`).
+  - Solid ink only — **no `background-clip: text` gradient headlines**.
+  - **No kicker/eyebrow chips** directly above `<h1>`/`<h2>` headings.
 
-## Strict Zero-Pill Policy
-- Hairline borders (`6px–10px` radius) for buttons & actions with a `5px` glowing dot and arrow (`• DOWNLOAD APK →`).
-- Underline `layoutId` indicators for active tabs.
-- Plain monospace middot-separated metadata (`v1.4.26 · 40.2 MB · ANDROID 8.0+`).
-- Circles reserved strictly for the 4 closing Action Dock buttons and `5px` indicator dots.
+## Craft Rules
+- **Flat tonal hierarchy:** Distinguish sections with surface value steps (`#09080e` → `#111018` → `#171521`) and single hairline dividers — **never nest cards inside cards**.
+- **Neutral offset shadows:** Use downward soft dark shadows (`0 24px 56px rgba(0, 0, 0, 0.56)`); **no zero-offset colored neon glows** or conic border spinners.
+- **Lean glass & GPU budget:** Reserve `backdrop-blur` strictly for overlays (sticky header, drawer, modal); keep `HeroScene3D` bloom-free (`renderer.render(scene, camera)`) with capped DPR (`1.0` mobile / `1.25` desktop).
+- **Touch targets:** Minimum **`44×44px`** on mobile interactive controls.
+- **Focus rings:** `outline: 3px solid #1ed760; outline-offset: 3px` on `:focus-visible`.
 
-## App ↔ Website Unification Roadmap (Phase 2 — Android)
-Zero APK edits during Phase 1 web deploys. When preparing the next APK release (`AGENTS.md` workflow):
-1. Add optional **Studio Rose-Copper** preset to `cadence-music/app/src/main/kotlin/com/music/echo/ui/theme/Theme.kt`.
-2. Update `SongCardRenderer.kt` fallback glow to `#F472B6` → `#FB923C`, draw the two-path Play-Wave mark, and add `cadenceplay.vercel.app` footer.
-3. Add `"What's new"` action to `UpdateNotificationHelper.kt` opening `https://cadenceplay.vercel.app/changelog`.
-4. Add `Changelog`, `Verify & App Links`, and `Website` rows to `AboutScreen.kt`.
-5. Keep all outbound share links on `https://cadenceplay.vercel.app/*` + optional QR code share sheet.
+## Routes & Architecture
+- `/` — `AmbientHero` (`HeroScene3D`) → `StudioDeckSection` (single 6-screen interactive showcase) → flat `StickyDeck` → `CapabilitiesAndOrb` → `ReleaseCenterpiece` → `FaqSection` → `SiteFooter`.
+- `/download` — Live release manifest, APK direct download (`/download?direct=1`), QR handoff, install steps, SHA-256 copy.
+- `/changelog` — Live release notes + GitHub Releases archive.
+- `/verify` — Live version verification, SHA-256 checksum, Android App Links (`/.well-known/assetlinks.json`).
+- `/admin` — Lazy-loaded React Admin Studio (`AdminPage-*.js`), `noindex, nofollow`, `Cache-Control: no-store`.
+- `/api/version`, `/api/config`, `/api/download`, `/api/og`, `/api/share`, `/api/shorten`, `/api/report`, `/api/admin-reports`.

@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  /* impeccable-disable-next-line overused-font -- intentional brand match with Android AppFont.PLUS_JAKARTA_SANS */
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --color-base: #09080e;
   --color-surface: #111018;
   --color-elevated: #171521;
@@ -20,44 +20,24 @@
   --color-surface-strong: #111018;
   --color-surface-elevated: #171521;
   --color-surface-raised: #221f30;
-  --color-surface-header: rgba(18, 18, 18, 0.76);
-  --color-surface-header-stuck: rgba(18, 18, 18, 0.94);
-  --color-hairline: rgba(196, 181, 253, 0.11);
-  --color-hairline-subtle: rgba(196, 181, 253, 0.06);
+  --color-hairline: rgba(196, 181, 253, 0.14);
+  --color-hairline-subtle: rgba(196, 181, 253, 0.08);
   --color-hover-overlay: rgba(255, 255, 255, 0.09);
 
-  /* Text & Brand Accents (Electric Violet + Lavender + Emerald) */
+  /* Text & Brand Accents */
   --color-text-primary: #ffffff;
+  --color-text-body: #c4c0d2;
   --color-text-muted: #b3b3b3;
-  --color-text-secondary: #1ed760;
+  --color-text-subtle: #9b96ad;
+  --color-accent-text: #1ed760;
   --color-on-accent: #000000;
   --color-brand-violet: #a855f7;
   --color-brand-lavender: #c084fc;
   --color-brand-mint: #1ed760;
-  --color-brand-glow: rgba(29, 185, 84, 0.30);
-  --color-accent-glow: rgba(30, 215, 96, 0.16);
-  --accent-gradient: linear-gradient(90deg, #a855f7 0%, #c084fc 52%, #1ed760 100%);
 
-  /* Tinted elevation shadows */
+  /* Neutral offset elevation shadows (zero neon halos) */
   --shadow-neutral: 0 24px 56px rgba(0, 0, 0, 0.56);
-  --shadow-violet: 0 26px 60px rgba(22, 101, 52, 0.34);
-  --shadow-emerald: 0 26px 60px rgba(20, 83, 45, 0.30);
-  --shadow-orange: 0 26px 60px rgba(29, 185, 84, 0.30);
-  --shadow-magenta: 0 26px 60px rgba(20, 83, 45, 0.28);
-
-  /* Vibrant Editorial Sticky Deck Bands */
-  --band-orange-from: #c93b0b;
-  --band-orange-to: #e45a25;
-  --band-green-from: #14532d;
-  --band-green-to: #1db954;
-  --band-violet-from: #166534;
-  --band-violet-to: #7a52f5;
-  --band-magenta-from: #a10b6e;
-  --band-magenta-to: #d71e8f;
-  --band-emerald-from: #14532d;
-  --band-emerald-to: #0d9488;
-  --band-electric-from: #3b0be8;
-  --band-electric-to: #166534;
+  --shadow-elevated: 0 18px 44px rgba(0, 0, 0, 0.48);
 
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -67,6 +47,7 @@
     color-scheme: dark;
     background-color: var(--color-surface-base);
     color: var(--color-text-primary);
+    /* impeccable-disable-next-line overused-font -- intentional brand match with Android AppFont.PLUS_JAKARTA_SANS */
     font-family: var(--font-sans);
     scroll-padding-top: 88px;
   }
@@ -80,19 +61,28 @@
     text-rendering: optimizeLegibility;
   }
 
-  code {
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  .font-mono-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-variant-numeric: slashed-zero tabular-nums;
     overflow-wrap: anywhere;
   }
 
-  :where(a:any-link, button, summary, input):focus-visible {
+  :where(a:any-link, button, summary, input, select, textarea):focus-visible {
     outline: 3px solid var(--color-brand-mint);
     outline-offset: 3px;
   }
 
   @media (forced-colors: active) {
-    :where(a:any-link, button, summary, input):focus-visible {
+    :where(a:any-link, button, summary, input, select, textarea):focus-visible {
       outline: 3px solid Highlight;
     }
   }
@@ -100,50 +90,6 @@
 
 .tabular-slashed {
   font-variant-numeric: slashed-zero tabular-nums;
-}
-
-.font-mono-code {
-  font-family: var(--font-mono);
-  font-variant-numeric: slashed-zero tabular-nums;
-}
-
-@keyframes admin-shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-.admin-shimmer {
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.03) 20%,
-    rgba(192, 132, 252, 0.1) 50%,
-    rgba(255, 255, 255, 0.03) 80%
-  );
-  background-size: 200% 100%;
-  animation: admin-shimmer 1.6s ease-in-out infinite;
-}
-
-@keyframes live-pulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(1.35);
-  }
-}
-
-.live-pulse {
-  animation: live-pulse 2s ease-in-out infinite;
-}
-
-.pull-quote {
-  hanging-punctuation: first;
 }
 
 .skip-link {
@@ -174,179 +120,41 @@
   mask-image: radial-gradient(circle at 50% 50%, #000 58%, rgba(0, 0, 0, 0.72) 74%, transparent 98%);
 }
 
-/* Subtle tactile film-grain noise overlay for editorial cards */
-.film-grain {
-  position: relative;
-  isolation: isolate;
+/* Subtle loading shimmer for admin skeletons */
+@keyframes admin-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 
-.film-grain::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0.14;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  z-index: 1;
-}
-
-/* Eased multi-stop edge mask for the infinite marquee (zero banding) */
-.marquee-viewport {
-  overflow: clip;
-  mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    rgba(0, 0, 0, 0.16) 2.5%,
-    rgba(0, 0, 0, 0.45) 5.5%,
-    rgba(0, 0, 0, 0.78) 9%,
-    #000 13%,
-    #000 87%,
-    rgba(0, 0, 0, 0.78) 91%,
-    rgba(0, 0, 0, 0.45) 94.5%,
-    rgba(0, 0, 0, 0.16) 97.5%,
-    transparent 100%
+.admin-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 75%
   );
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    rgba(0, 0, 0, 0.16) 2.5%,
-    rgba(0, 0, 0, 0.45) 5.5%,
-    rgba(0, 0, 0, 0.78) 9%,
-    #000 13%,
-    #000 87%,
-    rgba(0, 0, 0, 0.78) 91%,
-    rgba(0, 0, 0, 0.45) 94.5%,
-    rgba(0, 0, 0, 0.16) 97.5%,
-    transparent 100%
-  );
+  background-size: 200% 100%;
+  animation: admin-shimmer 1.6s ease-in-out infinite;
 }
 
-.marquee-track {
-  display: flex;
-  width: max-content;
-  will-change: transform;
-  animation: cadence-marquee 48s linear infinite;
-}
-
-.marquee-viewport:hover .marquee-track,
-.marquee-viewport:focus-within .marquee-track,
-.marquee-viewport[data-paused="true"] .marquee-track {
-  animation-play-state: paused;
-}
-
-@keyframes cadence-marquee {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-/* Kinetic velocity ribbon tracks */
-.ribbon-track {
-  display: flex;
-  width: max-content;
-  will-change: transform;
-  animation: cadence-ribbon 38s linear infinite;
-}
-
-.ribbon-track-reverse {
-  display: flex;
-  width: max-content;
-  will-change: transform;
-  animation: cadence-ribbon-rev 42s linear infinite;
-}
-
-.ribbon-track[data-paused="true"],
-.ribbon-track-reverse[data-paused="true"] {
-  animation-play-state: paused;
-}
-
-@keyframes cadence-ribbon {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-@keyframes cadence-ribbon-rev {
-  from {
-    transform: translate3d(-50%, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-/* 3D card flip helpers */
-.perspective-stage {
-  perspective: 1200px;
-}
-
-.preserve-3d {
-  transform-style: preserve-3d;
-}
-
-.backface-hidden {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.rotate-y-180 {
-  transform: rotateY(180deg);
-}
-
-/* Border Beam animation */
-@keyframes border-beam-rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.border-beam-spinner {
-  animation: border-beam-rotate var(--beam-duration, 7s) linear infinite;
-}
-
-/* Equalizer bar animation (live music indicator) */
-@keyframes eq-bar {
+@keyframes live-pulse {
   0%, 100% {
-    transform: scaleY(0.32);
+    opacity: 1;
   }
   50% {
-    transform: scaleY(1);
+    opacity: 0.45;
   }
 }
 
-.eq-bar-1 {
-  animation: eq-bar 0.9s ease-in-out infinite;
-  transform-origin: bottom;
-}
-.eq-bar-2 {
-  animation: eq-bar 0.65s ease-in-out 0.18s infinite;
-  transform-origin: bottom;
-}
-.eq-bar-3 {
-  animation: eq-bar 0.8s ease-in-out 0.36s infinite;
-  transform-origin: bottom;
-}
-.eq-bar-4 {
-  animation: eq-bar 0.72s ease-in-out 0.12s infinite;
-  transform-origin: bottom;
-}
-.eq-bar-5 {
-  animation: eq-bar 0.96s ease-in-out 0.28s infinite;
-  transform-origin: bottom;
+.live-pulse {
+  animation: live-pulse 1.8s ease-in-out infinite;
 }
 
-/* Tactile pill sheen */
+/* Subtle tactile CTA sheen on hover */
 .sheen-pill {
   position: relative;
   overflow: hidden;
@@ -359,7 +167,7 @@
   background: linear-gradient(
     110deg,
     transparent 20%,
-    rgba(255, 255, 255, 0.28) 50%,
+    rgba(255, 255, 255, 0.24) 50%,
     transparent 80%
   );
   transform: translateX(-110%);
@@ -372,43 +180,10 @@
   transform: translateX(110%);
 }
 
-/* Subtle colossal footer arch wordmark */
-.footer-arch-wordmark {
-  background: linear-gradient(
-    180deg,
-    rgba(30, 215, 96, 0.16) 0%,
-    rgba(29, 185, 84, 0.08) 50%,
-    rgba(30, 215, 96, 0.02) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  user-select: none;
-}
-
+/* Motion preferences */
 @media (prefers-reduced-motion: reduce) {
-  .marquee-viewport {
-    overflow-x: auto;
-    mask-image: none;
-    -webkit-mask-image: none;
-  }
-  .marquee-track,
-  .ribbon-track,
-  .ribbon-track-reverse {
-    animation: none;
-    transform: none;
-  }
-  .marquee-clone {
-    display: none;
-  }
-  .border-beam-spinner,
   .admin-shimmer,
-  .live-pulse,
-  .eq-bar-1,
-  .eq-bar-2,
-  .eq-bar-3,
-  .eq-bar-4,
-  .eq-bar-5 {
+  .live-pulse {
     animation: none !important;
   }
   .sheen-pill::before {

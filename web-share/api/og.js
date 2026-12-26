@@ -118,11 +118,11 @@ module.exports = async (req, res) => {
       { viewBox: '0 0 100 100', width: 38, height: 38, fill: 'none' },
       el('path', {
         d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#1db954'
+        fill: '#a855f7'
       }),
       el('path', {
         d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#1ed760'
+        fill: '#c084fc'
       })
     );
 
@@ -131,11 +131,11 @@ module.exports = async (req, res) => {
       { viewBox: '0 0 100 100', width: 112, height: 112, fill: 'none' },
       el('path', {
         d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#1db954'
+        fill: '#a855f7'
       }),
       el('path', {
         d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#1ed760'
+        fill: '#c084fc'
       })
     );
 
@@ -218,7 +218,7 @@ module.exports = async (req, res) => {
                 borderRadius: '26px',
                 objectFit: 'cover',
                 border: '1px solid rgba(255, 255, 255,0.24)',
-                boxShadow: '0 24px 56px rgba(22, 101, 52,0.34)'
+                boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
               }
             })
           : el(
@@ -231,9 +231,9 @@ module.exports = async (req, res) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'linear-gradient(145deg, #1b1530 0%, #111018 100%)',
-                  border: '1px solid rgba(30, 215, 96,0.28)',
-                  boxShadow: '0 24px 56px rgba(22, 101, 52,0.32)'
+                  background: '#111018',
+                  border: '1px solid rgba(196, 181, 253, 0.18)',
+                  boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
                 }
               },
               monogramMark
@@ -313,7 +313,7 @@ module.exports = async (req, res) => {
     const imgResp = new ImageResponse(rootTree, { width: 1200, height: 630 });
     const arrBuf = await imgResp.arrayBuffer();
     res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
     res.status(200).send(Buffer.from(arrBuf));
   } catch {
     if (img) {

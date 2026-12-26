@@ -57,7 +57,7 @@ export function AdminKpiStrip({ summary, loading }: AdminKpiStripProps) {
           <BlurFade key={card.label} delay={i * 0.05} yOffset={14}>
             <SpotlightCard
               spotlightColor={card.spot}
-              className="film-grain h-full rounded-2xl border border-[rgba(196,181,253,0.11)] bg-[#111018]/92 p-4 transition-colors hover:border-[rgba(196,181,253,0.24)] sm:p-5"
+              className="h-full rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-4 transition-colors hover:border-[rgba(196,181,253,0.24)] sm:p-5"
             >
               <div className="relative z-10 flex items-start justify-between gap-3">
                 <span className="text-[13px] font-medium text-[#b3b3b3]">{card.label}</span>

@@ -14,10 +14,9 @@ import { AppLink } from './AppLink';
 import { CadenceLogo } from './CadenceLogo';
 
 const HOME_NAV_ITEMS = [
-  { id: 'showcase', label: 'Preview', href: '/#showcase' },
+  { id: 'studio-deck', label: 'Preview', href: '/#studio-deck' },
   { id: 'features', label: 'Features', href: '/#features' },
-  { id: 'highlights', label: 'Moments', href: '/#highlights' },
-  { id: 'studio-deck', label: 'Studio', href: '/#studio-deck' },
+  { id: 'capabilities', label: 'Why Cadence', href: '/#capabilities' },
   { id: 'faq', label: 'FAQ', href: '/#faq' },
 ] as const;
 
@@ -137,8 +136,8 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
           }
           className={`pointer-events-auto relative w-full transition-[max-width,margin-top,border-radius,height,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             floating
-              ? 'mt-3 h-[56px] max-w-[940px] rounded-full border border-[rgba(255,255,255,0.2)] bg-[#111018]/86 backdrop-blur-xl shadow-[0_18px_48px_rgba(18,18,18,0.68)]'
-              : 'mt-0 h-[72px] max-w-[1160px] rounded-none border border-transparent bg-transparent backdrop-blur-sm'
+              ? 'mt-3 h-[60px] max-w-[940px] rounded-full border border-[rgba(196,181,253,0.16)] bg-[#111018]/94 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.6)]'
+              : 'mt-0 h-[72px] max-w-[1160px] rounded-none border border-transparent bg-transparent'
           }`}
         >
           <div className="flex h-full items-center justify-between gap-1.5 px-2.5 sm:gap-4 sm:px-5">
@@ -180,7 +179,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
               <AppLink
                 href="/download"
                 onNavigate={onNavigate}
-                className="inline-flex min-h-[36px] items-center justify-center rounded-full bg-[#1ed760] px-3.5 text-[12.5px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_0_24px_rgba(30,215,96,0.38)] active:scale-[0.98] sm:min-h-[38px] sm:px-5 sm:text-[13.5px]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#1ed760] px-4 text-[13px] font-bold text-[#000000] transition-[transform,filter] duration-150 hover:brightness-105 active:scale-[0.98] sm:min-h-[40px] sm:px-5 sm:text-[13.5px]"
               >
                 Download
               </AppLink>
@@ -192,7 +191,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                 aria-expanded={menuOpen}
                 aria-controls="mobile-nav-drawer"
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(255,255,255,0.16)] bg-[#111018]/90 text-[#ffffff] transition-colors hover:bg-[#171521] sm:h-10 sm:w-10 md:hidden"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[rgba(196,181,253,0.16)] bg-[#111018] text-[#ffffff] transition-colors hover:bg-[#171521] md:hidden"
               >
                 <AnimatePresence mode="wait" initial={false}>
                   {menuOpen ? (
@@ -232,7 +231,7 @@ export function ScrollProgressHeader({ route, onNavigate }: ScrollProgressHeader
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.98 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute left-0 right-0 top-[calc(100%+10px)] rounded-3xl border border-[rgba(255,255,255,0.16)] bg-[#111018]/96 p-3 backdrop-blur-xl shadow-[0_24px_56px_rgba(18,18,18,0.72)] md:hidden"
+                className="absolute left-0 right-0 top-[calc(100%+10px)] rounded-3xl border border-[rgba(196,181,253,0.16)] bg-[#111018] p-3 shadow-[0_24px_56px_rgba(0,0,0,0.68)] md:hidden"
               >
                 <ul className="flex flex-col gap-0.5">
                   {HOME_NAV_ITEMS.map((item) => (

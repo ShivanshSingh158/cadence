@@ -104,7 +104,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
             className="group mb-7 inline-flex whitespace-nowrap items-center gap-2 text-[13.5px] font-medium text-[#b3b3b3] transition-colors hover:text-[#ffffff] tabular-slashed sm:text-[14px]"
           >
             <span
-              className="h-2 w-2 shrink-0 rounded-full bg-[#1ed760] shadow-[0_0_12px_rgba(30,215,96,0.8)]"
+              className="h-2 w-2 shrink-0 rounded-full bg-[#1ed760]"
               aria-hidden="true"
             />
             <span>
@@ -124,7 +124,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         <h1
           id="main-heading"
           tabIndex={-1}
-          className="w-full max-w-[820px] min-w-0 break-words text-[clamp(42px,7.6vw,88px)] font-extrabold leading-[1.01] tracking-[-0.045em] focus:outline-none"
+          className="w-full max-w-[820px] min-w-0 break-words text-[clamp(42px,7.6vw,88px)] font-extrabold leading-[1.01] tracking-[-0.04em] focus:outline-none"
         >
           <MaskReveal
             delay={0.08}
@@ -157,9 +157,9 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           </MagneticButton>
 
           <AppLink
-            href="/#showcase"
+            href="/#studio-deck"
             onNavigate={onNavigate}
-            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(255,255,255,0.2)] bg-[#111018]/78 px-7 text-[15px] font-semibold text-[#ffffff] backdrop-blur-md transition-colors hover:border-[rgba(30,215,96,0.45)] hover:bg-[#171521]"
+            className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/90 px-7 text-[15px] font-semibold text-[#ffffff] transition-colors hover:border-[rgba(30,215,96,0.45)] hover:bg-[#171521]"
           >
             See previews
           </AppLink>
@@ -189,7 +189,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         onClick={togglePlaying}
         aria-pressed={!isPlaying}
         aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
-        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(255,255,255,0.2)] bg-[#111018]/85 text-[#ffffff] backdrop-blur-md transition-colors hover:border-[#1ed760]/50 hover:bg-[#221f30] sm:right-6"
+        className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/92 text-[#ffffff] transition-colors hover:border-[#1ed760]/50 hover:bg-[#221f30] sm:right-6"
       >
         {isPlaying ? <Pause size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
       </button>

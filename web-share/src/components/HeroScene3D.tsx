@@ -1,9 +1,5 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 interface HeroScene3DProps {
@@ -407,7 +403,7 @@ export default function HeroScene3D({
       return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.25);
     renderer.setPixelRatio(dpr);
     renderer.transmissionResolutionScale = 0.5;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -690,17 +686,7 @@ export default function HeroScene3D({
     shockRing.visible = false;
     scene.add(shockRing);
 
-    // Selective Bloom composer at half resolution on desktop (4x lighter, identical soft glow)
-    let composer: EffectComposer | null = null;
-    let bloomPass: UnrealBloomPass | null = null;
-    if (!isMobile) {
-      composer = new EffectComposer(renderer);
-      composer.setPixelRatio(dpr);
-      composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.30, 0.48, 0.86);
-      composer.addPass(bloomPass);
-      composer.addPass(new OutputPass());
-    }
+    // Direct renderer pass (bloom removed for leaner bundle & smoother mobile frame times)
 
     // Interaction state
     const DEFAULT_ROT_X = 0.14;
@@ -753,10 +739,6 @@ export default function HeroScene3D({
       camera.updateProjectionMatrix();
       renderer.setSize(cachedW, cachedH, false);
       backdropMat.uniforms.uAspect.value = cachedW / cachedH;
-      if (composer && bloomPass) {
-        composer.setSize(cachedW, cachedH);
-        bloomPass.setSize(Math.max(1, Math.floor(cachedW * 0.5)), Math.max(1, Math.floor(cachedH * 0.5)));
-      }
       cachedRect = renderer.domElement.getBoundingClientRect();
       if (cachedW >= 1024) {
         logoAnchor.position.set(2.15, 0.08, 0.15);
@@ -1001,11 +983,7 @@ export default function HeroScene3D({
         }
       }
 
-      if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
+      renderer.render(scene, camera);
     };
 
     const scheduleSingleRender = () => {
@@ -1134,7 +1112,6 @@ export default function HeroScene3D({
           if (avg > 28 && currentDpr > 1.0) {
             currentDpr = 1.0;
             renderer.setPixelRatio(1.0);
-            composer?.setPixelRatio(1.0);
             updateLayout();
             qualityDropped = true;
           }
@@ -1181,7 +1158,6 @@ export default function HeroScene3D({
         r.material.dispose();
       });
       envTarget.dispose();
-      composer?.dispose();
       renderer.dispose();
       if (canvasEl.parentElement === container) {
         container.removeChild(canvasEl);

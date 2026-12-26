@@ -14,8 +14,7 @@ interface MaskRevealProps {
 }
 
 /**
- * Clean split-line heading reveal that is always reliable on every viewport height.
- * Uses amount: "some" (never leaves headings blank/hidden) and a balanced V4 white→lavender→green accent.
+ * Clean split-line heading reveal using solid brand ink (zero gradient text).
  */
 export function MaskReveal({
   lines,
@@ -32,12 +31,12 @@ export function MaskReveal({
           ? { initial: { opacity: 1, y: '0%' }, animate: { opacity: 1, y: '0%' } }
           : inView
           ? {
-              initial: { y: '36%', opacity: 0.01 },
+              initial: { y: '32%', opacity: 0.01 },
               whileInView: { y: '0%', opacity: 1 },
               viewport: { once: true, amount: 'some' as const },
             }
           : {
-              initial: { y: '36%', opacity: 0.01 },
+              initial: { y: '32%', opacity: 0.01 },
               animate: { y: '0%', opacity: 1 },
             };
 
@@ -49,23 +48,12 @@ export function MaskReveal({
                 prefersReduced
                   ? { duration: 0 }
                   : {
-                      duration: 0.56,
-                      delay: delay + idx * 0.07,
+                      duration: 0.5,
+                      delay: delay + idx * 0.06,
                       ease: [0.22, 1, 0.36, 1],
                     }
               }
-              className={`block ${line.accent ? 'bg-clip-text text-transparent' : ''}`}
-              style={
-                line.accent
-                  ? {
-                      backgroundImage:
-                        'linear-gradient(95deg, #f8f7fc 0%, #c084fc 52%, #1ed760 100%)',
-                      WebkitBackgroundClip: 'text',
-                      backgroundClip: 'text',
-                      color: 'transparent',
-                    }
-                  : undefined
-              }
+              className={`block ${line.accent ? 'text-[#c084fc]' : ''}`}
             >
               {line.text}
             </motion.span>

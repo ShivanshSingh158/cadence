@@ -54,13 +54,10 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
         <span>Back to home</span>
       </AppLink>
 
-      <BlurFade delay={0}>
-        <p className="text-[13px] font-semibold text-[#c084fc]">Trust &amp; links</p>
-      </BlurFade>
       <h1
         id="main-heading"
         tabIndex={-1}
-        className="mt-2 text-[clamp(36px,5.6vw,56px)] font-extrabold leading-[1.04] tracking-[-0.04em] text-[#ffffff] focus:outline-none"
+        className="text-[clamp(36px,5.6vw,56px)] font-extrabold leading-[1.04] tracking-[-0.04em] text-[#ffffff] focus:outline-none"
       >
         <MaskReveal lines={[{ text: 'Verify & App Links' }]} />
       </h1>

@@ -14,7 +14,6 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { BorderBeam } from '../../components/ui/BorderBeam';
 import { AnimatedCopyButton } from '../../components/ui/AnimatedCopyButton';
 import {
   buildAiFixPrompt,
@@ -126,9 +125,8 @@ export function IssueDetailDrawer({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 330, damping: 34 }
             }
-            className="film-grain relative z-10 flex h-full w-full max-w-[620px] flex-col overflow-hidden border-l border-[rgba(196,181,253,0.16)] bg-[#0e0c15]/96 shadow-[-24px_0_90px_rgba(0,0,0,0.72)] backdrop-blur-2xl"
+            className="relative z-10 flex h-full w-full max-w-[620px] flex-col overflow-hidden border-l border-[rgba(196,181,253,0.16)] bg-[#0e0c15] shadow-[-24px_0_72px_rgba(0,0,0,0.68)]"
           >
-            <BorderBeam durationSeconds={10} className="opacity-45" />
 
             {/* Sticky Drawer Header */}
             <div className="relative z-10 flex items-start justify-between gap-3 border-b border-[rgba(196,181,253,0.1)] px-5 py-4">
@@ -251,18 +249,18 @@ export function IssueDetailDrawer({
                           disabled={safeIndex <= 0}
                           onClick={() => onSampleIndexChange(safeIndex - 1)}
                           aria-label="Previous phone sample"
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[rgba(196,181,253,0.14)] bg-[#1d1a29] text-white transition-colors hover:border-[#1ed760] disabled:opacity-35"
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[rgba(196,181,253,0.14)] bg-[#1d1a29] text-white transition-colors hover:border-[#1ed760] disabled:opacity-35"
                         >
-                          <ChevronLeft size={14} aria-hidden="true" />
+                          <ChevronLeft size={16} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           disabled={safeIndex >= reports.length - 1}
                           onClick={() => onSampleIndexChange(safeIndex + 1)}
                           aria-label="Next phone sample"
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[rgba(196,181,253,0.14)] bg-[#1d1a29] text-white transition-colors hover:border-[#1ed760] disabled:opacity-35"
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[rgba(196,181,253,0.14)] bg-[#1d1a29] text-white transition-colors hover:border-[#1ed760] disabled:opacity-35"
                         >
-                          <ChevronRight size={14} aria-hidden="true" />
+                          <ChevronRight size={16} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
