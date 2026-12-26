@@ -29,6 +29,18 @@
       "destination": "/api/config"
     },
     {
+      "source": "/api/report",
+      "destination": "/api/report"
+    },
+    {
+      "source": "/api/admin-reports",
+      "destination": "/api/admin-reports"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
       "source": "/download",
       "has": [
         {
@@ -236,6 +248,19 @@
         {
           "key": "Access-Control-Allow-Origin",
           "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/(admin|admin\\.html)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
         }
       ]
     }

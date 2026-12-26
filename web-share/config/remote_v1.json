@@ -1,4 +1,4 @@
-{
+﻿{
   "configVersion": 1,
   "updatedAt": "2026-12-25",
   "banner": {
@@ -33,6 +33,15 @@
   "network": {
     "retryDelaysSec": [3, 6, 12, 24],
     "requestTimeoutSec": 30
+  },
+  "diagnostics": {
+    "enabled": true,
+    "autoUploadEnabled": true,
+    "maxReportsPerDay": 5,
+    "dedupWindowHours": 24,
+    "maxPayloadKb": 20,
+    "sampleRate": 1.0,
+    "minVersionCode": 192
   },
   "theme": {
     "studioPrimaryHex": "#1ed760",

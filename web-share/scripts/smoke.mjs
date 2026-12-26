@@ -119,4 +119,83 @@ downloadHandler({ query: { direct: '1' } }, dlRes);
 assert.equal(dlRes.statusCode, 302, 'api/download.js?direct=1 must redirect 302');
 assert.match(dlRes.body, /^https:\/\//, 'redirect target must be https');
 
+// 8. Test diagnostics common redactor + schema validator + alert throttling
+const diagCommon = require(path.join(root, 'api/_diagnostics_common.js'));
+const dirty =
+  'Cookie: sp_dc=SUPERSECRET; Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abc.def ' +
+  'email=alice@example.com path=/storage/emulated/0/Music/private.mp3 ' +
+  'https://rr1---sn.googlevideo.com/videoplayback?sig=TOPSECRET&pot=PASS123';
+const cleaned = diagCommon.redactString(dirty);
+for (const secret of ['SUPERSECRET', 'eyJhbGciOi', 'alice@example.com', 'private.mp3', 'TOPSECRET', 'PASS123']) {
+  assert.ok(!cleaned.includes(secret), `SecretRedactor leaked: ${secret} in ${cleaned}`);
+}
+assert.ok(cleaned.includes('googlevideo.com'), 'Must preserve failing host name');
+
+const invalidRep = diagCommon.validateAndSanitizeReport({ kind: 'BAD', severity: 'FATAL', category: 'CRASH' });
+assert.ok(invalidRep.error, 'Invalid kind must be rejected');
+const validRep = diagCommon.validateAndSanitizeReport({
+  installId: 'raw-uuid-1234',
+  fingerprint: 'abcdef0123456789',
+  kind: 'PLAYBACK_ERROR',
+  severity: 'ERROR',
+  category: 'HTTP_4XX',
+  title: 'HTTP 403 music.youtube.com',
+  app: { versionName: '1.4.31', versionCode: 192, arch: 'arm64-v8a' },
+  device: { manufacturer: 'OnePlus', model: 'CPH2449', sdkInt: 35, freeRamMb: 1200, freeDiskMb: 4000 },
+  network: { transport: 'CELLULAR', validated: true, ipVersion: 'AUTO' },
+  error: { class: 'IOException', message: 'Authorization: Bearer secret_token_123456789' },
+});
+assert.ok(!validRep.error, 'Valid report should pass validation');
+assert.ok(!JSON.stringify(validRep.payloadJson).includes('raw-uuid-1234'), 'Raw installId must never be stored');
+assert.ok(!JSON.stringify(validRep.payloadJson).includes('secret_token_123456789'), 'Bearer token must be stripped');
+assert.equal(diagCommon.shouldSendAlert({ isNew: true, reopened: false, occurrenceCount: 1, lastAlertedAt: null }), true);
+assert.equal(diagCommon.shouldSendAlert({ isNew: false, reopened: false, occurrenceCount: 2, lastAlertedAt: null }), false);
+assert.equal(diagCommon.shouldSendAlert({ isNew: false, reopened: true, occurrenceCount: 5, lastAlertedAt: null }), true);
+assert.equal(diagCommon.shouldSendAlert({ isNew: false, reopened: false, occurrenceCount: 10, lastAlertedAt: null }), true);
+
+// 9. Test api/report.js guards (405, 400, 413)
+const reportHandler = require(path.join(root, 'api/report.js'));
+const repGetRes = createMockRes();
+await reportHandler({ method: 'GET', headers: {} }, repGetRes);
+assert.equal(repGetRes.statusCode, 405, 'api/report.js must reject GET with 405');
+
+const repBadRes = createMockRes();
+await reportHandler(
+  { method: 'POST', headers: { 'x-forwarded-for': '10.0.0.9' }, body: { kind: 'NOPE' } },
+  repBadRes,
+);
+assert.equal(repBadRes.statusCode, 400, 'api/report.js must reject invalid schema with 400');
+
+const repBigRes = createMockRes();
+await reportHandler(
+  {
+    method: 'POST',
+    headers: { 'x-forwarded-for': '10.0.0.10' },
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.alloc(30 * 1024, 'x');
+    },
+  },
+  repBigRes,
+);
+assert.equal(repBigRes.statusCode, 413, 'api/report.js must reject >24KB body with 413');
+
+// 10. Test api/admin-reports.js auth guard
+process.env.DIAGNOSTICS_ADMIN_TOKEN = 'test-admin-secret-token';
+delete require.cache[require.resolve(path.join(root, 'api/admin-reports.js'))];
+const adminHandler = require(path.join(root, 'api/admin-reports.js'));
+const adminUnauth = createMockRes();
+await adminHandler({ method: 'GET', url: '/api/admin-reports', headers: {} }, adminUnauth);
+assert.equal(adminUnauth.statusCode, 401, 'api/admin-reports.js must reject missing token with 401');
+const adminWrong = createMockRes();
+await adminHandler(
+  { method: 'GET', url: '/api/admin-reports', headers: { authorization: 'Bearer wrong' } },
+  adminWrong,
+);
+assert.equal(adminWrong.statusCode, 401, 'api/admin-reports.js must reject wrong token with 401');
+
+// 11. Verify admin.html exists in dist after build
+assert.ok(fs.existsSync(path.join(root, 'dist/admin.html')), 'dist/admin.html must be copied by vite build');
+
+console.log('ALL SMOKE CHECKS PASSED');
+
 console.log('ALL_SMOKE_TESTS_PASSED');
