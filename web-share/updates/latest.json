@@ -1,41 +1,41 @@
 {
-  "latestVersionName": "1.4.31",
-  "latestVersionCode": 192,
+  "latestVersionName": "1.4.32",
+  "latestVersionCode": 193,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-26",
   "sizeMb": "40.3",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",
-  "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.32/cadence-music-v1.4.32-arm64.apk",
+  "sha256": "1fe5600f54a658fb3f7fee879f8d72e6025accb01eaef0b6b58eb9684f2c18b7",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.31 for redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.",
+  "message": "Update to Cadence Music v1.4.32 for the redesigned YouTube-first Podcasts feed, adaptive ABR video engine, Voice Clarity DSP, storyboard scrub previews, private SponsorBlock, and End of chapter sleep timer.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes",
-        "Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows",
-        "Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety",
-        "Fixed Spotify Browse pagination, docked navbar background, podcast video player, and audio focus",
-        "Includes 9.8 MB delta patch for v1.4.30 users (full 40.3 MB arm64 APK fallback)"
+        "Redesigned Podcasts tab: YouTube-first UULF RSS feed, instant Room cache, filter chips, and clean 'You're all caught up' ending",
+        "Adaptive ABR video engine with faster high-quality startup, self-healing H.264 retries, and Wi-Fi-aware inline previews",
+        "Playing Episode polish: tappable Auto quality pill in video mode, unclipped 2-line title, and Chapters/Transcript shortcut",
+        "Added opt-in Voice Clarity & Silence Trim DSP (episodes only), storyboard scrub previews, private SHA-256 SponsorBlock, and End of chapter sleep timer",
+        "Includes 9.2 MB delta patch for v1.4.31 users (full 40.3 MB arm64 APK fallback)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.32/cadence-music-v1.4.32-arm64.apk",
       "sizeMb": "40.3",
-      "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f"
+      "sha256": "1fe5600f54a658fb3f7fee879f8d72e6025accb01eaef0b6b58eb9684f2c18b7"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 191,
-      "baseSha256": "f25b95059d6c1b81f49e1f160c592b7e0bfdd48f4351ca3a2428e0fe5f09cc50",
+      "baseVersionCode": 192,
+      "baseSha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/patch-191-to-192-arm64.cadpat",
-      "sizeMb": "9.8",
-      "sha256": "246ae04b3f71c65fd25b92ff122eb97d3a039faedd2a831e0e58bf4c25a269d0"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.32/patch-192-to-193-arm64.cadpat",
+      "sizeMb": "9.2",
+      "sha256": "4448877a26a0f77408cef22f9f28fca97522808c0d9fa2e4c68d1a87fbc397df"
     }
   ]
 }
