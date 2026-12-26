@@ -1,27 +1,34 @@
 {
-  "latestVersionName": "1.4.28",
-  "latestVersionCode": 189,
+  "latestVersionName": "1.4.29",
+  "latestVersionCode": 190,
   "minSupportedVersionCode": 186,
   "forceUpdate": false,
   "releaseDate": "2026-12-26",
-  "sizeMb": "40.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.28/cadence-music-v1.4.28-v123.apk",
-  "sha256": "bb7e866060c0695887179fc093951770bca03aa5354e84e3b2c34d93f7d08d66",
+  "sizeMb": "40.3",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.29/cadence-music-v1.4.29-arm64.apk",
+  "sha256": "1e5a5e1ae7f9b5085f216b486bdda5d958562737763ca7525ca9f4a5d68a7ce2",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.28 for persistent Spotify playlists, the dedicated Your Episodes screen, shared podcast episode sheets, smooth 1:1 draggable menus, accurate JioSaavn track matching, and fixed Repeat Mode.",
+  "message": "Update to Cadence Music v1.4.29 for the new in-app silent updater, strict ±5s track matching with one-tap Original toggle, Spotify-style Artist Songs redesign, offline QR codes, in-lyrics Dictionary, and faster playback.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Fixed Spotify playlists, albums, and artists disappearing during YouTube Music sync and restored missing playlists in Your Library (libraryV3 null track-count fix + cold-start heal)",
-        "Added a dedicated Your Episodes screen with Spotify-style episode cards, filters, clean empty state, and automatic duplicate cleanup",
-        "Extracted shared PodcastEpisodeDetailsSheet across Home resume tiles, Continue Listening, Recents, Show pages, and Your Episodes with instant open, background description/date fetch, and tappable show name",
-        "Synced real playlist cover art in Recents for local, YouTube Music, and Spotify playlists",
-        "Upgraded bottom sheets to continuous 1:1 drag (55% ↔ 92% ↔ dismiss) from handle, header, or list with haptic snap feedback, removed the extra top handle gap, and fixed Done pill gesture-bar clearance in AddToPlaylistDialog",
-        "Connected the scrolled player sticky header + button to AddToPlaylistDialog (songs) and SavedInEpisodeSheet (podcasts)",
-        "Added a 25s duration mismatch cutoff in TrackMatcher so alternate JioSaavn cuts (like Alfaaz 3:55 vs 3:04) fall back to the exact YouTube stream",
-        "Fixed Repeat Mode end-to-end: synchronous state updates, cancels stale crossfades on Repeat One, stops infinite radio/pagination during Repeat All, steps Repeat One → Repeat All on manual Next/Previous, syncs with Cast, and shows brief status feedback"
+        "Strict ±5s JioSaavn track matching with a one-tap Original pill on the player to switch straight to the YouTube Music master",
+        "New Spotify-style Artist Songs screen with artwork-driven header gradient, collapsing Play button, Follow/Download/Options actions, and album names on every track",
+        "Real offline scannable QR codes in Artist Cadence Code (with QR / Wave Card toggle) and Listen Together room invites",
+        "New in-lyrics Word Meaning lookup (long-press any single lyric line → Meaning) with IPA phonetics and isolated pronunciation audio",
+        "Upgraded in-app updater with reliable OkHttp atomic downloads, SHA-256 verification, and sleek full-screen progress UI",
+        "Fixed Backup Restore crash on Android 15 via safe pre-Hilt staged restore",
+        "Bounded playback resolver timeouts to stop multi-minute song loading stalls",
+        "Disabled accidental artist-name clicks on playlist song rows and fixed stray syntax typo in ArtistVideo"
       ]
     }
-  ]
+  ],
+  "variants": {
+    "arm64-v8a": {
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.29/cadence-music-v1.4.29-arm64.apk",
+      "sizeMb": "40.3",
+      "sha256": "1e5a5e1ae7f9b5085f216b486bdda5d958562737763ca7525ca9f4a5d68a7ce2"
+    }
+  }
 }
