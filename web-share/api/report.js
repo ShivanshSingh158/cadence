@@ -56,12 +56,14 @@ async function readJsonBody(req) {
 async function supaFetch(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
+  const authHeaders = SUPABASE_KEY.startsWith('eyJ')
+    ? { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+    : { apikey: SUPABASE_KEY };
   try {
     return await fetch(`${SUPABASE_URL}${path}`, {
       ...options,
       headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+        ...authHeaders,
         'Content-Type': 'application/json',
         ...(options.headers || {}),
       },
