@@ -1,1 +1,49 @@
-﻿{  "latestVersionName": "1.4.31",  "latestVersionCode": 192,  "minSupportedVersionCode": 190,  "forceUpdate": false,  "releaseDate": "2026-12-26",  "sizeMb": "40.3",  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",  "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",  "title": "New update available",  "message": "Update to Cadence Music v1.4.31 for redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.",  "changelog": [    {      "title": "What's new",      "items": [        "Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes",        "Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows",        "Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety",        "Fixed Spotify Browse pagination, docked navbar background, podcast video player, and audio focus",        "Includes 9.8 MB delta patch for v1.4.30 users (full 40.3 MB arm64 APK fallback)"      ]    }  ],  "variants": {    "arm64-v8a": {      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",      "sizeMb": "40.3",      "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f"    }  },  "patches": [    {      "baseVersionCode": 191,      "baseSha256": "f25b95059d6c1b81f49e1f160c592b7e0bfdd48f4351ca3a2428e0fe5f09cc50",      "abi": "arm64-v8a",      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/patch-191-to-192-arm64.cadpat",      "sizeMb": "9.8",      "sha256": "246ae04b3f71c65fd25b92ff122eb97d3a039faedd2a831e0e58bf4c25a269d0"    }  ]}
+{
+  "latestVersionName": "1.4.33",
+  "latestVersionCode": 194,
+  "minSupportedVersionCode": 190,
+  "forceUpdate": false,
+  "releaseDate": "2026-12-27",
+  "sizeMb": "40.3",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/cadence-music-v1.4.33-arm64.apk",
+  "sha256": "e12facb45efc2f2aed78c1a50367bb52a71cfdd192a9cf2a2db0b2b17a2a8e39",
+  "title": "New update available",
+  "message": "Update to Cadence Music v1.4.33 for the critical database migration hotfix plus the redesigned YouTube-first Podcasts feed, adaptive ABR video engine, Voice Clarity DSP, storyboard scrub previews, private SponsorBlock, and End of chapter sleep timer.",
+  "changelog": [
+    {
+      "title": "What's new",
+      "items": [
+        "Hotfix: registered Room MIGRATION_54_55 in Hilt AppModule so v1.4.31/v1.4.32 users upgrade cleanly with zero data loss",
+        "Redesigned Podcasts tab: YouTube-first UULF RSS feed, instant Room cache, filter chips, and 'You're all caught up' ending",
+        "Adaptive ABR video engine with faster high-quality startup, H.264 retries, and Wi-Fi-aware inline previews",
+        "Playing Episode polish: tappable Auto quality pill in video mode, unclipped 2-line title, and Chapters/Transcript shortcut",
+        "Includes 9.2 MB delta patch from v1.4.31 and 9.0 MB patch from v1.4.32 (40.3 MB arm64 APK fallback)"
+      ]
+    }
+  ],
+  "variants": {
+    "arm64-v8a": {
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/cadence-music-v1.4.33-arm64.apk",
+      "sizeMb": "40.3",
+      "sha256": "e12facb45efc2f2aed78c1a50367bb52a71cfdd192a9cf2a2db0b2b17a2a8e39"
+    }
+  },
+  "patches": [
+    {
+      "baseVersionCode": 192,
+      "baseSha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",
+      "abi": "arm64-v8a",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/patch-192-to-194-arm64.cadpat",
+      "sizeMb": "9.2",
+      "sha256": "8991fd4df44f78de8133e1070e4f6a96252fbee6820aa3c8dd69dcbdc4deec18"
+    },
+    {
+      "baseVersionCode": 193,
+      "baseSha256": "1fe5600f54a658fb3f7fee879f8d72e6025accb01eaef0b6b58eb9684f2c18b7",
+      "abi": "arm64-v8a",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.33/patch-193-to-194-arm64.cadpat",
+      "sizeMb": "9.0",
+      "sha256": "56933eb371a17ac96ecd3137f1e60ce9fe199f4c963ff9dde6c17fb19e410298"
+    }
+  ]
+}
