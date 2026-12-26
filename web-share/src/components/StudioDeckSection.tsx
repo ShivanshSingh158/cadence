@@ -1,5 +1,5 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
 import {
   ArrowRight,
   BarChart3,
@@ -161,6 +161,13 @@ interface StudioDeckSectionProps {
 
 export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProps) {
   const { isPlaying: globalPlaying, prefersReduced } = useMotionPlayback();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const { scrollYProgress: stageProgress } = useScroll({
+    target: stageRef,
+    offset: ['start end', 'center center'],
+  });
+  const phoneScale = useTransform(stageProgress, [0, 1], [0.94, 1]);
+  const phoneOffsetY = useTransform(stageProgress, [0, 1], [28, 0]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [hovered, setHovered] = useState(false);
@@ -394,6 +401,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
       {/* Unified Split Showcase Stage */}
       <BlurFade delay={0.14}>
         <div
+          ref={stageRef}
           id={`studio-panel-${active.id}`}
           role="tabpanel"
           aria-labelledby={`studio-tab-${active.id}`}
@@ -453,8 +461,15 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
               </motion.div>
             </AnimatePresence>
 
-            {/* Right column: real Cadence Android screenshot inside ambient-lit tilted phone */}
-            <div className="flex flex-col items-center justify-center">
+            {/* Right column: real Cadence Android screenshot inside scroll-linked tilted phone */}
+            <motion.div
+              style={
+                prefersReduced
+                  ? undefined
+                  : { scale: phoneScale, y: phoneOffsetY, willChange: 'transform' }
+              }
+              className="flex flex-col items-center justify-center"
+            >
               <TiltCard maxDeg={7} className="relative">
                 <motion.div
                   animate={
@@ -498,7 +513,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
               <p className="mt-5 text-[12px] font-medium text-[#9b96ad] tabular-slashed">
                 Real Android app · v{release.latestVersionName}
               </p>
-            </div>
+            </motion.div>
           </div>
         </div>
       </BlurFade>

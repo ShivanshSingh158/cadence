@@ -33,6 +33,10 @@
       "destination": "/api/report"
     },
     {
+      "source": "/api/admin-auth",
+      "destination": "/api/admin-auth"
+    },
+    {
       "source": "/api/admin-reports",
       "destination": "/api/admin-reports"
     },
@@ -240,6 +244,19 @@
     },
     {
       "source": "/admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/api/admin-(.*)",
       "headers": [
         {
           "key": "X-Robots-Tag",

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { checkDistributedRateLimit } = require('./_rate_limit');
 
 const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
 const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
@@ -10,30 +11,10 @@ const SUPABASE_KEY =
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const DIGITS = '23456789';
 
-// Lightweight per-instance sliding window rate limit (mitigates bursts/spam)
-const RATE_WINDOW_MS = 60_000;
+// Cross-region distributed rate limit (24 req / 60s per IP hash)
+const RATE_WINDOW_SEC = 60;
 const RATE_MAX_REQ = 24;
 const MAX_BODY_BYTES = 16 * 1024;
-const ipHits = new Map();
-
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const key = ip || 'unknown';
-  const entry = ipHits.get(key) || [];
-  const fresh = entry.filter((t) => now - t < RATE_WINDOW_MS);
-  if (fresh.length >= RATE_MAX_REQ) {
-    ipHits.set(key, fresh);
-    return false;
-  }
-  fresh.push(now);
-  ipHits.set(key, fresh);
-  if (ipHits.size > 1000) {
-    for (const [k, v] of ipHits) {
-      if (v.every((t) => now - t >= RATE_WINDOW_MS)) ipHits.delete(k);
-    }
-  }
-  return true;
-}
 
 function safeHttpsUrl(raw) {
   if (!raw || typeof raw !== 'string') return '';
@@ -90,11 +71,20 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '')
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
     .split(',')[0]
     .trim();
-  if (!checkRateLimit(clientIp)) {
-    res.setHeader('Retry-After', '60');
+  const ipHash = crypto.createHash('sha256').update(`shorten:${clientIp}`).digest('hex').slice(0, 20);
+  const allowed = await checkDistributedRateLimit({
+    supabaseUrl: SUPABASE_URL,
+    supabaseKey: SUPABASE_KEY,
+    bucket: `short_m:${ipHash}`,
+    windowSec: RATE_WINDOW_SEC,
+    maxHits: RATE_MAX_REQ,
+  });
+  if (!allowed) {
+    res.setHeader('Retry-After', String(RATE_WINDOW_SEC));
+    res.setHeader('X-RateLimit-Scope', 'ip');
     res.status(429).json({ error: 'Too many requests' });
     return;
   }

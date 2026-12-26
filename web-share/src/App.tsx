@@ -64,14 +64,22 @@ function AppContent() {
       <ScrollProgressHeader route={route} onNavigate={navigate} />
 
       <main>
-        <AnimatePresence mode="wait">
+        <AnimatePresence
+          mode="wait"
+          onExitComplete={() => {
+            if (typeof window !== 'undefined' && !window.location.hash) {
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }
+          }}
+        >
           {route === '/' && (
             <motion.div
               key="home"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: 'opacity' }}
             >
               <AmbientHero release={release} onNavigate={navigate} />
               <StudioDeckSection release={release} onNavigate={navigate} />

@@ -4,43 +4,28 @@ const {
   shouldSendAlert,
   sendAlertNotification,
 } = require('./_diagnostics_common');
+const {
+  checkDistributedRateLimit,
+  maybePurgeExpiredRateLimits,
+} = require('./_rate_limit');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const HASH_SALT =
-  process.env.DIAG_INSTALL_SALT ||
-  (process.env.SUPABASE_SERVICE_ROLE_KEY
-    ? sha256Short(`salt:${process.env.SUPABASE_SERVICE_ROLE_KEY}`, 32)
-    : process.env.VERCEL_PROJECT_ID || 'local-dev-ephemeral');
-if (!process.env.DIAG_INSTALL_SALT && process.env.VERCEL_ENV === 'production') {
-  console.warn('[api/report] DIAG_INSTALL_SALT is unset; using derived runtime fallback.');
+
+function resolveInstallSalt() {
+  if (process.env.DIAG_INSTALL_SALT && process.env.DIAG_INSTALL_SALT.trim().length >= 8) {
+    return process.env.DIAG_INSTALL_SALT.trim();
+  }
+  if (process.env.VERCEL_ENV === 'production') {
+    return ''; // Fail closed in production so install hashes never silently couple to DB keys
+  }
+  return process.env.VERCEL_PROJECT_ID || 'local-dev-ephemeral';
 }
 
 const MAX_BODY_BYTES = 24 * 1024;
 const IP_MIN_LIMIT = 10;
 const IP_HR_LIMIT = 40;
 const INSTALL_DAY_LIMIT = 8;
-
-// Note: bounded per-instance sliding window; swap to Upstash Redis for cross-region limits.
-const ipBuckets = new Map();
-const installBuckets = new Map();
-
-function checkSlidingLimit(map, key, windowMs, maxHits) {
-  const now = Date.now();
-  const list = (map.get(key) || []).filter((t) => now - t < windowMs);
-  if (list.length >= maxHits) {
-    map.set(key, list);
-    return false;
-  }
-  list.push(now);
-  map.set(key, list);
-  if (map.size > 2000) {
-    for (const [k, v] of map) {
-      if (v.every((t) => now - t >= windowMs)) map.delete(k);
-    }
-  }
-  return true;
-}
 
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
@@ -85,12 +70,10 @@ async function supaFetch(path, options = {}) {
 module.exports = async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // Native Android OkHttp does not need CORS; block cross-origin browser abuse.
 
   if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.status(204).end();
+    res.status(403).end();
     return;
   }
 
@@ -99,15 +82,35 @@ module.exports = async (req, res) => {
     return;
   }
 
+  const hashSalt = resolveInstallSalt();
+  if (!hashSalt) {
+    res.status(503).json({ error: 'DIAG_INSTALL_SALT not configured' });
+    return;
+  }
+
   const clientIp = String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
     .split(',')[0]
     .trim();
-  const ipHash = sha256Short(`ip:${HASH_SALT}:${clientIp}`, 20);
-  if (
-    !checkSlidingLimit(ipBuckets, `m:${ipHash}`, 60_000, IP_MIN_LIMIT) ||
-    !checkSlidingLimit(ipBuckets, `h:${ipHash}`, 3_600_000, IP_HR_LIMIT)
-  ) {
+  const ipHash = sha256Short(`ip:${hashSalt}:${clientIp}`, 20);
+  const [minOk, hrOk] = await Promise.all([
+    checkDistributedRateLimit({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
+      bucket: `rep_m:${ipHash}`,
+      windowSec: 60,
+      maxHits: IP_MIN_LIMIT,
+    }),
+    checkDistributedRateLimit({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
+      bucket: `rep_h:${ipHash}`,
+      windowSec: 3600,
+      maxHits: IP_HR_LIMIT,
+    }),
+  ]);
+  if (!minOk || !hrOk) {
     res.setHeader('Retry-After', '60');
+    res.setHeader('X-RateLimit-Scope', 'ip');
     res.status(429).json({ error: 'Too many requests' });
     return;
   }
@@ -121,17 +124,26 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const sanitized = validateAndSanitizeReport(body, HASH_SALT);
+  const sanitized = validateAndSanitizeReport(body, hashSalt);
   if (sanitized.error) {
     res.status(400).json({ error: sanitized.error });
     return;
   }
 
-  if (!checkSlidingLimit(installBuckets, sanitized.installHash, 86_400_000, INSTALL_DAY_LIMIT)) {
+  const installOk = await checkDistributedRateLimit({
+    supabaseUrl: SUPABASE_URL,
+    supabaseKey: SUPABASE_KEY,
+    bucket: `rep_d:${sanitized.installHash}`,
+    windowSec: 86_400,
+    maxHits: INSTALL_DAY_LIMIT,
+  });
+  if (!installOk) {
     res.setHeader('Retry-After', '3600');
+    res.setHeader('X-RateLimit-Scope', 'install');
     res.status(429).json({ error: 'Daily report limit reached' });
     return;
   }
+  void maybePurgeExpiredRateLimits({ supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
 
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     res.status(503).json({ error: 'Diagnostics store not configured' });

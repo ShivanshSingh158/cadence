@@ -257,42 +257,19 @@ export function buildAiFixPrompt(issue: DiagnosticIssue, report?: DiagnosticRepo
   ].join('\n');
 }
 
-const SESSION_KEY = 'cadence_admin_token';
-const LOCAL_KEY = 'cadence_admin_token_remember';
+const LEGACY_SESSION_KEY = 'cadence_admin_token';
+const LEGACY_LOCAL_KEY = 'cadence_admin_token_remember';
 
-export function readStoredToken(): { token: string; remembered: boolean } {
-  if (typeof window === 'undefined') return { token: '', remembered: false };
-  try {
-    const remembered = window.localStorage.getItem(LOCAL_KEY);
-    if (remembered) return { token: remembered, remembered: true };
-    const sess = window.sessionStorage.getItem(SESSION_KEY);
-    return { token: sess || '', remembered: false };
-  } catch {
-    return { token: '', remembered: false };
-  }
-}
-
-export function saveStoredToken(token: string, remember: boolean): void {
+/**
+ * Removes any legacy bearer tokens stored in Web Storage by older builds.
+ * Admin authentication now relies exclusively on an HttpOnly; Secure; SameSite=Strict cookie.
+ */
+export function purgeLegacyStoredTokens(): void {
   if (typeof window === 'undefined') return;
   try {
-    if (remember) {
-      window.localStorage.setItem(LOCAL_KEY, token);
-      window.sessionStorage.removeItem(SESSION_KEY);
-    } else {
-      window.sessionStorage.setItem(SESSION_KEY, token);
-      window.localStorage.removeItem(LOCAL_KEY);
-    }
+    window.sessionStorage.removeItem(LEGACY_SESSION_KEY);
+    window.localStorage.removeItem(LEGACY_LOCAL_KEY);
   } catch {
-    // Ignore storage quota / privacy mode failures
-  }
-}
-
-export function clearStoredToken(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(SESSION_KEY);
-    window.localStorage.removeItem(LOCAL_KEY);
-  } catch {
-    // Ignore
+    // Ignore storage privacy restrictions
   }
 }

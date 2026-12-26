@@ -1,4 +1,4 @@
-﻿{
+{
   "configVersion": 1,
   "updatedAt": "2026-12-25",
   "banner": {
@@ -18,17 +18,46 @@
     "enableLosslessAddons": true,
     "enableKiloTranslation": true,
     "enableMixTransitions": true,
-    "screenOffVolumeKeysDefault": false
+    "screenOffVolumeKeysDefault": false,
+    "enableLiveRadio": true,
+    "enableHearthisMixes": true
+  },
+  "metadata": {
+    "enableMusicBrainz": true,
+    "enableWikidata": true,
+    "enableTheAudioDb": false,
+    "maxHealerLookupsPerRun": 10
   },
   "lyrics": {
     "providerPriority": [
-      "betterlyrics",
-      "lrclib",
-      "simpmusic",
-      "youlyplus",
-      "kugou",
-      "paxsenixlyrics"
+      "YouLyPlus",
+      "Paxsenix",
+      "Unison",
+      "BetterLyrics",
+      "SimpMusic",
+      "LrcLib",
+      "Kugou",
+      "YouTubeSubtitle",
+      "YouTubeMusic"
+    ],
+    "disabledProviders": []
+  },
+  "spotify": {
+    "disableOperations": [
+      "browseAll",
+      "browsePage"
     ]
+  },
+  "youtube": {
+    "disabledClients": [],
+    "pipedMirrors": [
+      "https://pipedapi.kavin.rocks",
+      "https://pipedapi.adminforge.de"
+    ]
+  },
+  "canvas": {
+    "appleMusicTokenOverride": "",
+    "tidalTokenOverride": ""
   },
   "network": {
     "retryDelaysSec": [3, 6, 12, 24],

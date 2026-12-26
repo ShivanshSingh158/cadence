@@ -1,4 +1,9 @@
-const { ALLOWED_STATUSES, safeEqualToken } = require('./_diagnostics_common');
+const { ALLOWED_STATUSES } = require('./_diagnostics_common');
+const {
+  verifyAdminRequest,
+  verifySameOriginCsrf,
+  writeAdminAuditLog,
+} = require('./_admin_auth');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -41,9 +46,7 @@ module.exports = async (req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 
   if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Methods', 'GET, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    res.status(204).end();
+    res.status(403).end();
     return;
   }
 
@@ -52,10 +55,18 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const authHeader = String(req.headers?.authorization || req.headers?.Authorization || '');
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!safeEqualToken(bearer, ADMIN_TOKEN)) {
+  const auth = verifyAdminRequest(req, ADMIN_TOKEN);
+  if (!auth.authenticated) {
     res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  if (
+    auth.method === 'cookie' &&
+    (req.method === 'PATCH' || req.method === 'DELETE' || req.method === 'POST') &&
+    !verifySameOriginCsrf(req)
+  ) {
+    res.status(403).json({ error: 'Cross-origin request rejected' });
     return;
   }
 
@@ -69,6 +80,16 @@ module.exports = async (req, res) => {
 
   try {
     if (req.method === 'GET') {
+      if (String(query.view || '').trim().toLowerCase() === 'audit') {
+        const auditLimit = Math.min(Math.max(Number(query.limit || 50) || 50, 1), 100);
+        const auditResp = await supaFetch(
+          `/rest/v1/admin_audit_logs?order=created_at.desc&limit=${auditLimit}`,
+        );
+        const logs = auditResp.ok ? await auditResp.json() : [];
+        res.status(200).json({ logs });
+        return;
+      }
+
       const fp = String(query.fingerprint || '').trim();
       if (fp) {
         const fpEnc = encodeURIComponent(fp);
@@ -214,6 +235,16 @@ module.exports = async (req, res) => {
         return;
       }
       const updated = await resp.json();
+      await writeAdminAuditLog({
+        supaFetch,
+        action: typeof patch.status === 'string' ? 'issue.status_update' : 'issue.note_update',
+        fingerprint: fp,
+        details: {
+          ...(typeof patch.status === 'string' ? { status: patch.status } : {}),
+          ...(typeof patch.notes === 'string' ? { noteLength: patch.notes.length } : {}),
+        },
+        req,
+      });
       res.status(200).json({ ok: true, issue: updated[0] || null });
       return;
     }
@@ -224,6 +255,10 @@ module.exports = async (req, res) => {
         res.status(400).json({ error: 'fingerprint is required' });
         return;
       }
+      const existingResp = await supaFetch(
+        `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}&select=title,category,status&limit=1`,
+      );
+      const existingRow = existingResp.ok ? (await existingResp.json())[0] || null : null;
       const resp = await supaFetch(
         `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}`,
         { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
@@ -232,6 +267,13 @@ module.exports = async (req, res) => {
         res.status(502).json({ error: 'Delete failed' });
         return;
       }
+      await writeAdminAuditLog({
+        supaFetch,
+        action: 'issue.delete',
+        fingerprint: fp,
+        details: existingRow ? { title: existingRow.title, category: existingRow.category, previousStatus: existingRow.status } : {},
+        req,
+      });
       res.status(200).json({ ok: true });
       return;
     }

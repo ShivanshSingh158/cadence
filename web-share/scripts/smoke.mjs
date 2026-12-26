@@ -222,4 +222,94 @@ assert.ok(
   'Vite build must emit a separate lazy AdminPage-*.js chunk',
 );
 
+// 12. Enterprise hardening regression tests (HttpOnly cookie auth, CSRF, locked CORS, fail-closed salt, SEO)
+// 12a. robots.txt blocks /admin & advertises sitemap.xml
+const robotsTxt = fs.readFileSync(path.join(root, 'public/robots.txt'), 'utf8');
+assert.ok(robotsTxt.includes('Disallow: /admin'), 'robots.txt must disallow /admin');
+assert.ok(robotsTxt.includes('Sitemap: https://cadenceplay.vercel.app/sitemap.xml'), 'robots.txt must list sitemap');
+
+// 12b. IndexNow key file exists in both public/ and dist/
+const indexNowKey = '3943839cd080b754974fefb3519af86b';
+assert.ok(fs.existsSync(path.join(root, `public/${indexNowKey}.txt`)), 'IndexNow key must exist in public/');
+assert.ok(fs.existsSync(path.join(root, `dist/${indexNowKey}.txt`)), 'IndexNow key must be copied to dist/');
+
+// 12c. adminTypes.ts must NEVER store tokens in localStorage/sessionStorage
+const adminTypesSrc = fs.readFileSync(path.join(root, 'src/pages/admin/adminTypes.ts'), 'utf8');
+assert.ok(!adminTypesSrc.includes('setItem'), 'adminTypes.ts must never write admin tokens to Web Storage');
+
+// 12d. api/report.js locks CORS & fails closed in production if DIAG_INSTALL_SALT unset
+assert.ok(
+  !repBadRes.headers['Access-Control-Allow-Origin'],
+  'api/report.js must not emit Access-Control-Allow-Origin: *',
+);
+const prevVercelEnv = process.env.VERCEL_ENV;
+const prevSalt = process.env.DIAG_INSTALL_SALT;
+process.env.VERCEL_ENV = 'production';
+delete process.env.DIAG_INSTALL_SALT;
+const repNoSaltRes = createMockRes();
+await reportHandler(
+  {
+    method: 'POST',
+    headers: { 'x-forwarded-for': '10.0.0.11' },
+    body: { kind: 'CRASH' },
+  },
+  repNoSaltRes,
+);
+assert.equal(repNoSaltRes.statusCode, 503, 'api/report.js must fail closed (503) in prod without DIAG_INSTALL_SALT');
+if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = prevVercelEnv;
+if (prevSalt === undefined) delete process.env.DIAG_INSTALL_SALT; else process.env.DIAG_INSTALL_SALT = prevSalt;
+
+// 12e. api/admin-auth.js issues HttpOnly SameSite=Strict cookie (never exposing raw token) + blocks cross-origin CSRF
+delete require.cache[require.resolve(path.join(root, 'api/admin-auth.js'))];
+const adminAuthHandler = require(path.join(root, 'api/admin-auth.js'));
+const loginBadOrigin = createMockRes();
+await adminAuthHandler(
+  {
+    method: 'POST',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://evil.example' },
+    body: { token: 'test-admin-secret-token' },
+  },
+  loginBadOrigin,
+);
+assert.equal(loginBadOrigin.statusCode, 403, 'api/admin-auth.js must block cross-origin POST');
+
+const loginOk = createMockRes();
+await adminAuthHandler(
+  {
+    method: 'POST',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://cadenceplay.vercel.app' },
+    body: { token: 'test-admin-secret-token', remember: true },
+  },
+  loginOk,
+);
+assert.equal(loginOk.statusCode, 200, 'api/admin-auth.js must sign in valid passkey');
+const setCookie = String(loginOk.headers['Set-Cookie'] || '');
+assert.ok(setCookie.includes('HttpOnly'), 'session cookie must be HttpOnly');
+assert.ok(setCookie.includes('SameSite=Strict'), 'session cookie must be SameSite=Strict');
+assert.ok(setCookie.includes('Secure'), 'session cookie must be Secure on non-localhost');
+assert.ok(!setCookie.includes('test-admin-secret-token'), 'session cookie must never expose raw admin token');
+
+const cookiePair = setCookie.split(';')[0];
+const adminCookieCsrfBlock = createMockRes();
+await adminHandler(
+  {
+    method: 'DELETE',
+    url: '/api/admin-reports?fingerprint=abc',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://evil.example', cookie: cookiePair },
+  },
+  adminCookieCsrfBlock,
+);
+assert.equal(adminCookieCsrfBlock.statusCode, 403, 'api/admin-reports.js must block cross-origin cookie DELETE');
+
+const sessionCheck = createMockRes();
+await adminAuthHandler(
+  {
+    method: 'GET',
+    headers: { host: 'cadenceplay.vercel.app', cookie: cookiePair },
+  },
+  sessionCheck,
+);
+assert.equal(sessionCheck.statusCode, 200);
+assert.equal(sessionCheck.body.authenticated, true, 'GET /api/admin-auth must recognize valid signed cookie');
+
 console.log('ALL_SMOKE_TESTS_PASSED');

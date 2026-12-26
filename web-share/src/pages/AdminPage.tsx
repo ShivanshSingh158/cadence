@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  clearStoredToken,
-  readStoredToken,
-  saveStoredToken,
+  purgeLegacyStoredTokens,
   type AdminTab,
   type AdminToast,
   type BuildFilter,
@@ -35,9 +33,8 @@ const EMPTY_SUMMARY: DiagnosticSummary = {
 
 export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   const prefersReduced = useReducedMotion();
-  const initialAuth = useRef(readStoredToken());
-  const [token, setToken] = useState(initialAuth.current.token);
-  const [signedIn, setSignedIn] = useState(Boolean(initialAuth.current.token));
+  const [signedIn, setSignedIn] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -103,37 +100,52 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
     };
   }, []);
 
-  const apiCall = useCallback(
-    async (path: string, authToken: string, opts: RequestInit = {}) => {
-      const resp = await fetch(path, {
-        ...opts,
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-          ...(opts.headers || {}),
-        },
+  // Wipe legacy localStorage/sessionStorage tokens and check HttpOnly session cookie once
+  useEffect(() => {
+    purgeLegacyStoredTokens();
+    let cancelled = false;
+    fetch('/api/admin-auth', { credentials: 'include' })
+      .then((r) => r.json().catch(() => ({})))
+      .then((data) => {
+        if (!cancelled) setSignedIn(Boolean(data?.authenticated));
+      })
+      .catch(() => {
+        if (!cancelled) setSignedIn(false);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecking(false);
       });
-      if (resp.status === 401) {
-        clearStoredToken();
-        setToken('');
-        setSignedIn(false);
-        setSelectedFp('');
-        setDetailIssue(null);
-        setDetailReports([]);
-        setAuthError("That passkey didn't match. Please double-check and try again.");
-        setShakeKey((k) => k + 1);
-        throw new Error('Unauthorized');
-      }
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-      return data;
-    },
-    []
-  );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const apiCall = useCallback(async (path: string, opts: RequestInit = {}) => {
+    const resp = await fetch(path, {
+      ...opts,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(opts.headers || {}),
+      },
+    });
+    if (resp.status === 401) {
+      setSignedIn(false);
+      setSelectedFp('');
+      setDetailIssue(null);
+      setDetailReports([]);
+      setAuthError('Your session expired. Please sign in again.');
+      setShakeKey((k) => k + 1);
+      throw new Error('Unauthorized');
+    }
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
+  }, []);
 
   const loadIssues = useCallback(
     async (silent = false) => {
-      if (!token) return;
+      if (!signedIn) return;
       if (!silent) setLoading(true);
       try {
         const params = new URLSearchParams({
@@ -146,8 +158,8 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
         if (searchQuery.trim()) params.set('q', searchQuery.trim());
 
         const [filtered, everything] = await Promise.all([
-          apiCall(`/api/admin-reports?${params}`, token),
-          apiCall('/api/admin-reports?status=all&limit=100', token),
+          apiCall(`/api/admin-reports?${params}`),
+          apiCall('/api/admin-reports?status=all&limit=100'),
         ]);
         setIssues(Array.isArray(filtered.issues) ? filtered.issues : []);
         setSummary(filtered.summary || EMPTY_SUMMARY);
@@ -167,17 +179,17 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
       pushToast,
       searchQuery,
       severityFilter,
+      signedIn,
       sortMode,
       statusFilter,
-      token,
     ]
   );
 
   useEffect(() => {
-    if (signedIn && token) {
+    if (signedIn) {
       loadIssues(false);
     }
-  }, [signedIn, token, loadIssues]);
+  }, [signedIn, loadIssues]);
 
   // Optional 30s auto-refresh (pauses while tab is hidden)
   useEffect(() => {
@@ -192,14 +204,13 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
 
   const openDetail = useCallback(
     async (fp: string) => {
-      if (!token) return;
+      if (!signedIn) return;
       setSelectedFp(fp);
       setSampleIndex(0);
       setDetailLoading(true);
       try {
         const data = await apiCall(
-          `/api/admin-reports?fingerprint=${encodeURIComponent(fp)}`,
-          token
+          `/api/admin-reports?fingerprint=${encodeURIComponent(fp)}`
         );
         setDetailIssue(data.issue || null);
         setDetailReports(Array.isArray(data.reports) ? data.reports : []);
@@ -212,7 +223,7 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
         setDetailLoading(false);
       }
     },
-    [apiCall, pushToast, token]
+    [apiCall, pushToast, signedIn]
   );
 
   // Keyboard shortcuts: Esc closes modal/drawer, R refreshes, arrows switch samples
@@ -252,26 +263,41 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
     setAuthLoading(true);
     setAuthError('');
     try {
-      const data = await apiCall('/api/admin-reports?status=open', nextToken);
-      saveStoredToken(nextToken, remember);
-      setToken(nextToken);
-      setIssues(Array.isArray(data.issues) ? data.issues : []);
-      setSummary(data.summary || EMPTY_SUMMARY);
+      const resp = await fetch('/api/admin-auth', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: nextToken, remember }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.authenticated) {
+        setAuthError(
+          data?.error || "That passkey didn't match. Please double-check and try again."
+        );
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      purgeLegacyStoredTokens();
       setSignedIn(true);
       pushToast('Signed in to Cadence Admin', 'success');
     } catch (err) {
-      if (err instanceof Error && err.message !== 'Unauthorized') {
-        setAuthError(err.message);
-        setShakeKey((k) => k + 1);
-      }
+      setAuthError(err instanceof Error ? err.message : 'Unable to reach auth server');
+      setShakeKey((k) => k + 1);
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleSignOut = () => {
-    clearStoredToken();
-    setToken('');
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/admin-auth', {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+    } catch {
+      // Clear local UI state regardless
+    }
+    purgeLegacyStoredTokens();
     setSignedIn(false);
     setSelectedFp('');
     setDetailIssue(null);
@@ -283,10 +309,10 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   };
 
   const handleUpdateStatus = async (status: IssueStatus) => {
-    if (!token || !detailIssue) return;
+    if (!signedIn || !detailIssue) return;
     setSavingStatus(true);
     try {
-      const data = await apiCall('/api/admin-reports', token, {
+      const data = await apiCall('/api/admin-reports', {
         method: 'PATCH',
         body: JSON.stringify({ fingerprint: detailIssue.fingerprint, status }),
       });
@@ -309,10 +335,10 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   };
 
   const handleSaveNote = async (note: string) => {
-    if (!token || !detailIssue) return;
+    if (!signedIn || !detailIssue) return;
     setSavingNote(true);
     try {
-      const data = await apiCall('/api/admin-reports', token, {
+      const data = await apiCall('/api/admin-reports', {
         method: 'PATCH',
         body: JSON.stringify({ fingerprint: detailIssue.fingerprint, notes: note }),
       });
@@ -329,12 +355,11 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   };
 
   const handleConfirmDelete = async () => {
-    if (!token || !detailIssue) return;
+    if (!signedIn || !detailIssue) return;
     setDeleting(true);
     try {
       await apiCall(
         `/api/admin-reports?fingerprint=${encodeURIComponent(detailIssue.fingerprint)}`,
-        token,
         { method: 'DELETE' }
       );
       setDeleteOpen(false);
@@ -351,6 +376,14 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
       setDeleting(false);
     }
   };
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-[100svh] items-center justify-center">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[rgba(196,181,253,0.18)] border-t-[#1ed760]" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[100svh]">
