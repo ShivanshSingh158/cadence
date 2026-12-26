@@ -1,41 +1,41 @@
 {
-  "latestVersionName": "1.4.30",
-  "latestVersionCode": 191,
+  "latestVersionName": "1.4.31",
+  "latestVersionCode": 192,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-26",
-  "sizeMb": "40.4",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.30/cadence-music-v1.4.30-arm64.apk",
-  "sha256": "f25b95059d6c1b81f49e1f160c592b7e0bfdd48f4351ca3a2428e0fe5f09cc50",
+  "sizeMb": "40.3",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",
+  "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.30 for Live Radio, MusicBrainz/Wikidata/iTunes metadata enrichment, offline artwork & Canvas caching, and the latest player & podcast polish.",
+  "message": "Update to Cadence Music v1.4.31 for redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Added Live Radio with Radio Browser & Hearthis streams and a new Home Radio chip",
-        "Added MusicBrainz, Wikidata, and iTunes metadata enrichment for richer artist & album details",
-        "Added offline artwork and Canvas caching for smoother offline playback & instant covers",
-        "Updated player, Canvas pool, podcast show/episode screens, search results, and storage settings",
-        "Includes 9.5 MB delta patch for v1.4.29 users (full 40.4 MB arm64 APK fallback for older versions)"
+        "Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes",
+        "Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows",
+        "Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety",
+        "Fixed Spotify Browse pagination, docked navbar background, podcast video player, and audio focus",
+        "Includes 9.8 MB delta patch for v1.4.30 users (full 40.3 MB arm64 APK fallback)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.30/cadence-music-v1.4.30-arm64.apk",
-      "sizeMb": "40.4",
-      "sha256": "f25b95059d6c1b81f49e1f160c592b7e0bfdd48f4351ca3a2428e0fe5f09cc50"
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk",
+      "sizeMb": "40.3",
+      "sha256": "7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 190,
-      "baseSha256": "1e5a5e1ae7f9b5085f216b486bdda5d958562737763ca7525ca9f4a5d68a7ce2",
+      "baseVersionCode": 191,
+      "baseSha256": "f25b95059d6c1b81f49e1f160c592b7e0bfdd48f4351ca3a2428e0fe5f09cc50",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.30/patch-190-to-191-arm64.cadpat",
-      "sizeMb": "9.5",
-      "sha256": "4118b4917b327da6c56c2adc37ff29a894d52890c165ac27a792de86f824e175"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/patch-191-to-192-arm64.cadpat",
+      "sizeMb": "9.8",
+      "sha256": "246ae04b3f71c65fd25b92ff122eb97d3a039faedd2a831e0e58bf4c25a269d0"
     }
   ]
 }
