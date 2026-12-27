@@ -1,49 +1,41 @@
 {
-  "latestVersionName": "1.4.36",
-  "latestVersionCode": 197,
+  "latestVersionName": "1.4.37",
+  "latestVersionCode": 198,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-27",
-  "sizeMb": "40.5",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.36/cadence-music-v1.4.36-arm64.apk",
-  "sha256": "de2d7165249f92b3cf20c2d9d255a930f433e41e54cc153f5ea005c63d17d0f4",
+  "sizeMb": "40.6",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/cadence-music-v1.4.37-arm64.apk",
+  "sha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.36 for the new Manage Following & 2-way YouTube Sync screen, much faster instant-load Podcast feed, separated Music & Podcast/YouTube Search, fixed 'More from Your new episodes', and refined Home header spacing.",
+  "message": "Update to Cadence Music v1.4.37 for fixed audio & podcast video playback, instant Canvas loading, auto-on Smart Shuffle with diversity scoring, unified Discovery/Browse screens, redesigned Connect sheet & MiniPlayer controls, and Library polish.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "New Manage Following screen with Creators & Shows grouping, search, bell & queue rules, Hidden channels Unhide, language preference, bulk unfollow with 4s Undo deferral, and 2-way YouTube Sync + smart channel import picker",
-        "Instant-load Podcast feed with 0 ms Tier 3 disk snapshot, 15-min sync TTL, cached YouTube Podcast chip endpoint, and parallel Wave 1/Wave 2 loading",
-        "Separated Music Search & Podcast/YouTube Search with a compact Podcasts/Music pill toggle, 0 ms flip cache, mode-scoped Recents & Offline search, and true YouTube autocomplete in Podcast mode",
-        "Fixed 'More from Your new episodes' showing 'No items found in this section.' with full multi-row & two-column browse parsing and podcast ListQueue playback",
-        "Refined Home header chip spacing, flush avatar alignment, and fixed compile issues (9.9 MB delta patch from v1.4.35, 10.2 MB from v1.4.34)"
+        "Fixed playback crash ('Stream was interrupted' / wrong-thread access) and restored smooth podcast video startup with osho-player bitrate floor, accurate error messages, and 20s fallback timeout",
+        "Instant Canvas loading (no 280ms delay on cache hits, kept warm across collapse, frame 0 shown while paused, next-track prefetch) and removed the inline lyrics loading skeleton",
+        "Smart Shuffle v2 auto-enabled on cold start with MMR diversity, exponential recency decay, no-pill Smart icon, plus auto-shuffling Home pills every 30 min",
+        "Unified Spotify-style Discovery & Browse screens with 24h caching, smooth 6-stop gradients, Playlists You Can Watch vertical pager, and fixed header overlaps",
+        "Redesigned Connect sheet (no duplicate active row, slim 3dp volume track), compact unified MiniPlayer controls, balanced nav fade, Library polish, Your Episodes menu, and silent playback/video telemetry (9.9 MB delta patch from v1.4.36)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.36/cadence-music-v1.4.36-arm64.apk",
-      "sizeMb": "40.5",
-      "sha256": "de2d7165249f92b3cf20c2d9d255a930f433e41e54cc153f5ea005c63d17d0f4"
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/cadence-music-v1.4.37-arm64.apk",
+      "sizeMb": "40.6",
+      "sha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 196,
-      "baseSha256": "588571842400e1b265e3b3f8b2ceb1fc7fc603eb2b57e4f938c7707dfc6b8b25",
+      "baseVersionCode": 197,
+      "baseSha256": "de2d7165249f92b3cf20c2d9d255a930f433e41e54cc153f5ea005c63d17d0f4",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.36/patch-196-to-197-arm64.cadpat",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/patch-197-to-198-arm64.cadpat",
       "sizeMb": "9.9",
-      "sha256": "4e418a6a36436ee37ecbc39f1d62548c034a0d9c376672715bcdf4467074e1a3"
-    },
-    {
-      "baseVersionCode": 195,
-      "baseSha256": "3e1928f4dd3b199c3ace0939a5446617983960dbedb589782be14e3d8ff27533",
-      "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.36/patch-195-to-197-arm64.cadpat",
-      "sizeMb": "10.2",
-      "sha256": "cc0c316a1349d92d2127f12e5c86a80d2553a1af16ca7ef4b873c22dc572bcdd"
+      "sha256": "9bdf08092afc9eec013ef03f8473ea5f0a3ffbfc64ef8f30e8244daafd14a3ab"
     }
   ]
 }
