@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-27T16:07:41.832Z",
+  "checkedAt": "2026-12-27T21:13:46.848Z",
   "intervalMinutes": 60,
   "overall": "up",
   "counts": {
@@ -16,8 +16,8 @@
       "group": "Cadence",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 507,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 620,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -27,8 +27,8 @@
       "group": "Cadence",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 374,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 184,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -38,8 +38,8 @@
       "group": "YouTube",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 365,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 102,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -49,8 +49,8 @@
       "group": "YouTube",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 990,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 629,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -60,8 +60,8 @@
       "group": "Spotify",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 450,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 215,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -71,8 +71,8 @@
       "group": "Spotify",
       "status": "up",
       "httpStatus": 401,
-      "latencyMs": 577,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 194,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -82,8 +82,8 @@
       "group": "Lyrics",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 857,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 275,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -93,8 +93,8 @@
       "group": "Lyrics",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 693,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 1408,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -104,8 +104,8 @@
       "group": "Lyrics",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 905,
-      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "latencyMs": 226,
+      "lastCheckedAt": "2026-12-27T21:13:46.848Z",
       "lastFailureAt": null,
       "lastError": null
     }
