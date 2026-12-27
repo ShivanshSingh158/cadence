@@ -5,6 +5,7 @@ import {
   Bug,
   LogOut,
   RefreshCw,
+  ScrollText,
 } from 'lucide-react';
 import { CadenceLogo } from '../../components/CadenceLogo';
 import type { AdminTab } from './adminTypes';
@@ -25,6 +26,7 @@ const TABS: { id: AdminTab; label: string; icon: typeof Bug }[] = [
   { id: 'issues', label: 'Issues', icon: Bug },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'status', label: 'App Status', icon: Activity },
+  { id: 'audit', label: 'Audit Log', icon: ScrollText },
 ];
 
 export function AdminTopBar({

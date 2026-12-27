@@ -23,9 +23,11 @@ function resolveInstallSalt() {
 }
 
 const MAX_BODY_BYTES = 24 * 1024;
-const IP_MIN_LIMIT = 10;
-const IP_HR_LIMIT = 40;
-const INSTALL_DAY_LIMIT = 8;
+const IP_MIN_LIMIT = 12;
+const IP_HR_LIMIT = 60;
+const INSTALL_DAY_NONFATAL_LIMIT = 15;
+const INSTALL_DAY_FATAL_LIMIT = 6;
+const HEARTBEAT_DAY_LIMIT = 3;
 
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
@@ -124,18 +126,83 @@ module.exports = async (req, res) => {
     return;
   }
 
+  // Handle once-daily anonymous health heartbeat (Crash-Free Users % & Version Adoption %)
+  if (body && body.type === 'heartbeat') {
+    if (!SUPABASE_URL || !SUPABASE_KEY) {
+      res.status(503).json({ error: 'Diagnostics store not configured' });
+      return;
+    }
+    const installHash = sha256Short(`${hashSalt}:${String(body.installId || 'anon')}`, 24);
+    const hbOk = await checkDistributedRateLimit({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
+      bucket: `hb_d:${installHash}`,
+      windowSec: 86_400,
+      maxHits: HEARTBEAT_DAY_LIMIT,
+    });
+    if (!hbOk) {
+      res.status(200).json({ ok: true, status: 'deduped' });
+      return;
+    }
+    const dayUtc = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dayUtc || ''))
+      ? String(body.dayUtc)
+      : new Date().toISOString().slice(0, 10);
+    const versionCode = Number.isInteger(body.versionCode) && body.versionCode > 0 ? body.versionCode : 1;
+    const versionName = String(body.versionName || '').replace(/[^\w.\-]/g, '').slice(0, 32);
+    const abi = String(body.abi || '').replace(/[^\w\-]/g, '').slice(0, 24);
+    const sdkInt = Number.isInteger(body.sdkInt) ? body.sdkInt : null;
+    try {
+      const hbResp = await supaFetch('/rest/v1/diagnostic_daily_installs?on_conflict=day_utc,install_hash', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify([
+          {
+            day_utc: dayUtc,
+            install_hash: installHash,
+            version_code: versionCode,
+            version_name: versionName,
+            abi,
+            sdk_int: sdkInt,
+            had_crash: Boolean(body.hadCrash),
+            had_anr: Boolean(body.hadAnr),
+            updated_at: new Date().toISOString(),
+          },
+        ]),
+      });
+      if (!hbResp.ok) {
+        res.status(200).json({ ok: false, status: 'table_pending' });
+        return;
+      }
+      if (Math.random() < 0.01) {
+        supaFetch('/rest/v1/rpc/purge_old_diagnostic_daily', {
+          method: 'POST',
+          body: JSON.stringify({ retention_days: 45 }),
+        }).catch(() => {});
+      }
+      res.status(200).json({ ok: true, status: 'recorded' });
+    } catch {
+      res.status(200).json({ ok: false, status: 'timeout' });
+    }
+    return;
+  }
+
   const sanitized = validateAndSanitizeReport(body, hashSalt);
   if (sanitized.error) {
     res.status(400).json({ error: sanitized.error });
     return;
   }
 
+  const isFatal =
+    sanitized.severity === 'FATAL' ||
+    sanitized.kind === 'CRASH' ||
+    sanitized.kind === 'ANR' ||
+    sanitized.kind === 'NATIVE_CRASH';
   const installOk = await checkDistributedRateLimit({
     supabaseUrl: SUPABASE_URL,
     supabaseKey: SUPABASE_KEY,
-    bucket: `rep_d:${sanitized.installHash}`,
+    bucket: `${isFatal ? 'rep_df' : 'rep_dn'}:${sanitized.installHash}`,
     windowSec: 86_400,
-    maxHits: INSTALL_DAY_LIMIT,
+    maxHits: isFatal ? INSTALL_DAY_FATAL_LIMIT : INSTALL_DAY_NONFATAL_LIMIT,
   });
   if (!installOk) {
     res.setHeader('Retry-After', '3600');
@@ -151,6 +218,53 @@ module.exports = async (req, res) => {
   }
 
   try {
+    // Try atomic RPC first (race-free install count + regression tracking); fall back cleanly if v2 SQL not yet applied
+    let rpcStatus = null;
+    try {
+      const rpcResp = await supaFetch('/rest/v1/rpc/upsert_diagnostic_report', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_report_id: sanitized.reportId,
+          p_fingerprint: sanitized.fingerprint,
+          p_install_hash: sanitized.installHash,
+          p_kind: sanitized.kind,
+          p_severity: sanitized.severity,
+          p_category: sanitized.category,
+          p_title: sanitized.title,
+          p_version_name: sanitized.versionName,
+          p_version_code: sanitized.versionCode,
+          p_abi: sanitized.abi || null,
+          p_build_type: sanitized.buildType || null,
+          p_manufacturer: sanitized.manufacturer || null,
+          p_model: sanitized.model || null,
+          p_sdk_int: sanitized.sdkInt,
+          p_network_transport: sanitized.networkTransport,
+          p_network_validated: sanitized.networkValidated,
+          p_user_note: sanitized.userNote,
+          p_payload_json: sanitized.payloadJson,
+        }),
+      });
+      if (rpcResp.ok) {
+        const parsedStatus = await rpcResp.json().catch(() => null);
+        if (typeof parsedStatus === 'string' && parsedStatus) {
+          rpcStatus = parsedStatus;
+        }
+      }
+    } catch {
+      rpcStatus = null;
+    }
+
+    if (rpcStatus) {
+      if (Math.random() < 0.01) {
+        supaFetch('/rest/v1/rpc/purge_old_diagnostic_reports', {
+          method: 'POST',
+          body: JSON.stringify({ retention_days: 30 }),
+        }).catch(() => {});
+      }
+      res.status(200).json({ ok: true, id: sanitized.reportId, status: rpcStatus });
+      return;
+    }
+
     const fpEnc = encodeURIComponent(sanitized.fingerprint);
     const existingResp = await supaFetch(
       `/rest/v1/diagnostic_issues?fingerprint=eq.${fpEnc}&select=fingerprint,status,occurrence_count,affected_installs,first_version_code,last_version_code,last_alerted_at`,

@@ -90,6 +90,54 @@ module.exports = async (req, res) => {
         return;
       }
 
+      if (String(query.view || '').trim().toLowerCase() === 'health') {
+        const t0 = Date.now();
+        const [dbPing, dailyResp, rateResp] = await Promise.all([
+          supaFetch('/rest/v1/diagnostic_issues?select=fingerprint&limit=1'),
+          supaFetch('/rest/v1/diagnostic_daily_installs?select=day_utc,version_code,version_name,had_crash,had_anr&order=day_utc.desc&limit=1000'),
+          supaFetch('/rest/v1/api_rate_limits?select=bucket,hits,expires_at&order=hits.desc&limit=100'),
+        ]);
+        const dbLatencyMs = Date.now() - t0;
+        const dailyRows = dailyResp.ok ? await dailyResp.json() : [];
+        const dailyTableReady = dailyResp.ok;
+        const rateRows = rateResp.ok ? await rateResp.json() : [];
+
+        // Aggregate last 7 days Crash-Free Users % & Version Adoption %
+        const todayMs = Date.now();
+        const cutoffStr = new Date(todayMs - 7 * 86_400_000).toISOString().slice(0, 10);
+        const activeRows = dailyRows.filter((r) => String(r.day_utc) >= cutoffStr);
+        const totalInstalls = activeRows.length;
+        const crashFreeInstalls = activeRows.filter((r) => !r.had_crash && !r.had_anr).length;
+        const crashFreePct = totalInstalls > 0 ? Math.round((crashFreeInstalls / totalInstalls) * 1000) / 10 : null;
+        const byVersion = {};
+        for (const r of activeRows) {
+          const key = r.version_name ? `v${r.version_name}` : `Build ${r.version_code}`;
+          byVersion[key] = (byVersion[key] || 0) + 1;
+        }
+        const versionAdoption = Object.entries(byVersion)
+          .map(([label, count]) => ({
+            label,
+            count,
+            pct: totalInstalls > 0 ? Math.round((count / totalInstalls) * 100) : 0,
+          }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 6);
+
+        res.status(200).json({
+          dbOk: dbPing.ok,
+          dbLatencyMs,
+          dailyTableReady,
+          rateBucketsActive: rateRows.length,
+          heartbeat7d: {
+            totalInstalls,
+            crashFreeInstalls,
+            crashFreePct,
+            versionAdoption,
+          },
+        });
+        return;
+      }
+
       const fp = String(query.fingerprint || '').trim();
       if (fp) {
         const fpEnc = encodeURIComponent(fp);

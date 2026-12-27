@@ -18,11 +18,27 @@ interface VersionData {
 interface RemoteDiagnostics {
   enabled?: boolean;
   autoUploadEnabled?: boolean;
+  heartbeatEnabled?: boolean;
   maxReportsPerDay?: number;
+  fatalMaxReportsPerDay?: number;
+  nonFatalMaxReportsPerDay?: number;
   dedupWindowHours?: number;
   maxPayloadKb?: number;
   sampleRate?: number;
   minVersionCode?: number;
+}
+
+interface HealthSummary {
+  dbOk?: boolean;
+  dbLatencyMs?: number;
+  dailyTableReady?: boolean;
+  rateBucketsActive?: number;
+  heartbeat7d?: {
+    totalInstalls: number;
+    crashFreeInstalls: number;
+    crashFreePct: number | null;
+    versionAdoption: { label: string; count: number; pct: number }[];
+  };
 }
 
 interface HealthCheck {
@@ -39,6 +55,7 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState<VersionData | null>(null);
   const [diag, setDiag] = useState<RemoteDiagnostics | null>(null);
+  const [health, setHealth] = useState<HealthSummary | null>(null);
   const [checks, setChecks] = useState<HealthCheck[]>([]);
 
   useEffect(() => {
@@ -60,14 +77,16 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
         }
       };
 
-      const [verData, cfgData] = await Promise.all([
+      const [verData, cfgData, healthData] = await Promise.all([
         timedFetch('/api/version', 'Version API'),
         timedFetch('/api/config', 'Remote Config API'),
+        timedFetch('/api/admin-reports?view=health', 'Supabase DB'),
       ]);
 
       if (!active) return;
       setVersion(verData);
       setDiag(cfgData?.diagnostics || null);
+      setHealth(healthData);
       setChecks(nextChecks);
       setLoading(false);
     }
@@ -174,7 +193,12 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
               },
               {
                 label: 'Daily limit per phone',
-                value: `${diag?.maxReportsPerDay ?? '—'} reports`,
+                value: `${diag?.fatalMaxReportsPerDay ?? 5} crash · ${diag?.nonFatalMaxReportsPerDay ?? diag?.maxReportsPerDay ?? 10} error`,
+              },
+              {
+                label: 'Daily anonymous heartbeat',
+                value: diag?.heartbeatEnabled ? 'On' : 'Off',
+                ok: Boolean(diag?.heartbeatEnabled),
               },
               {
                 label: 'Ignore duplicates for',
@@ -241,6 +265,45 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
             and push to <code className="font-mono-code text-[#d8b4fe]">main</code>.
           </span>
         </p>
+      </SpotlightCard>
+
+      {/* 7-Day Crash-Free Users & Version Adoption (from anonymous daily heartbeat) */}
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14px] font-bold text-white">7-Day Crash-Free Users &amp; Adoption</h3>
+            <p className="mt-0.5 text-[12px] text-[#9b94ab]">
+              {health?.dailyTableReady
+                ? `${health.heartbeat7d?.totalInstalls ?? 0} daily phone check-ins · ${health.rateBucketsActive ?? 0} active rate buckets`
+                : 'Run web-share/sql/diagnostics_v2.sql in Supabase to enable heartbeat metrics'}
+            </p>
+          </div>
+          <span className="font-mono-code rounded-full bg-[rgba(30,215,96,0.14)] px-3 py-1 text-[13px] font-bold text-[#1ed760]">
+            {health?.heartbeat7d?.crashFreePct != null
+              ? `${health.heartbeat7d.crashFreePct}% crash-free`
+              : 'Waiting for v1.4.35+ pings'}
+          </span>
+        </div>
+        {(health?.heartbeat7d?.versionAdoption?.length ?? 0) > 0 && (
+          <div className="mt-4 space-y-2.5">
+            {health!.heartbeat7d!.versionAdoption.map((row) => (
+              <div key={row.label}>
+                <div className="mb-1 flex items-center justify-between text-[12.5px]">
+                  <span className="font-mono-code font-semibold text-white">{row.label}</span>
+                  <span className="font-mono-code text-[#9b94ab]">
+                    {row.count} ({row.pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full bg-[#1ed760]"
+                    style={{ width: `${Math.max(4, row.pct)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </SpotlightCard>
     </div>
   );

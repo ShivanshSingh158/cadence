@@ -335,6 +335,11 @@ export function AdminIssuesTab({
                         <span className="truncate text-[14.5px] font-bold text-white sm:text-[15px]">
                           {issue.title}
                         </span>
+                        {issue.regression_count ? (
+                          <span className="rounded-md border border-[rgba(255,92,108,0.4)] bg-[rgba(255,92,108,0.16)] px-1.5 py-0.5 text-[10px] font-bold text-[#ff9aa4]">
+                            REGRESSED
+                          </span>
+                        ) : null}
                         {isDebug && (
                           <span className="font-mono-code rounded-md border border-[rgba(192,132,252,0.35)] bg-[rgba(168,85,247,0.16)] px-1.5 py-0.5 text-[10px] font-semibold text-[#e9d5ff]">
                             DEBUG

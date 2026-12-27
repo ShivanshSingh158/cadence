@@ -17,6 +17,7 @@ import { AdminIssuesTab } from './admin/AdminIssuesTab';
 import { IssueDetailDrawer } from './admin/IssueDetailDrawer';
 import { AdminInsightsTab } from './admin/AdminInsightsTab';
 import { AdminAppStatusTab } from './admin/AdminAppStatusTab';
+import { AdminAuditTab } from './admin/AdminAuditTab';
 import { AdminToastStack, DeleteConfirmModal } from './admin/AdminOverlays';
 
 interface AdminPageProps {
@@ -484,6 +485,18 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
                     transition={{ duration: prefersReduced ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
                   >
                     <AdminAppStatusTab onAnnounce={(m) => pushToast(m, 'success')} />
+                  </motion.div>
+                )}
+
+                {activeTab === 'audit' && (
+                  <motion.div
+                    key="tab-audit"
+                    initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={{ duration: prefersReduced ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <AdminAuditTab />
                   </motion.div>
                 )}
               </AnimatePresence>

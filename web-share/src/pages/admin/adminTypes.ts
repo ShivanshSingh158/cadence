@@ -1,4 +1,4 @@
-export type AdminTab = 'issues' | 'insights' | 'status';
+export type AdminTab = 'issues' | 'insights' | 'status' | 'audit';
 export type IssueStatus = 'open' | 'investigating' | 'fixed' | 'ignored';
 export type BuildFilter = 'all' | 'release' | 'debug';
 
@@ -40,10 +40,12 @@ export interface DiagnosticPayload {
   };
   network?: {
     transport?: string;
+    underlying?: string;
     validated?: boolean;
     ipVersion?: string;
     proxyEnabled?: boolean;
     offlineMode?: boolean;
+    dataSaver?: boolean;
     lastHttpStatus?: number;
     lastProbeHost?: string;
   };
@@ -52,7 +54,36 @@ export interface DiagnosticPayload {
     ytPremium?: string;
     engine?: string;
     lastCipherHash?: string;
+    cooldowns?: {
+      saavnSec?: number;
+      pipedSec?: number;
+      quickJsSec?: number;
+      addonRlSec?: number;
+      addonStallSec?: number;
+    };
+    streamTrace?: {
+      activeSource?: string;
+      mimeType?: string;
+      bitrate?: number;
+      itag?: number;
+      cacheState?: string;
+      elapsedMs?: number;
+      loudnessDb?: number | null;
+      failedQjsHash?: string;
+      fallbackChain?: string[];
+    };
   };
+  exitInfo?: {
+    reason?: string;
+    importance?: number | null;
+    pssMb?: number | null;
+    rssMb?: number | null;
+    description?: string;
+    processName?: string;
+    traceSnippet?: string;
+  };
+  suppressedCount?: number;
+  fingerprintVersion?: number;
   error?: {
     class?: string;
     message?: string;
@@ -79,6 +110,19 @@ export interface DiagnosticIssue {
   notes?: string;
   build_type?: string;
   version_name?: string | null;
+  regressed_from_version_code?: number | null;
+  regression_count?: number;
+  last_build_type?: string | null;
+  latest_version_name?: string | null;
+}
+
+export interface AdminAuditLogRow {
+  id: number | string;
+  action: string;
+  fingerprint?: string | null;
+  ip_hash?: string | null;
+  details?: Record<string, unknown> | null;
+  created_at: string;
 }
 
 export interface DiagnosticReportRow {
@@ -187,7 +231,11 @@ export const NETWORK_LABELS: Record<string, string> = {
 
 export const KIND_LABELS: Record<string, string> = {
   CRASH: 'App crash',
+  ANR: 'App freeze (ANR)',
+  NATIVE_CRASH: 'Native crash',
+  OS_KILL: 'System killed app',
   NON_FATAL: 'Background issue',
+  SILENT_ANOMALY: 'Silent anomaly',
   PLAYBACK_ERROR: 'Playback failed',
   UPDATE_ERROR: 'Update failed',
   BACKUP_ERROR: 'Backup/restore failed',
@@ -238,13 +286,31 @@ export function buildAiFixPrompt(issue: DiagnosticIssue, report?: DiagnosticRepo
   const pb = p.playback || {};
   const crumbs = (p.breadcrumbs || []).slice(-20);
 
+  const st = pb.streamTrace;
+  const cd = pb.cooldowns;
+  const ex = p.exitInfo;
+  const traceLines = st
+    ? [
+        `StreamTrace: src=${st.activeSource || '?'} cache=${st.cacheState || '?'} elapsed=${st.elapsedMs ?? 0}ms mime=${st.mimeType || '-'} bitrate=${st.bitrate ?? 0} itag=${st.itag ?? 0}`,
+        st.fallbackChain?.length ? `Fallback chain: ${st.fallbackChain.join(' -> ')}` : '',
+        cd
+          ? `Cooldowns(s): saavn=${cd.saavnSec ?? 0} piped=${cd.pipedSec ?? 0} qjs=${cd.quickJsSec ?? 0} addonRl=${cd.addonRlSec ?? 0} stall=${cd.addonStallSec ?? 0}`
+          : '',
+      ].filter(Boolean)
+    : [];
+  const exitLines = ex
+    ? [`ExitInfo: reason=${ex.reason || '?'} importance=${ex.importance ?? '?'} pss=${ex.pssMb ?? '?'}MB desc=${ex.description || ''}`]
+    : [];
+
   return [
     `Diagnose and fix this real redacted Cadence Music issue:`,
     `Title: ${issue.title} (${categoryLabel(issue.category)}, ${severityMeta(issue.severity).label}, happened ${issue.occurrence_count}x on ${issue.affected_installs} phones)`,
     `App: v${report?.version_name || issue.version_name || '?'} (build ${report?.version_code || issue.last_version_code}, ${report?.build_type || issue.build_type || 'release'}, ${report?.abi || p.app?.arch || '?'})`,
     `Phone: ${dev.manufacturer || report?.manufacturer || '?'} ${dev.model || report?.model || '?'} · Android ${dev.androidRelease || '?'} (SDK ${dev.sdkInt ?? report?.sdk_int ?? '?'}) · FreeRAM=${dev.freeRamMb ?? '?'}MB · FreeDisk=${dev.freeDiskMb ?? '?'}MB`,
-    `Internet: ${net.transport || report?.network_transport || '?'} (valid=${net.validated ?? report?.network_validated ?? '?'}) · IP=${net.ipVersion || '?'} · proxy=${net.proxyEnabled ?? false} · lastHTTP=${net.lastHttpStatus ?? 0} ${net.lastProbeHost || ''}`.trim(),
+    `Internet: ${net.transport || report?.network_transport || '?'}${net.underlying && net.underlying !== net.transport ? `/${net.underlying}` : ''} (valid=${net.validated ?? report?.network_validated ?? '?'}, dataSaver=${net.dataSaver ?? false}) · IP=${net.ipVersion || '?'} · proxy=${net.proxyEnabled ?? false} · lastHTTP=${net.lastHttpStatus ?? 0} ${net.lastProbeHost || ''}`.trim(),
     `Playback: ytSignedIn=${pb.ytSignedIn ?? '?'} (${pb.ytPremium || 'UNKNOWN'}) · engine=${pb.engine || '?'} · cipher=${pb.lastCipherHash || 'none'}`,
+    ...traceLines,
+    ...exitLines,
     `User note: ${report?.user_note || p.userNote || '(none)'}`,
     ``,
     `Error: ${err.class || issue.title}: ${err.message || ''}`,

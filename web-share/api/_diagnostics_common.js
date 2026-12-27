@@ -2,7 +2,11 @@ const crypto = require('crypto');
 
 const ALLOWED_KINDS = new Set([
   'CRASH',
+  'ANR',
+  'NATIVE_CRASH',
+  'OS_KILL',
   'NON_FATAL',
+  'SILENT_ANOMALY',
   'PLAYBACK_ERROR',
   'UPDATE_ERROR',
   'BACKUP_ERROR',
@@ -29,10 +33,10 @@ const ALLOWED_CATEGORIES = new Set([
 const ALLOWED_STATUSES = new Set(['open', 'investigating', 'fixed', 'ignored']);
 
 const SENSITIVE_KV_RE =
-  /\b(cookie|set-cookie|sp_dc|sp_key|sapisid|hsid|ssid|login_info|potoken|visitordata|datasyncid|lastfmsession|listenbrainz|discord_token|discord|api_key|apikey|x-api-key|x-tidal-token|x-goog-visitor-id|access_token|refresh_token|sessiontoken|password|client_secret|proxyauth|openrouter|deepl|token|key)\s*[:=]\s*"?([^\s,;\]"&'}]+)"?/gi;
+  /\b(cookie|set-cookie|sp_dc|sp_key|sapisid|hsid|ssid|login_info|potoken|visitordata|datasyncid|lastfmsession|listenbrainz|discord_token|discord|api_key|apikey|x-api-key|x-tidal-token|x-goog-visitor-id|access_token|refresh_token|sessiontoken|password|client_secret|proxyauth|openrouter|deepl|auth|token|key)\s*[:=]\s*(?!\[REDACTED\])"?([^\s,;\]"&'}]+)"?/gi;
 const AUTH_HEADER_RE =
-  /\b(authorization|proxy-authorization)\s*[:=]\s*(?:(?:bearer|basic|token|deepl-auth-key|digest)\s+)?[^\s,;\]"&']+/gi;
-const BEARER_RE = /\bbearer\s+[a-z0-9._~+/=-]{12,}/gi;
+  /\b(authorization|proxy-authorization)\s*[:=]\s*(?!\[REDACTED\])(?:(?:bearer|basic|token|deepl-auth-key|digest)\s+)?[^\s,;\]"&']+/gi;
+const BEARER_RE = /\bbearer\s+(?!\[REDACTED\])[a-z0-9._~+/=-]{12,}/gi;
 const URL_RE = /https?:\/\/[^\s\]"')>]+/gi;
 const SENSITIVE_URL_RE =
   /(?:googlevideo\.com|[?&](?:sig|lsig|signature|pot|token|access_token|api_key|apikey|key|password|totp|sp_dc|x-amz-signature|x-amz-credential)=)/i;
@@ -132,8 +136,16 @@ function validateAndSanitizeReport(raw, salt = 'cadence-diag-v1') {
   const title = clipStr(raw.title, 120, `${kind} (${category})`);
   const userNote = raw.userNote ? clipStr(raw.userNote, 280, '') : '';
 
+  const exitInfoRaw = raw.exitInfo && typeof raw.exitInfo === 'object' ? raw.exitInfo : null;
+  const traceRaw = playback.streamTrace && typeof playback.streamTrace === 'object' ? playback.streamTrace : null;
+  const cooldownsRaw = playback.cooldowns && typeof playback.cooldowns === 'object' ? playback.cooldowns : null;
+
   const sanitizedPayload = redactObject({
-    schemaVersion: 1,
+    schemaVersion: Number.isInteger(raw.schemaVersion) ? raw.schemaVersion : 2,
+    fingerprintVersion: Number.isInteger(raw.fingerprintVersion) ? raw.fingerprintVersion : 1,
+    ...(Number.isInteger(raw.suppressedCount) && raw.suppressedCount > 0
+      ? { suppressedCount: Math.min(raw.suppressedCount, 9999) }
+      : {}),
     timestamp: clipStr(raw.timestamp, 40, new Date().toISOString()),
     kind,
     severity,
@@ -159,10 +171,12 @@ function validateAndSanitizeReport(raw, salt = 'cadence-diag-v1') {
     },
     network: {
       transport: clipStr(network.transport, 24, 'NONE'),
+      underlying: clipStr(network.underlying, 24, ''),
       validated: Boolean(network.validated),
       ipVersion: clipStr(network.ipVersion, 16, 'AUTO'),
       proxyEnabled: Boolean(network.proxyEnabled),
       offlineMode: Boolean(network.offlineMode),
+      dataSaver: Boolean(network.dataSaver),
       lastHttpStatus: Number.isInteger(network.lastHttpStatus) ? network.lastHttpStatus : 0,
       lastProbeHost: clipStr(network.lastProbeHost, 80, ''),
     },
@@ -171,7 +185,48 @@ function validateAndSanitizeReport(raw, salt = 'cadence-diag-v1') {
       ytPremium: clipStr(playback.ytPremium, 16, 'UNKNOWN'),
       engine: clipStr(playback.engine, 32, 'unknown'),
       lastCipherHash: clipStr(playback.lastCipherHash, 32, 'none'),
+      ...(cooldownsRaw
+        ? {
+            cooldowns: {
+              saavnSec: Math.max(0, Number(cooldownsRaw.saavnSec) || 0),
+              pipedSec: Math.max(0, Number(cooldownsRaw.pipedSec) || 0),
+              quickJsSec: Math.max(0, Number(cooldownsRaw.quickJsSec) || 0),
+              addonRlSec: Math.max(0, Number(cooldownsRaw.addonRlSec) || 0),
+              addonStallSec: Math.max(0, Number(cooldownsRaw.addonStallSec) || 0),
+            },
+          }
+        : {}),
+      ...(traceRaw
+        ? {
+            streamTrace: {
+              activeSource: clipStr(traceRaw.activeSource, 48, 'idle'),
+              mimeType: clipStr(traceRaw.mimeType, 48, ''),
+              bitrate: Math.max(0, Math.round(Number(traceRaw.bitrate) || 0)),
+              itag: Math.max(0, Math.round(Number(traceRaw.itag) || 0)),
+              cacheState: clipStr(traceRaw.cacheState, 32, 'UNKNOWN'),
+              elapsedMs: Math.max(0, Math.round(Number(traceRaw.elapsedMs) || 0)),
+              loudnessDb: Number.isFinite(traceRaw.loudnessDb) ? Number(traceRaw.loudnessDb) : null,
+              failedQjsHash: clipStr(traceRaw.failedQjsHash, 32, 'none'),
+              fallbackChain: Array.isArray(traceRaw.fallbackChain)
+                ? traceRaw.fallbackChain.slice(0, 8).map((s) => clipStr(String(s), 80, ''))
+                : [],
+            },
+          }
+        : {}),
     },
+    ...(exitInfoRaw
+      ? {
+          exitInfo: {
+            reason: clipStr(exitInfoRaw.reason, 40, 'UNKNOWN'),
+            importance: Number.isInteger(exitInfoRaw.importance) ? exitInfoRaw.importance : null,
+            pssMb: Number.isFinite(exitInfoRaw.pssMb) ? Math.round(exitInfoRaw.pssMb) : null,
+            rssMb: Number.isFinite(exitInfoRaw.rssMb) ? Math.round(exitInfoRaw.rssMb) : null,
+            description: clipStr(exitInfoRaw.description, 200, ''),
+            processName: clipStr(exitInfoRaw.processName, 64, ''),
+            traceSnippet: clipStr(exitInfoRaw.traceSnippet, 3500, ''),
+          },
+        }
+      : {}),
     error: {
       class: clipStr(err.class, 80, kind),
       message: clipStr(err.message, 240, ''),

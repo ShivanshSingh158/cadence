@@ -144,6 +144,16 @@ export function IssueDetailDrawer({
                   >
                     {st.label}
                   </span>
+                  {issue?.regression_count ? (
+                    <span className="rounded-full border border-[rgba(255,92,108,0.4)] bg-[rgba(255,92,108,0.16)] px-2.5 py-0.5 text-[11.5px] font-bold text-[#ff9aa4]">
+                      Regressed ×{issue.regression_count}
+                    </span>
+                  ) : null}
+                  {p.suppressedCount ? (
+                    <span className="font-mono-code rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-semibold text-[#d4d0e0]">
+                      +{p.suppressedCount} suppressed
+                    </span>
+                  ) : null}
                   {activeReport?.build_type === 'debug' && (
                     <span className="font-mono-code rounded-md border border-[rgba(192,132,252,0.35)] bg-[rgba(168,85,247,0.16)] px-1.5 py-0.5 text-[10px] font-semibold text-[#e9d5ff]">
                       DEBUG
@@ -368,6 +378,82 @@ export function IssueDetailDrawer({
                         </div>
                       </div>
 
+                      {/* Stream Trace & Cooldowns (if captured) */}
+                      {(pb.streamTrace || pb.cooldowns) && (
+                        <div className="rounded-xl border border-[rgba(196,181,253,0.1)] bg-[#14121e] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-bold text-[#c084fc]">
+                            <span>Playback resolution trace</span>
+                            {pb.streamTrace && (
+                              <span className="font-mono-code text-[11px] font-semibold text-[#1ed760]">
+                                {pb.streamTrace.activeSource || 'idle'} · {pb.streamTrace.cacheState || '?'} · {pb.streamTrace.elapsedMs ?? 0}ms
+                              </span>
+                            )}
+                          </div>
+                          {pb.streamTrace && (
+                            <p className="font-mono-code mt-1.5 text-[11px] text-[#d4d0e0]">
+                              {pb.streamTrace.mimeType || 'no mime'} · {pb.streamTrace.bitrate ?? 0}bps · itag={pb.streamTrace.itag ?? 0}
+                              {pb.streamTrace.failedQjsHash && pb.streamTrace.failedQjsHash !== 'none'
+                                ? ` · failedQjs=${pb.streamTrace.failedQjsHash}`
+                                : ''}
+                            </p>
+                          )}
+                          {pb.streamTrace?.fallbackChain?.length ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {pb.streamTrace.fallbackChain.map((step, i) => (
+                                <span
+                                  key={`${step}-${i}`}
+                                  className="font-mono-code rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-[#e5e2ee]"
+                                >
+                                  {step}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {pb.cooldowns && (
+                            <div className="mt-2 flex flex-wrap gap-1.5 text-[10.5px]">
+                              {[
+                                ['Saavn', pb.cooldowns.saavnSec],
+                                ['Piped', pb.cooldowns.pipedSec],
+                                ['QuickJS', pb.cooldowns.quickJsSec],
+                                ['AddonRL', pb.cooldowns.addonRlSec],
+                                ['Stall', pb.cooldowns.addonStallSec],
+                              ].map(([label, val]) => (
+                                <span
+                                  key={String(label)}
+                                  className={`font-mono-code rounded-full px-2 py-0.5 ${
+                                    Number(val) > 0
+                                      ? 'bg-[rgba(255,176,32,0.16)] text-[#ffb020]'
+                                      : 'bg-white/[0.04] text-[#8d869f]'
+                                  }`}
+                                >
+                                  {label}: {Number(val) || 0}s
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Android Process Exit Info (ANR / Native / LMK) */}
+                      {p.exitInfo && (
+                        <div className="rounded-xl border border-[rgba(255,92,108,0.28)] bg-[rgba(255,92,108,0.07)] p-3.5">
+                          <div className="flex items-center justify-between gap-2 text-[12px] font-bold text-[#ff9aa4]">
+                            <span>Process exit info · {p.exitInfo.reason}</span>
+                            <span className="font-mono-code text-[11px]">
+                              imp={p.exitInfo.importance ?? '?'} · PSS {p.exitInfo.pssMb ?? '?'}MB
+                            </span>
+                          </div>
+                          {p.exitInfo.description && (
+                            <p className="mt-1 text-[12px] text-[#e5e2ee]">{p.exitInfo.description}</p>
+                          )}
+                          {p.exitInfo.traceSnippet && (
+                            <pre className="font-mono-code mt-2 max-h-[160px] overflow-auto rounded-lg bg-[#09080e] p-2.5 text-[10.5px] leading-[1.5] whitespace-pre-wrap text-[#e5e2ee]">
+                              {p.exitInfo.traceSnippet}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+
                       {/* Error & Stack Trace */}
                       <div className="overflow-hidden rounded-xl border border-[rgba(196,181,253,0.1)] bg-[#09080e]">
                         <div className="flex items-center justify-between gap-2 border-b border-[rgba(196,181,253,0.08)] px-3.5 py-2.5">
@@ -491,14 +577,26 @@ export function IssueDetailDrawer({
                       className="mt-2 w-full resize-y rounded-xl border border-[rgba(196,181,253,0.14)] bg-[#09080e] p-3 text-[13px] text-white placeholder-[#716b82] transition-colors focus:border-[rgba(30,215,96,0.5)]"
                     />
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <AnimatedCopyButton
-                        value={issue.fingerprint}
-                        label="Copy Bug ID"
-                        copiedLabel="ID copied"
-                        announceLabel="Bug ID"
-                        onAnnounce={onAnnounce}
-                        className="min-h-[34px] text-[12px]"
-                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <AnimatedCopyButton
+                          value={issue.fingerprint}
+                          label="Copy Bug ID"
+                          copiedLabel="ID copied"
+                          announceLabel="Bug ID"
+                          onAnnounce={onAnnounce}
+                          className="min-h-[34px] text-[12px]"
+                        />
+                        {stackText && (
+                          <AnimatedCopyButton
+                            value={`python scripts/retrace_issue.py --version-code ${activeReport?.version_code || issue.last_version_code} --trace-text "${(err.topFrames || []).slice(0, 12).join('\\n')}"`}
+                            label="Copy retrace cmd"
+                            copiedLabel="Cmd copied"
+                            announceLabel="Retrace command"
+                            onAnnounce={onAnnounce}
+                            className="min-h-[34px] text-[12px]"
+                          />
+                        )}
+                      </div>
                       <button
                         type="button"
                         disabled={savingNote}
