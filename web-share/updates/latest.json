@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.38",
-  "latestVersionCode": 199,
+  "latestVersionName": "1.4.39",
+  "latestVersionCode": 200,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-27",
   "sizeMb": "40.6",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/cadence-music-v1.4.38-arm64.apk",
-  "sha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/cadence-music-v1.4.39-arm64.apk",
+  "sha256": "a51a31062e3c8cb90c015723e4cb2a92b2136919d02d5f1b02bda18807cb6eed",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.38 to fix the startup login-screen flash when your Spotify and YouTube Music accounts are already signed in.",
+  "message": "Update to Cadence Music v1.4.39 for centered Home quick-pick tiles, smooth emerald glow on Downloaded Music, and the branded Cadence Share Sheet across all Discovery & Genre screens.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Fixed the rare startup race condition where the Connect Accounts screen could appear even when both Spotify and YouTube Music are already signed in",
-        "Now verifies account cookies directly from disk before redirecting on sign-out (9.5 MB delta patch from v1.4.37)",
-        "Includes all v1.4.37 playback, podcast video, Canvas, Smart Shuffle v2, Discovery/Browse, Connect sheet, and MiniPlayer improvements"
+        "Vertically centered titles in the Home 2x4 quick-pick grid, keeping in-progress podcast remaining time aligned cleanly above the progress bar",
+        "Replaced the hard cut above Downloaded Music with a smooth 5-stop emerald fade",
+        "Connected the branded Cadence Share Sheet across all 8 Discovery, Genre, and Browse screens (9.6 MB delta patch from v1.4.38)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/cadence-music-v1.4.38-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/cadence-music-v1.4.39-arm64.apk",
       "sizeMb": "40.6",
-      "sha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c"
+      "sha256": "a51a31062e3c8cb90c015723e4cb2a92b2136919d02d5f1b02bda18807cb6eed"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 198,
-      "baseSha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff",
+      "baseVersionCode": 199,
+      "baseSha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/patch-198-to-199-arm64.cadpat",
-      "sizeMb": "9.5",
-      "sha256": "f3352c306807b54ad5865030e1943bbd771345977798de51ae3995caa0a372c1"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/patch-199-to-200-arm64.cadpat",
+      "sizeMb": "9.6",
+      "sha256": "544e3b02500cf9397e7469b8c055efc9768eebc9e56e136c62366029626c9c7f"
     }
   ]
 }
