@@ -1,41 +1,39 @@
 {
-  "latestVersionName": "1.4.37",
-  "latestVersionCode": 198,
+  "latestVersionName": "1.4.38",
+  "latestVersionCode": 199,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-27",
   "sizeMb": "40.6",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/cadence-music-v1.4.37-arm64.apk",
-  "sha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/cadence-music-v1.4.38-arm64.apk",
+  "sha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.37 for fixed audio & podcast video playback, instant Canvas loading, auto-on Smart Shuffle with diversity scoring, unified Discovery/Browse screens, redesigned Connect sheet & MiniPlayer controls, and Library polish.",
+  "message": "Update to Cadence Music v1.4.38 to fix the startup login-screen flash when your Spotify and YouTube Music accounts are already signed in.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Fixed playback crash ('Stream was interrupted' / wrong-thread access) and restored smooth podcast video startup with osho-player bitrate floor, accurate error messages, and 20s fallback timeout",
-        "Instant Canvas loading (no 280ms delay on cache hits, kept warm across collapse, frame 0 shown while paused, next-track prefetch) and removed the inline lyrics loading skeleton",
-        "Smart Shuffle v2 auto-enabled on cold start with MMR diversity, exponential recency decay, no-pill Smart icon, plus auto-shuffling Home pills every 30 min",
-        "Unified Spotify-style Discovery & Browse screens with 24h caching, smooth 6-stop gradients, Playlists You Can Watch vertical pager, and fixed header overlaps",
-        "Redesigned Connect sheet (no duplicate active row, slim 3dp volume track), compact unified MiniPlayer controls, balanced nav fade, Library polish, Your Episodes menu, and silent playback/video telemetry (9.9 MB delta patch from v1.4.36)"
+        "Fixed the rare startup race condition where the Connect Accounts screen could appear even when both Spotify and YouTube Music are already signed in",
+        "Now verifies account cookies directly from disk before redirecting on sign-out (9.5 MB delta patch from v1.4.37)",
+        "Includes all v1.4.37 playback, podcast video, Canvas, Smart Shuffle v2, Discovery/Browse, Connect sheet, and MiniPlayer improvements"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/cadence-music-v1.4.37-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/cadence-music-v1.4.38-arm64.apk",
       "sizeMb": "40.6",
-      "sha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff"
+      "sha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 197,
-      "baseSha256": "de2d7165249f92b3cf20c2d9d255a930f433e41e54cc153f5ea005c63d17d0f4",
+      "baseVersionCode": 198,
+      "baseSha256": "6a22243dd04a4454a5b9c826bf500808791688e6fce45675f2089b59bba323ff",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.37/patch-197-to-198-arm64.cadpat",
-      "sizeMb": "9.9",
-      "sha256": "9bdf08092afc9eec013ef03f8473ea5f0a3ffbfc64ef8f30e8244daafd14a3ab"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.38/patch-198-to-199-arm64.cadpat",
+      "sizeMb": "9.5",
+      "sha256": "f3352c306807b54ad5865030e1943bbd771345977798de51ae3995caa0a372c1"
     }
   ]
 }
