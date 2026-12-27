@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Cloud, Gauge, Radio, ShieldCheck, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Cloud, Gauge, Radio, ShieldCheck, XCircle } from 'lucide-react';
 import { SpotlightCard } from '../../components/ui/SpotlightCard';
 import { AnimatedCopyButton } from '../../components/ui/AnimatedCopyButton';
 
@@ -47,6 +47,27 @@ interface HealthCheck {
   ms: number;
 }
 
+interface CanaryService {
+  id: string;
+  name: string;
+  group: string;
+  status: 'up' | 'degraded' | 'down';
+  httpStatus?: number | null;
+  latencyMs: number;
+  lastCheckedAt: string;
+  lastFailureAt?: string | null;
+  lastError?: string | null;
+}
+
+interface CanarySnapshot {
+  schemaVersion?: number;
+  checkedAt?: string;
+  intervalMinutes?: number;
+  overall?: 'up' | 'degraded' | 'down';
+  counts?: { total: number; up: number; degraded: number; down: number };
+  services?: CanaryService[];
+}
+
 interface AdminAppStatusTabProps {
   onAnnounce: (msg: string) => void;
 }
@@ -56,6 +77,7 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
   const [version, setVersion] = useState<VersionData | null>(null);
   const [diag, setDiag] = useState<RemoteDiagnostics | null>(null);
   const [health, setHealth] = useState<HealthSummary | null>(null);
+  const [canary, setCanary] = useState<CanarySnapshot | null>(null);
   const [checks, setChecks] = useState<HealthCheck[]>([]);
 
   useEffect(() => {
@@ -77,16 +99,20 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
         }
       };
 
-      const [verData, cfgData, healthData] = await Promise.all([
+      const [verData, cfgData, healthData, canaryData] = await Promise.all([
         timedFetch('/api/version', 'Version API'),
         timedFetch('/api/config', 'Remote Config API'),
         timedFetch('/api/admin-reports?view=health', 'Supabase DB'),
+        fetch('/status/api_status.json', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
 
       if (!active) return;
       setVersion(verData);
       setDiag(cfgData?.diagnostics || null);
       setHealth(healthData);
+      setCanary(canaryData);
       setChecks(nextChecks);
       setLoading(false);
     }
@@ -265,6 +291,85 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
             and push to <code className="font-mono-code text-[#d8b4fe]">main</code>.
           </span>
         </p>
+      </SpotlightCard>
+
+      {/* Upstream API Canary (hourly GitHub Action) */}
+      <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-[14px] font-bold text-white">
+              <Activity size={16} className="text-[#c084fc]" aria-hidden="true" />
+              <span>Upstream API Canary</span>
+            </div>
+            <p className="mt-0.5 text-[12px] text-[#9b94ab]">
+              {canary?.checkedAt
+                ? `Last probed ${new Date(canary.checkedAt).toLocaleString()} · every ${canary.intervalMinutes ?? 60} min via GitHub Actions`
+                : 'Waiting for the first hourly GitHub Actions canary run'}
+            </p>
+          </div>
+          {canary?.overall && (
+            <span
+              className={`font-mono-code rounded-full px-3 py-1 text-[12px] font-bold ${
+                canary.overall === 'up'
+                  ? 'bg-[rgba(30,215,96,0.14)] text-[#1ed760]'
+                  : canary.overall === 'degraded'
+                  ? 'bg-[rgba(250,204,21,0.16)] text-[#facc15]'
+                  : 'bg-[rgba(255,92,108,0.16)] text-[#ff5c6c]'
+              }`}
+            >
+              {canary.overall === 'up'
+                ? `All ${canary.counts?.total ?? canary.services?.length ?? 0} UP`
+                : canary.overall === 'degraded'
+                ? `${canary.counts?.degraded ?? 0} degraded`
+                : `${canary.counts?.down ?? 0} down`}
+            </span>
+          )}
+        </div>
+
+        {(canary?.services?.length ?? 0) > 0 && (
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {canary!.services!.map((svc) => (
+              <div
+                key={svc.id}
+                className="flex flex-col justify-between gap-1.5 rounded-xl border border-[rgba(196,181,253,0.08)] bg-white/[0.03] px-3.5 py-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold text-white">{svc.name}</div>
+                    <div className="text-[11px] text-[#9b94ab]">{svc.group}</div>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold uppercase ${
+                      svc.status === 'up'
+                        ? 'bg-[rgba(30,215,96,0.14)] text-[#1ed760]'
+                        : svc.status === 'degraded'
+                        ? 'bg-[rgba(250,204,21,0.16)] text-[#facc15]'
+                        : 'bg-[rgba(255,92,108,0.16)] text-[#ff5c6c]'
+                    }`}
+                  >
+                    {svc.status === 'up' ? (
+                      <CheckCircle2 size={11} aria-hidden="true" />
+                    ) : svc.status === 'degraded' ? (
+                      <AlertTriangle size={11} aria-hidden="true" />
+                    ) : (
+                      <XCircle size={11} aria-hidden="true" />
+                    )}
+                    {svc.status}
+                  </span>
+                </div>
+                <div className="font-mono-code flex items-center justify-between gap-2 text-[11.5px] text-[#9b94ab]">
+                  <span>{svc.latencyMs}ms</span>
+                  <span>{svc.httpStatus != null ? `HTTP ${svc.httpStatus}` : 'no resp'}</span>
+                </div>
+                {(svc.lastError || svc.lastFailureAt) && (
+                  <div className="truncate text-[11px] text-[#fca5a5]" title={svc.lastError || ''}>
+                    {svc.lastError || `Last fail ${new Date(svc.lastFailureAt!).toLocaleDateString()}`}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </SpotlightCard>
 
       {/* 7-Day Crash-Free Users & Version Adoption (from anonymous daily heartbeat) */}

@@ -19,12 +19,34 @@ function copySharedAssets(): Plugin {
     ['.well-known/assetlinks.json', '.well-known/assetlinks.json'],
     ['discovery/latest_v2.json', 'discovery/latest_v2.json'],
     ['discovery/latest_v2.json.gz', 'discovery/latest_v2.json.gz'],
+    ['status/api_status.json', 'status/api_status.json'],
     ['icon.svg', 'icon.svg'],
     ['404.html', '404.html'],
   ] as const;
 
   return {
     name: 'copy-shared-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        const match = files.find(([, destRel]) => `/${destRel}` === cleanUrl);
+        if (!match) return next();
+        const src = path.resolve(__dirname, match[0]);
+        if (!fs.existsSync(src)) return next();
+        const ext = path.extname(src).toLowerCase();
+        const contentType =
+          ext === '.json'
+            ? 'application/json; charset=utf-8'
+            : ext === '.svg'
+            ? 'image/svg+xml'
+            : ext === '.html'
+            ? 'text/html; charset=utf-8'
+            : 'application/octet-stream';
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        fs.createReadStream(src).pipe(res);
+      });
+    },
     closeBundle() {
       const distDir = path.resolve(__dirname, 'dist');
       for (const [srcRel, destRel] of files) {

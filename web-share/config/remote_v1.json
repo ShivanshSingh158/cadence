@@ -1,6 +1,6 @@
 {
   "configVersion": 1,
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-27",
   "banner": {
     "enabled": false,
     "title": "",
@@ -20,7 +20,8 @@
     "enableMixTransitions": true,
     "screenOffVolumeKeysDefault": false,
     "enableLiveRadio": true,
-    "enableHearthisMixes": true
+    "enableHearthisMixes": true,
+    "enableSmartShuffle": true
   },
   "metadata": {
     "enableMusicBrainz": true,
@@ -50,10 +51,7 @@
   },
   "youtube": {
     "disabledClients": [],
-    "pipedMirrors": [
-      "https://pipedapi.kavin.rocks",
-      "https://pipedapi.adminforge.de"
-    ]
+    "pipedMirrors": []
   },
   "canvas": {
     "appleMusicTokenOverride": "",

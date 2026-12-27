@@ -13,6 +13,10 @@
       "destination": "/discovery/latest_v2.json"
     },
     {
+      "source": "/status/api_status.json",
+      "destination": "/status/api_status.json"
+    },
+    {
       "source": "/api/shorten",
       "destination": "/api/shorten"
     },
@@ -235,6 +239,23 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/status/api_status.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=120, s-maxage=300, stale-while-revalidate=600"
         },
         {
           "key": "Access-Control-Allow-Origin",
