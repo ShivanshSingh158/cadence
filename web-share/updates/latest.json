@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.39",
-  "latestVersionCode": 200,
+  "latestVersionName": "1.4.40",
+  "latestVersionCode": 201,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
-  "releaseDate": "2026-12-27",
+  "releaseDate": "2026-12-28",
   "sizeMb": "40.6",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/cadence-music-v1.4.39-arm64.apk",
-  "sha256": "a51a31062e3c8cb90c015723e4cb2a92b2136919d02d5f1b02bda18807cb6eed",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.40/cadence-music-v1.4.40-arm64.apk",
+  "sha256": "7ee2d5031f8d48da507e2d078ac73791e81996f6561b8a82d03e3fabde42e68a",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.39 for centered Home quick-pick tiles, smooth emerald glow on Downloaded Music, and the branded Cadence Share Sheet across all Discovery & Genre screens.",
+  "message": "Update to Cadence Music v1.4.40 for Smart Shuffle v2 (ListenBrainz + adaptive discovery + BPM/key tie-breaker), fixed 3-button nav bottom sheets, Home featured artist headers, and UTF-8 text polish.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Vertically centered titles in the Home 2x4 quick-pick grid, keeping in-progress podcast remaining time aligned cleanly above the progress bar",
-        "Replaced the hard cut above Downloaded Music with a smooth 5-stop emerald fade",
-        "Connected the branded Cadence Share Sheet across all 8 Discovery, Genre, and Browse screens (9.6 MB delta patch from v1.4.38)"
+        "Smart Shuffle v2: zero-auth ListenBrainz similar tracks, auto-adaptive discovery, BPM/key tie-breaker, and every Shuffle button now triggers Smart Shuffle automatically",
+        "Fixed 3-button nav-bar cutoff across all 15 bottom-sheet menus with 20dp safe bottom padding, scroll fade, and persisted Recommended badges across restarts",
+        "Official clickable artist headers & More like headings on Home featured cards, exact Spotify spotlight order, Radio pill rotation, and UTF-8 cleanup (9.6 MB delta patch from v1.4.39)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/cadence-music-v1.4.39-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.40/cadence-music-v1.4.40-arm64.apk",
       "sizeMb": "40.6",
-      "sha256": "a51a31062e3c8cb90c015723e4cb2a92b2136919d02d5f1b02bda18807cb6eed"
+      "sha256": "7ee2d5031f8d48da507e2d078ac73791e81996f6561b8a82d03e3fabde42e68a"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 199,
-      "baseSha256": "1065972cca86d832ff55568c7343568f865164b0373b107934808da6cceb890c",
+      "baseVersionCode": 200,
+      "baseSha256": "a51a31062e3c8cb90c015723e4cb2a92b2136919d02d5f1b02bda18807cb6eed",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.39/patch-199-to-200-arm64.cadpat",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.40/patch-200-to-201-arm64.cadpat",
       "sizeMb": "9.6",
-      "sha256": "544e3b02500cf9397e7469b8c055efc9768eebc9e56e136c62366029626c9c7f"
+      "sha256": "007f65ed6337231634eae0b0fec09d2f8af9428868c383c71dce493c58b51f57"
     }
   ]
 }
