@@ -43,6 +43,9 @@ as $$
          union
          select install_hash from public.diagnostic_reports
        ) all_phones) as total_seen,
+      (select count(distinct install_hash)::int
+         from public.diagnostic_reports
+        where created_at >= (now() - interval '7 days')) as affected_phones_7d,
       (select count(*)::int from public.user_profiles) as synced_accounts,
       (select count(*)::int from crash_7d where not had_issue) as crash_free_7d
   ),
@@ -74,6 +77,7 @@ as $$
     'wau', c.wau,
     'mau', c.mau,
     'totalSeen', c.total_seen,
+    'affectedPhones7d', c.affected_phones_7d,
     'syncedAccounts', c.synced_accounts,
     'crashFree7dInstalls', c.crash_free_7d,
     'crashFree7dPct', case when c.wau > 0 then round((c.crash_free_7d::numeric * 100.0) / c.wau::numeric, 1) else null end,

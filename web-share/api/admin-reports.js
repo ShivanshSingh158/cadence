@@ -202,19 +202,24 @@ module.exports = async (req, res) => {
       const fp = String(query.fingerprint || '').trim();
       if (fp) {
         const fpEnc = encodeURIComponent(fp);
+        const sampleLimit = Math.min(Math.max(Number(query.sampleLimit || 10) || 10, 1), 30);
         const [issueResp, reportsResp] = await Promise.all([
           supaFetch(`/rest/v1/diagnostic_issues?fingerprint=eq.${fpEnc}&limit=1`),
           supaFetch(
-            `/rest/v1/diagnostic_reports?fingerprint=eq.${fpEnc}&order=created_at.desc&limit=20`,
+            `/rest/v1/diagnostic_reports?fingerprint=eq.${fpEnc}&order=created_at.desc&limit=${sampleLimit}`,
+            { headers: { Prefer: 'count=exact' } },
           ),
         ]);
         const issues = issueResp.ok ? await issueResp.json() : [];
         const reports = reportsResp.ok ? await reportsResp.json() : [];
+        const contentRange = reportsResp.headers.get('content-range') || '';
+        const totalMatch = contentRange.match(/\/(\d+)$/);
+        const totalReports = totalMatch ? Number(totalMatch[1]) : reports.length;
         if (!issues.length) {
           res.status(404).json({ error: 'Issue not found' });
           return;
         }
-        res.status(200).json({ issue: issues[0], reports });
+        res.status(200).json({ issue: issues[0], reports, totalReports });
         return;
       }
 
@@ -241,37 +246,49 @@ module.exports = async (req, res) => {
       }
       const buildType = String(query.buildType || '').trim().toLowerCase();
       const sort = query.sort === 'count' ? 'occurrence_count.desc,last_seen_at.desc' : 'last_seen_at.desc';
-      const limit = Math.min(Math.max(Number(query.limit || 50) || 50, 1), 100);
+      const limit = Math.min(Math.max(Number(query.limit || 150) || 150, 1), 250);
       const filterStr = filters.length ? `${filters.join('&')}&` : '';
 
-      const [issuesResp, latestBuildsResp] = await Promise.all([
-        supaFetch(`/rest/v1/diagnostic_issues?${filterStr}order=${sort}&limit=${limit}`),
-        supaFetch(
-          '/rest/v1/diagnostic_reports?select=fingerprint,build_type,version_name,created_at&order=created_at.desc&limit=500',
-        ),
-      ]);
+      // Single fast query — uses denormalized last_build_type / latest_version_name columns directly
+      const issuesResp = await supaFetch(
+        `/rest/v1/diagnostic_issues?${filterStr}order=${sort}&limit=${limit}`,
+      );
       if (!issuesResp.ok) {
         res.status(502).json({ error: 'Failed to load issues' });
         return;
       }
       const rawIssues = await issuesResp.json();
+
+      // Only fall back to diagnostic_reports for legacy rows missing version/build metadata (usually 0)
+      const missingMetaFps = rawIssues
+        .filter((it) => !it.last_build_type || !it.latest_version_name)
+        .map((it) => it.fingerprint)
+        .slice(0, 50);
+
       const metaByFp = new Map();
-      const buildRows = latestBuildsResp.ok ? await latestBuildsResp.json() : [];
-      for (const br of buildRows) {
-        if (!metaByFp.has(br.fingerprint)) {
-          metaByFp.set(br.fingerprint, {
-            build_type: br.build_type || 'release',
-            version_name: br.version_name || null,
-          });
+      if (missingMetaFps.length > 0) {
+        const inList = missingMetaFps.map((f) => encodeURIComponent(f)).join(',');
+        const metaResp = await supaFetch(
+          `/rest/v1/diagnostic_reports?fingerprint=in.(${inList})&select=fingerprint,build_type,version_name,created_at&order=created_at.desc&limit=200`,
+        );
+        const buildRows = metaResp.ok ? await metaResp.json() : [];
+        for (const br of buildRows) {
+          if (!metaByFp.has(br.fingerprint)) {
+            metaByFp.set(br.fingerprint, {
+              build_type: br.build_type || 'release',
+              version_name: br.version_name || null,
+            });
+          }
         }
       }
-      const enrichedIssues = rawIssues
+
+      const issues = rawIssues
         .map((it) => {
           const meta = metaByFp.get(it.fingerprint);
           return {
             ...it,
-            build_type: meta?.build_type || 'release',
-            version_name: meta?.version_name || null,
+            build_type: it.last_build_type || meta?.build_type || 'release',
+            version_name: it.latest_version_name || meta?.version_name || null,
           };
         })
         .filter((it) =>
@@ -279,23 +296,35 @@ module.exports = async (req, res) => {
             ? String(it.build_type).toLowerCase() === buildType
             : true,
         );
-      const issues = enrichedIssues;
 
-      const allOpenResp = await supaFetch(
-        '/rest/v1/diagnostic_issues?select=status,severity,category,affected_installs,last_seen_at&limit=500',
-      );
-      const summaryRows = allOpenResp.ok ? await allOpenResp.json() : [];
+      // Compute summary directly from fetched rows when status=all (zero extra DB round-trip!)
+      const summarySource =
+        status === 'all' && !category && !severity && !q && !(Number.isInteger(versionCode) && versionCode > 0)
+          ? rawIssues
+          : await (async () => {
+              const allOpenResp = await supaFetch(
+                '/rest/v1/diagnostic_issues?select=status,severity,category,affected_installs,last_seen_at&limit=500',
+              );
+              return allOpenResp.ok ? await allOpenResp.json() : rawIssues;
+            })();
+
       const dayAgo = Date.now() - 24 * 3600 * 1000;
       const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
       const catCounts = {};
+      const statusCounts = { open: 0, investigating: 0, fixed: 0, ignored: 0, all: 0 };
       let openCount = 0;
       let fatal24h = 0;
       let affectedInstalls7d = 0;
-      for (const r of summaryRows) {
+      for (const r of summarySource) {
+        statusCounts.all++;
+        if (r.status === 'open') statusCounts.open++;
+        else if (r.status === 'investigating') statusCounts.investigating++;
+        else if (r.status === 'fixed') statusCounts.fixed++;
+        else if (r.status === 'ignored') statusCounts.ignored++;
         if (r.status === 'open' || r.status === 'investigating') openCount++;
         const ts = new Date(r.last_seen_at).getTime();
         if (r.severity === 'FATAL' && ts >= dayAgo) fatal24h++;
-        if (ts >= weekAgo) affectedInstalls7d += r.affected_installs || 0;
+        if (ts >= weekAgo) affectedInstalls7d = Math.max(affectedInstalls7d, r.affected_installs || 0);
         catCounts[r.category] = (catCounts[r.category] || 0) + 1;
       }
       const topCategory =
@@ -303,7 +332,7 @@ module.exports = async (req, res) => {
 
       res.status(200).json({
         issues,
-        summary: { openCount, fatal24h, affectedInstalls7d, topCategory },
+        summary: { openCount, fatal24h, affectedInstalls7d, topCategory, statusCounts },
       });
       return;
     }
@@ -358,32 +387,129 @@ module.exports = async (req, res) => {
       return;
     }
 
-    if (req.method === 'DELETE') {
-      const fp = String(query.fingerprint || '').trim();
-      if (!fp) {
-        res.status(400).json({ error: 'fingerprint is required' });
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const action = String(body.action || '').trim().toLowerCase();
+      if (action === 'bulk_status') {
+        const st = String(body.status || '').trim().toLowerCase();
+        if (!ALLOWED_STATUSES.has(st)) {
+          res.status(400).json({ error: 'Invalid status' });
+          return;
+        }
+        const fps = Array.isArray(body.fingerprints)
+          ? [...new Set(body.fingerprints.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200)
+          : [];
+        if (!fps.length) {
+          res.status(400).json({ error: 'fingerprints array is required' });
+          return;
+        }
+        const inList = fps.map((f) => `"${f.replace(/"/g, '')}"`).join(',');
+        const resp = await supaFetch(
+          `/rest/v1/diagnostic_issues?fingerprint=in.(${encodeURIComponent(inList)})`,
+          {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ status: st }),
+          },
+        );
+        if (!resp.ok) {
+          res.status(502).json({ error: 'Bulk update failed' });
+          return;
+        }
+        await writeAdminAuditLog({
+          supaFetch,
+          action: 'issue.bulk_status',
+          details: { count: fps.length, status: st },
+          req,
+        });
+        res.status(200).json({ ok: true, count: fps.length, status: st });
         return;
       }
-      const existingResp = await supaFetch(
-        `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}&select=title,category,status&limit=1`,
-      );
-      const existingRow = existingResp.ok ? (await existingResp.json())[0] || null : null;
+      res.status(400).json({ error: 'Unsupported action' });
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      const fp = String(query.fingerprint || '').trim();
+      if (fp) {
+        const existingResp = await supaFetch(
+          `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}&select=title,category,status&limit=1`,
+        );
+        const existingRow = existingResp.ok ? (await existingResp.json())[0] || null : null;
+        const resp = await supaFetch(
+          `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}`,
+          { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+        );
+        if (!resp.ok) {
+          res.status(502).json({ error: 'Delete failed' });
+          return;
+        }
+        await writeAdminAuditLog({
+          supaFetch,
+          action: 'issue.delete',
+          fingerprint: fp,
+          details: existingRow ? { title: existingRow.title, category: existingRow.category, previousStatus: existingRow.status } : {},
+          req,
+        });
+        res.status(200).json({ ok: true, count: 1 });
+        return;
+      }
+
+      // Bulk delete or scoped clear (never deletes diagnostic_daily_installs)
+      const body = await readJsonBody(req).catch(() => ({}));
+      const scope = String(body.scope || query.scope || '').trim().toLowerCase();
+      if (scope === 'fixed' || scope === 'ignored' || scope === 'all') {
+        if (scope === 'all' && String(body.confirm || '').trim() !== 'DELETE') {
+          res.status(400).json({ error: 'Type DELETE to confirm clearing all logs' });
+          return;
+        }
+        const filterPath =
+          scope === 'all'
+            ? '/rest/v1/diagnostic_issues?fingerprint=not.is.null'
+            : `/rest/v1/diagnostic_issues?status=eq.${encodeURIComponent(scope)}`;
+        const resp = await supaFetch(filterPath, {
+          method: 'DELETE',
+          headers: { Prefer: 'return=representation' },
+        });
+        if (!resp.ok) {
+          res.status(502).json({ error: 'Clear logs failed' });
+          return;
+        }
+        const deleted = await resp.json().catch(() => []);
+        const count = Array.isArray(deleted) ? deleted.length : 0;
+        await writeAdminAuditLog({
+          supaFetch,
+          action: scope === 'all' ? 'issue.clear_all' : `issue.clear_${scope}`,
+          details: { count, scope },
+          req,
+        });
+        res.status(200).json({ ok: true, count, scope });
+        return;
+      }
+
+      const fps = Array.isArray(body.fingerprints)
+        ? [...new Set(body.fingerprints.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200)
+        : [];
+      if (!fps.length) {
+        res.status(400).json({ error: 'fingerprint, fingerprints, or scope is required' });
+        return;
+      }
+      const inList = fps.map((f) => `"${f.replace(/"/g, '')}"`).join(',');
       const resp = await supaFetch(
-        `/rest/v1/diagnostic_issues?fingerprint=eq.${encodeURIComponent(fp)}`,
+        `/rest/v1/diagnostic_issues?fingerprint=in.(${encodeURIComponent(inList)})`,
         { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
       );
       if (!resp.ok) {
-        res.status(502).json({ error: 'Delete failed' });
+        res.status(502).json({ error: 'Bulk delete failed' });
         return;
       }
       await writeAdminAuditLog({
         supaFetch,
-        action: 'issue.delete',
-        fingerprint: fp,
-        details: existingRow ? { title: existingRow.title, category: existingRow.category, previousStatus: existingRow.status } : {},
+        action: 'issue.bulk_delete',
+        details: { count: fps.length },
         req,
       });
-      res.status(200).json({ ok: true });
+      res.status(200).json({ ok: true, count: fps.length });
       return;
     }
 

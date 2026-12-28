@@ -5,6 +5,7 @@ import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { SmoothScrollProvider } from './components/SmoothScrollProvider';
 import { ScrollProgressHeader } from './components/ScrollProgressHeader';
 import { AmbientHero } from './components/AmbientHero';
+import { PreviewFilmstrip } from './components/PreviewFilmstrip';
 import { StudioDeckSection } from './components/StudioDeckSection';
 import { StickyDeck } from './components/StickyDeck';
 import { CapabilitiesAndOrb } from './components/CapabilitiesAndOrb';
@@ -51,7 +52,8 @@ function AppContent() {
   }
 
   return (
-    <MotionPlaybackProvider onAnnounce={announce}>
+    <SmoothScrollProvider>
+      <MotionPlaybackProvider onAnnounce={announce}>
       <a href="#main-heading" className="skip-link">
         Skip to main content
       </a>
@@ -61,6 +63,7 @@ function AppContent() {
       </div>
 
       <AmbientBackdrop />
+      <div className="film-grain" aria-hidden="true" />
       <ScrollProgressHeader route={route} onNavigate={navigate} />
 
       <main>
@@ -78,10 +81,11 @@ function AppContent() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               style={{ willChange: 'opacity' }}
             >
               <AmbientHero release={release} onNavigate={navigate} />
+              <PreviewFilmstrip />
               <StudioDeckSection release={release} onNavigate={navigate} />
               <StickyDeck onAnnounce={announce} />
               <CapabilitiesAndOrb />
@@ -142,15 +146,14 @@ function AppContent() {
 
       <SiteFooter onNavigate={navigate} />
     </MotionPlaybackProvider>
+    </SmoothScrollProvider>
   );
 }
 
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <SmoothScrollProvider>
-        <AppContent />
-      </SmoothScrollProvider>
+      <AppContent />
     </MotionConfig>
   );
 }

@@ -44,7 +44,7 @@ export function AdminTopBar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[rgba(196,181,253,0.12)] bg-[#09080e]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-5">
         {/* Brand */}
         <button
           type="button"
@@ -119,14 +119,14 @@ export function AdminTopBar({
             type="button"
             onClick={onToggleAutoRefresh}
             title="Toggle automatic refresh every 30 seconds"
-            className={`inline-flex min-h-[42px] items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-semibold transition-colors ${
               autoRefresh
                 ? 'border-[rgba(30,215,96,0.38)] bg-[rgba(30,215,96,0.1)] text-[#1ed760]'
                 : 'border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#9ca3af] hover:text-white'
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-1.5 w-1.5 rounded-full ${
                 autoRefresh ? 'live-pulse bg-[#1ed760]' : 'bg-[#6b7280]'
               }`}
             />
@@ -139,10 +139,10 @@ export function AdminTopBar({
             disabled={loading}
             title="Refresh (R)"
             aria-label="Refresh reports"
-            className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#d4d0e0] transition-colors hover:border-[rgba(192,132,252,0.36)] hover:text-white disabled:opacity-60"
+            className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] text-[#d4d0e0] transition-colors hover:border-[rgba(192,132,252,0.36)] hover:text-white disabled:opacity-60"
           >
             <RefreshCw
-              size={15}
+              size={14}
               strokeWidth={2.2}
               className={loading ? 'animate-spin text-[#1ed760]' : ''}
               aria-hidden="true"
@@ -153,9 +153,9 @@ export function AdminTopBar({
             type="button"
             onClick={onSignOut}
             title="Sign out"
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] px-3.5 text-[12.5px] font-semibold text-[#d4d0e0] transition-colors hover:border-[rgba(255,92,108,0.35)] hover:text-[#ff9aa4]"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] px-3 text-[12px] font-semibold text-[#d4d0e0] transition-colors hover:border-[rgba(255,92,108,0.35)] hover:text-[#ff9aa4]"
           >
-            <LogOut size={14} strokeWidth={2.1} aria-hidden="true" />
+            <LogOut size={13} strokeWidth={2.1} aria-hidden="true" />
             <span className="hidden sm:inline">Sign out</span>
           </button>
         </div>

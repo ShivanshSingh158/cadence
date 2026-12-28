@@ -312,4 +312,50 @@ await adminAuthHandler(
 assert.equal(sessionCheck.statusCode, 200);
 assert.equal(sessionCheck.body.authenticated, true, 'GET /api/admin-auth must recognize valid signed cookie');
 
+// 12f. Bulk endpoints enforce auth, CSRF, and typed DELETE confirmation for scope=all
+const bulkNoAuth = createMockRes();
+await adminHandler(
+  {
+    method: 'POST',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app' },
+    body: { action: 'bulk_status', fingerprints: ['abc'], status: 'fixed' },
+  },
+  bulkNoAuth,
+);
+assert.equal(bulkNoAuth.statusCode, 401, 'POST /api/admin-reports must reject unauthenticated bulk calls with 401');
+
+const bulkCookieCsrf = createMockRes();
+await adminHandler(
+  {
+    method: 'POST',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://evil.example', cookie: cookiePair },
+    body: { action: 'bulk_status', fingerprints: ['abc'], status: 'fixed' },
+  },
+  bulkCookieCsrf,
+);
+assert.equal(bulkCookieCsrf.statusCode, 403, 'POST /api/admin-reports must block cross-origin cookie calls');
+
+// Temporarily stub DB env vars so DELETE scope=all reaches the typed confirm guard (never hits network)
+const prevSupaUrl = process.env.SUPABASE_URL;
+const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+process.env.SUPABASE_URL = 'https://stub.supabase.invalid';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'stub-key';
+delete require.cache[require.resolve(path.join(root, 'api/admin-reports.js'))];
+const adminHandlerWithDb = require(path.join(root, 'api/admin-reports.js'));
+const clearAllNoConfirm = createMockRes();
+await adminHandlerWithDb(
+  {
+    method: 'DELETE',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://cadenceplay.vercel.app', cookie: cookiePair },
+    body: { scope: 'all' },
+  },
+  clearAllNoConfirm,
+);
+if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = prevSupaUrl;
+if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+assert.equal(clearAllNoConfirm.statusCode, 400, 'DELETE scope=all without confirm=DELETE must fail with 400');
+
 console.log('ALL_SMOKE_TESTS_PASSED');
