@@ -1,15 +1,57 @@
-import { AlertOctagon, Flame, Smartphone, Sparkles } from 'lucide-react';
+import { AlertOctagon, Flame, ShieldCheck, Smartphone, Sparkles, Users } from 'lucide-react';
 import { BlurFade } from '../../components/ui/BlurFade';
 import { SpotlightCard } from '../../components/ui/SpotlightCard';
 import { NumberTicker } from '../../components/ui/NumberTicker';
-import { categoryLabel, type DiagnosticSummary } from './adminTypes';
+import { categoryLabel, type ActiveUsersStats, type DiagnosticSummary } from './adminTypes';
 
 interface AdminKpiStripProps {
   summary: DiagnosticSummary;
+  activeUsers: ActiveUsersStats | null;
+  activeUsersLoading: boolean;
   loading: boolean;
+  onOpenUsers?: () => void;
 }
 
-export function AdminKpiStrip({ summary, loading }: AdminKpiStripProps) {
+export function AdminKpiStrip({
+  summary,
+  activeUsers,
+  activeUsersLoading,
+  loading,
+  onOpenUsers,
+}: AdminKpiStripProps) {
+  const userStats = [
+    {
+      label: 'Active today',
+      value: activeUsers?.dau ?? 0,
+      hint: 'Unique phones (UTC)',
+      accent: '#1ed760',
+    },
+    {
+      label: 'Last 7 days',
+      value: activeUsers?.wau ?? 0,
+      hint: 'Weekly active',
+      accent: '#c084fc',
+    },
+    {
+      label: 'Last 30 days',
+      value: activeUsers?.mau ?? 0,
+      hint: 'Monthly active',
+      accent: '#a855f7',
+    },
+    {
+      label: 'All-time seen',
+      value: activeUsers?.totalSeen ?? 0,
+      hint: 'Heartbeats + reports',
+      accent: '#ffffff',
+    },
+    {
+      label: 'Cloud accounts',
+      value: activeUsers?.syncedAccounts ?? 0,
+      hint: 'Signed-in profiles',
+      accent: '#c084fc',
+    },
+  ];
+
   const cards = [
     {
       label: 'Needs attention',
@@ -47,10 +89,73 @@ export function AdminKpiStrip({ summary, loading }: AdminKpiStripProps) {
   ];
 
   return (
-    <section
-      aria-label="Summary metrics"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-    >
+    <div className="space-y-3">
+      {/* Live Active Users Strip */}
+      <BlurFade delay={0} yOffset={10}>
+        <section
+          aria-label="Live active users"
+          className="rounded-2xl border border-[rgba(30,215,96,0.22)] bg-[#111018] p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[rgba(30,215,96,0.14)] text-[#1ed760]">
+                <Users size={16} strokeWidth={2.1} aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[14px] font-bold text-white">Live app users</h2>
+                <p className="text-[11.5px] text-[#9b94ab]">
+                  Deduplicated anonymous daily check-ins (v1.4.35+) · refreshes every 30s
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {activeUsers?.crashFree7dPct != null && (
+                <span className="font-mono-code inline-flex items-center gap-1.5 rounded-full bg-[rgba(30,215,96,0.12)] px-3 py-1 text-[12px] font-semibold text-[#1ed760]">
+                  <ShieldCheck size={13} aria-hidden="true" />
+                  {activeUsers.crashFree7dPct}% crash-free (7d)
+                </span>
+              )}
+              {onOpenUsers && (
+                <button
+                  type="button"
+                  onClick={onOpenUsers}
+                  className="rounded-full border border-[rgba(196,181,253,0.18)] bg-white/[0.04] px-3 py-1 text-[12px] font-semibold text-[#e5e0f5] transition-colors hover:border-[#1ed760] hover:text-white"
+                >
+                  View trend
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            {userStats.map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-xl border border-[rgba(196,181,253,0.08)] bg-white/[0.03] px-3.5 py-3"
+              >
+                <div className="text-[12px] font-medium text-[#b3b3b3]">{stat.label}</div>
+                {activeUsersLoading && !activeUsers ? (
+                  <div className="admin-shimmer mt-2 h-7 w-14 rounded-md" />
+                ) : (
+                  <div
+                    className="mt-1 text-[26px] font-extrabold leading-[1.1] tracking-[-0.03em]"
+                    style={{ color: stat.accent }}
+                  >
+                    <NumberTicker value={stat.value} durationMs={650} />
+                  </div>
+                )}
+                <div className="mt-1 text-[11px] text-[#9b94ab]">{stat.hint}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </BlurFade>
+
+      <section
+        aria-label="Summary metrics"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
       {cards.map((card, i) => {
         const Icon = card.icon;
         return (
@@ -97,6 +202,7 @@ export function AdminKpiStrip({ summary, loading }: AdminKpiStripProps) {
           </BlurFade>
         );
       })}
-    </section>
+      </section>
+    </div>
   );
 }

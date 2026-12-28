@@ -152,6 +152,31 @@ export interface DiagnosticSummary {
   topCategory: string;
 }
 
+export interface ActiveUsersDailyPoint {
+  day: string;
+  active: number;
+  crashFree: number;
+}
+
+export interface VersionAdoptionRow {
+  label: string;
+  versionCode?: number;
+  count: number;
+  pct: number;
+}
+
+export interface ActiveUsersStats {
+  dau: number;
+  wau: number;
+  mau: number;
+  totalSeen: number;
+  syncedAccounts: number;
+  crashFree7dInstalls: number;
+  crashFree7dPct: number | null;
+  dailySeries: ActiveUsersDailyPoint[];
+  versionAdoption: VersionAdoptionRow[];
+}
+
 export interface AdminToast {
   id: number;
   message: string;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Cloud, Gauge, Radio, ShieldCheck, XCircle } from 'lucide-react';
 import { SpotlightCard } from '../../components/ui/SpotlightCard';
 import { AnimatedCopyButton } from '../../components/ui/AnimatedCopyButton';
+import type { ActiveUsersStats } from './adminTypes';
 
 interface VersionData {
   latestVersionName?: string;
@@ -33,6 +34,7 @@ interface HealthSummary {
   dbLatencyMs?: number;
   dailyTableReady?: boolean;
   rateBucketsActive?: number;
+  activeUsers?: ActiveUsersStats;
   heartbeat7d?: {
     totalInstalls: number;
     crashFreeInstalls: number;
@@ -372,14 +374,16 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
         )}
       </SpotlightCard>
 
-      {/* 7-Day Crash-Free Users & Version Adoption (from anonymous daily heartbeat) */}
+      {/* Active Users Trend, Crash-Free % & Unique Version Adoption */}
       <SpotlightCard className="rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-[14px] font-bold text-white">7-Day Crash-Free Users &amp; Adoption</h3>
+            <h3 className="text-[14px] font-bold text-white">
+              Active Users (14-Day) &amp; Version Adoption
+            </h3>
             <p className="mt-0.5 text-[12px] text-[#9b94ab]">
               {health?.dailyTableReady
-                ? `${health.heartbeat7d?.totalInstalls ?? 0} daily phone check-ins · ${health.rateBucketsActive ?? 0} active rate buckets`
+                ? `${health.activeUsers?.wau ?? health.heartbeat7d?.totalInstalls ?? 0} unique phones (7d) · ${health.activeUsers?.totalSeen ?? 0} all-time · ${health.rateBucketsActive ?? 0} active rate buckets`
                 : 'Run web-share/sql/diagnostics_v2.sql in Supabase to enable heartbeat metrics'}
             </p>
           </div>
@@ -389,14 +393,59 @@ export function AdminAppStatusTab({ onAnnounce }: AdminAppStatusTabProps) {
               : 'Waiting for v1.4.35+ pings'}
           </span>
         </div>
+
+        {(health?.activeUsers?.dailySeries?.length ?? 0) > 0 && (() => {
+          const series = health!.activeUsers!.dailySeries;
+          const maxActive = Math.max(1, ...series.map((d) => d.active));
+          return (
+            <div className="mt-5">
+              <div className="mb-2 flex items-center justify-between text-[11.5px] text-[#9b94ab]">
+                <span>Daily unique phones (UTC)</span>
+                <span className="font-mono-code text-white">Peak: {maxActive}</span>
+              </div>
+              <div className="grid h-28 grid-cols-14 items-end gap-1.5 rounded-xl bg-white/[0.025] p-3">
+                {series.map((pt) => {
+                  const heightPct = pt.active > 0 ? Math.max(12, Math.round((pt.active / maxActive) * 100)) : 4;
+                  const shortDate = pt.day.slice(5);
+                  return (
+                    <div
+                      key={pt.day}
+                      className="group relative flex h-full flex-col items-center justify-end"
+                      title={`${pt.day}: ${pt.active} active · ${pt.crashFree} crash-free`}
+                    >
+                      <span className="font-mono-code mb-1 text-[10px] font-semibold text-white/80">
+                        {pt.active > 0 ? pt.active : ''}
+                      </span>
+                      <div
+                        className={`w-full rounded-t-md transition-colors ${
+                          pt.active > 0
+                            ? 'bg-[#1ed760] group-hover:bg-[#3be477]'
+                            : 'bg-white/[0.08]'
+                        }`}
+                        style={{ height: `${heightPct}%` }}
+                      />
+                      <span className="font-mono-code mt-1.5 text-[9.5px] text-[#9b94ab]">
+                        {shortDate.slice(3)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {(health?.heartbeat7d?.versionAdoption?.length ?? 0) > 0 && (
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-5 space-y-2.5 border-t border-[rgba(196,181,253,0.08)] pt-4">
+            <div className="text-[12px] font-medium text-[#b3b3b3]">
+              Latest version per unique phone (last 7 days)
+            </div>
             {health!.heartbeat7d!.versionAdoption.map((row) => (
               <div key={row.label}>
                 <div className="mb-1 flex items-center justify-between text-[12.5px]">
                   <span className="font-mono-code font-semibold text-white">{row.label}</span>
                   <span className="font-mono-code text-[#9b94ab]">
-                    {row.count} ({row.pct}%)
+                    {row.count} {row.count === 1 ? 'phone' : 'phones'} ({row.pct}%)
                   </span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">

@@ -92,47 +92,108 @@ module.exports = async (req, res) => {
 
       if (String(query.view || '').trim().toLowerCase() === 'health') {
         const t0 = Date.now();
-        const [dbPing, dailyResp, rateResp] = await Promise.all([
+        const [dbPing, rpcResp, rateResp] = await Promise.all([
           supaFetch('/rest/v1/diagnostic_issues?select=fingerprint&limit=1'),
-          supaFetch('/rest/v1/diagnostic_daily_installs?select=day_utc,version_code,version_name,had_crash,had_anr&order=day_utc.desc&limit=1000'),
+          supaFetch('/rest/v1/rpc/get_active_user_stats', { method: 'POST', body: '{}' }),
           supaFetch('/rest/v1/api_rate_limits?select=bucket,hits,expires_at&order=hits.desc&limit=100'),
         ]);
         const dbLatencyMs = Date.now() - t0;
-        const dailyRows = dailyResp.ok ? await dailyResp.json() : [];
-        const dailyTableReady = dailyResp.ok;
         const rateRows = rateResp.ok ? await rateResp.json() : [];
 
-        // Aggregate last 7 days Crash-Free Users % & Version Adoption %
-        const todayMs = Date.now();
-        const cutoffStr = new Date(todayMs - 7 * 86_400_000).toISOString().slice(0, 10);
-        const activeRows = dailyRows.filter((r) => String(r.day_utc) >= cutoffStr);
-        const totalInstalls = activeRows.length;
-        const crashFreeInstalls = activeRows.filter((r) => !r.had_crash && !r.had_anr).length;
-        const crashFreePct = totalInstalls > 0 ? Math.round((crashFreeInstalls / totalInstalls) * 1000) / 10 : null;
-        const byVersion = {};
-        for (const r of activeRows) {
-          const key = r.version_name ? `v${r.version_name}` : `Build ${r.version_code}`;
-          byVersion[key] = (byVersion[key] || 0) + 1;
+        let activeUsers = null;
+        let dailyTableReady = false;
+        if (rpcResp.ok) {
+          const rpcData = await rpcResp.json();
+          if (rpcData && typeof rpcData === 'object' && !Array.isArray(rpcData)) {
+            activeUsers = rpcData;
+            dailyTableReady = true;
+          }
         }
-        const versionAdoption = Object.entries(byVersion)
-          .map(([label, count]) => ({
-            label,
-            count,
-            pct: totalInstalls > 0 ? Math.round((count / totalInstalls) * 100) : 0,
-          }))
-          .sort((a, b) => b.count - a.count)
-          .slice(0, 6);
+
+        // Deduplicated fallback if the RPC hasn't been deployed yet
+        if (!activeUsers) {
+          const dailyResp = await supaFetch(
+            '/rest/v1/diagnostic_daily_installs?select=day_utc,install_hash,version_code,version_name,had_crash,had_anr&order=day_utc.desc,version_code.desc&limit=5000',
+          );
+          dailyTableReady = dailyResp.ok;
+          const dailyRows = dailyResp.ok ? await dailyResp.json() : [];
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const cutoff7Str = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
+          const cutoff30Str = new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
+
+          const seenToday = new Set();
+          const seen7 = new Map();
+          const seen30 = new Set();
+          const seenAll = new Set();
+          const crashed7 = new Set();
+          const byDay = new Map();
+
+          for (const r of dailyRows) {
+            const id = String(r.install_hash || '');
+            if (!id) continue;
+            const d = String(r.day_utc || '');
+            seenAll.add(id);
+            if (d === todayStr) seenToday.add(id);
+            if (d >= cutoff30Str) seen30.add(id);
+            if (d >= cutoff7Str) {
+              if (!seen7.has(id)) seen7.set(id, r);
+              if (r.had_crash || r.had_anr) crashed7.add(id);
+            }
+            if (!byDay.has(d)) byDay.set(d, { active: new Set(), crashed: new Set() });
+            const bucket = byDay.get(d);
+            bucket.active.add(id);
+            if (r.had_crash || r.had_anr) bucket.crashed.add(id);
+          }
+
+          const byVersion = {};
+          for (const row of seen7.values()) {
+            const key = row.version_name ? `v${row.version_name}` : `Build ${row.version_code}`;
+            if (!byVersion[key]) byVersion[key] = { label: key, versionCode: row.version_code || 0, count: 0 };
+            byVersion[key].count++;
+            byVersion[key].versionCode = Math.max(byVersion[key].versionCode, row.version_code || 0);
+          }
+
+          const wau = seen7.size;
+          const crashFree7dInstalls = wau - crashed7.size;
+          const dailySeries = [];
+          for (let i = 13; i >= 0; i--) {
+            const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+            const bucket = byDay.get(d);
+            const active = bucket ? bucket.active.size : 0;
+            const crashFree = bucket ? active - bucket.crashed.size : 0;
+            dailySeries.push({ day: d, active, crashFree });
+          }
+
+          activeUsers = {
+            dau: seenToday.size,
+            wau,
+            mau: seen30.size,
+            totalSeen: seenAll.size,
+            syncedAccounts: 0,
+            crashFree7dInstalls,
+            crashFree7dPct: wau > 0 ? Math.round((crashFree7dInstalls / wau) * 1000) / 10 : null,
+            dailySeries,
+            versionAdoption: Object.values(byVersion)
+              .map((v) => ({
+                ...v,
+                pct: wau > 0 ? Math.round((v.count / wau) * 100) : 0,
+              }))
+              .sort((a, b) => b.count - a.count || b.versionCode - a.versionCode)
+              .slice(0, 8),
+          };
+        }
 
         res.status(200).json({
           dbOk: dbPing.ok,
           dbLatencyMs,
           dailyTableReady,
           rateBucketsActive: rateRows.length,
+          activeUsers,
           heartbeat7d: {
-            totalInstalls,
-            crashFreeInstalls,
-            crashFreePct,
-            versionAdoption,
+            totalInstalls: activeUsers.wau,
+            crashFreeInstalls: activeUsers.crashFree7dInstalls,
+            crashFreePct: activeUsers.crashFree7dPct,
+            versionAdoption: activeUsers.versionAdoption,
           },
         });
         return;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   purgeLegacyStoredTokens,
+  type ActiveUsersStats,
   type AdminTab,
   type AdminToast,
   type BuildFilter,
@@ -46,6 +47,8 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   const [issues, setIssues] = useState<DiagnosticIssue[]>([]);
   const [allIssues, setAllIssues] = useState<DiagnosticIssue[]>([]);
   const [summary, setSummary] = useState<DiagnosticSummary>(EMPTY_SUMMARY);
+  const [activeUsers, setActiveUsers] = useState<ActiveUsersStats | null>(null);
+  const [activeUsersLoading, setActiveUsersLoading] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<IssueStatus | 'all'>('open');
   const [buildFilter, setBuildFilter] = useState<BuildFilter>('all');
@@ -147,7 +150,10 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
   const loadIssues = useCallback(
     async (silent = false) => {
       if (!signedIn) return;
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setActiveUsersLoading(true);
+      }
       try {
         const params = new URLSearchParams({
           status: statusFilter,
@@ -158,19 +164,26 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
         if (buildFilter !== 'all') params.set('buildType', buildFilter);
         if (searchQuery.trim()) params.set('q', searchQuery.trim());
 
-        const [filtered, everything] = await Promise.all([
+        const [filtered, everything, healthData] = await Promise.all([
           apiCall(`/api/admin-reports?${params}`),
           apiCall('/api/admin-reports?status=all&limit=100'),
+          apiCall('/api/admin-reports?view=health').catch(() => null),
         ]);
         setIssues(Array.isArray(filtered.issues) ? filtered.issues : []);
         setSummary(filtered.summary || EMPTY_SUMMARY);
         setAllIssues(Array.isArray(everything.issues) ? everything.issues : []);
+        if (healthData?.activeUsers) {
+          setActiveUsers(healthData.activeUsers);
+        }
       } catch (err) {
         if (err instanceof Error && err.message !== 'Unauthorized' && !silent) {
           pushToast(`Couldn't load reports: ${err.message}`, 'error');
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent) {
+          setLoading(false);
+          setActiveUsersLoading(false);
+        }
       }
     },
     [
@@ -426,7 +439,13 @@ export function AdminPage({ onNavigate, onAnnounce }: AdminPageProps) {
             />
 
             <main className="mx-auto max-w-[1240px] space-y-6 px-4 py-6 pb-16 sm:px-6 sm:py-8">
-              <AdminKpiStrip summary={summary} loading={loading && issues.length === 0 && allIssues.length === 0} />
+              <AdminKpiStrip
+                summary={summary}
+                activeUsers={activeUsers}
+                activeUsersLoading={activeUsersLoading}
+                loading={loading && issues.length === 0 && allIssues.length === 0}
+                onOpenUsers={() => setActiveTab('status')}
+              />
 
               <AnimatePresence mode="wait">
                 {activeTab === 'issues' && (
