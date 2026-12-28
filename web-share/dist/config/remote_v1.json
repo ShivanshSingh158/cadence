@@ -1,0 +1,99 @@
+{
+  "configVersion": 1,
+  "updatedAt": "2026-12-27",
+  "banner": {
+    "enabled": false,
+    "title": "",
+    "message": "",
+    "actionLabel": "",
+    "actionUrl": "https://cadenceplay.vercel.app"
+  },
+  "podcasts": {
+    "minEpisodeDurationSec": 300,
+    "maxCreatorEpisodes": 12,
+    "preferRealChannelFeed": true
+  },
+  "features": {
+    "enableSpotifyRecommendations": true,
+    "enableLosslessAddons": true,
+    "enableKiloTranslation": true,
+    "enableMixTransitions": true,
+    "screenOffVolumeKeysDefault": false,
+    "enableLiveRadio": true,
+    "enableHearthisMixes": true,
+    "enableSmartShuffle": true
+  },
+  "smartShuffle": {
+    "halfLifeDays": 14.0,
+    "mmrLambda": 0.72,
+    "discoveryRatio": 0.70,
+    "discoveryMin": 0.40,
+    "discoveryMax": 0.85,
+    "interleaveInterval": 3,
+    "enableListenBrainzSignals": true,
+    "enableAdaptiveDiscovery": true,
+    "enableBeatVibeTieBreaker": true,
+    "listenBrainzAlgorithm": "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+  },
+  "metadata": {
+    "enableMusicBrainz": true,
+    "enableWikidata": true,
+    "enableTheAudioDb": false,
+    "maxHealerLookupsPerRun": 10
+  },
+  "lyrics": {
+    "providerPriority": [
+      "YouLyPlus",
+      "Paxsenix",
+      "Unison",
+      "BetterLyrics",
+      "SimpMusic",
+      "LrcLib",
+      "Kugou",
+      "YouTubeSubtitle",
+      "YouTubeMusic"
+    ],
+    "disabledProviders": []
+  },
+  "spotify": {
+    "disableOperations": [
+      "browseAll",
+      "browsePage"
+    ]
+  },
+  "youtube": {
+    "disabledClients": [],
+    "pipedMirrors": []
+  },
+  "canvas": {
+    "appleMusicTokenOverride": "",
+    "tidalTokenOverride": ""
+  },
+  "network": {
+    "retryDelaysSec": [3, 6, 12, 24],
+    "requestTimeoutSec": 30
+  },
+  "diagnostics": {
+    "enabled": true,
+    "autoUploadEnabled": true,
+    "heartbeatEnabled": true,
+    "maxReportsPerDay": 10,
+    "fatalMaxReportsPerDay": 5,
+    "nonFatalMaxReportsPerDay": 10,
+    "dedupWindowHours": 24,
+    "maxPayloadKb": 20,
+    "sampleRate": 1.0,
+    "minVersionCode": 192
+  },
+  "theme": {
+    "studioPrimaryHex": "#1ed760",
+    "studioVioletHex": "#a855f7",
+    "studioBackgroundHex": "#09080e"
+  },
+  "links": {
+    "website": "https://cadenceplay.vercel.app",
+    "download": "https://cadenceplay.vercel.app/download",
+    "changelog": "https://cadenceplay.vercel.app/changelog",
+    "verify": "https://cadenceplay.vercel.app/verify"
+  }
+}

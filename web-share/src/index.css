@@ -1,0 +1,281 @@
+@import "tailwindcss";
+
+@theme {
+  /* impeccable-disable-next-line overused-font -- intentional brand match with Android AppFont.PLUS_JAKARTA_SANS */
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-base: #09080e;
+  --color-surface: #111018;
+  --color-elevated: #171521;
+  --color-raised: #221f30;
+  --color-ink: #ffffff;
+  --color-muted: #b3b3b3;
+  --color-accent: #1ed760;
+  --color-violet: #a855f7;
+  --color-lavender: #c084fc;
+}
+
+:root {
+  /* Single-hue Violet-Obsidian ramp (260°) */
+  --color-surface-base: #09080e;
+  --color-surface-strong: #111018;
+  --color-surface-elevated: #171521;
+  --color-surface-raised: #221f30;
+  --color-hairline: rgba(196, 181, 253, 0.14);
+  --color-hairline-subtle: rgba(196, 181, 253, 0.08);
+  --color-hover-overlay: rgba(255, 255, 255, 0.09);
+
+  /* Text & Brand Accents */
+  --color-text-primary: #ffffff;
+  --color-text-body: #c4c0d2;
+  --color-text-muted: #b3b3b3;
+  --color-text-subtle: #9b96ad;
+  --color-accent-text: #1ed760;
+  --color-on-accent: #000000;
+  --color-brand-violet: #a855f7;
+  --color-brand-lavender: #c084fc;
+  --color-brand-mint: #1ed760;
+
+  /* Unified corner-radius grammar */
+  --radius-frame: 28px;
+  --radius-card: 22px;
+  --radius-inner: 16px;
+  --radius-pill: 9999px;
+
+  /* Neutral offset elevation shadows (zero neon halos) */
+  --shadow-neutral: 0 24px 56px rgba(0, 0, 0, 0.56);
+  --shadow-elevated: 0 18px 44px rgba(0, 0, 0, 0.48);
+
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-wipe: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-surface-base);
+    color: var(--color-text-primary);
+    /* impeccable-disable-next-line overused-font -- intentional brand match with Android AppFont.PLUS_JAKARTA_SANS */
+    font-family: var(--font-sans);
+    scroll-padding-top: 84px;
+  }
+
+  body {
+    min-height: 100svh;
+    background-color: var(--color-surface-base);
+    color: var(--color-text-primary);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  .font-mono-code {
+    font-family: var(--font-mono);
+    font-variant-numeric: slashed-zero tabular-nums;
+  }
+
+  .font-mono-meta {
+    font-family: var(--font-mono);
+    font-variant-numeric: slashed-zero tabular-nums;
+    letter-spacing: 0.03em;
+  }
+
+  :where(a:any-link, button, summary, input, select, textarea):focus-visible {
+    outline: 3px solid var(--color-brand-mint);
+    outline-offset: 3px;
+  }
+
+  @media (forced-colors: active) {
+    :where(a:any-link, button, summary, input, select, textarea):focus-visible {
+      outline: 3px solid Highlight;
+    }
+  }
+}
+
+/* Static full-viewport monochrome filmic grain — normal alpha blending avoids GPU soft-light backdrop readbacks */
+.film-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 256px 256px;
+}
+
+/* Machined obsidian vinyl disc micro-grooves */
+.vinyl-grooves {
+  background:
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.028) 0px,
+      rgba(255, 255, 255, 0.028) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(circle at 36% 26%, rgba(168, 85, 247, 0.16) 0%, #110f1a 52%, #0a090f 100%);
+}
+
+/* Zero-reflow CSS grid accordion */
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--motion-wipe), opacity 240ms var(--motion-ease);
+  opacity: 0;
+}
+
+.accordion-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordion-grid > div {
+  overflow: hidden;
+}
+
+.tabular-slashed {
+  font-variant-numeric: slashed-zero tabular-nums;
+}
+
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 200;
+  background: var(--color-brand-mint);
+  color: var(--color-on-accent);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 12px 18px;
+  border-radius: 9999px;
+  transform: translateY(-200%);
+  transition: transform 150ms var(--motion-ease);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 3px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+/* Seamless dark-studio 3D frosted-glass icon blend */
+.icon-3d-img {
+  mix-blend-mode: lighten;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 58%, rgba(0, 0, 0, 0.72) 74%, transparent 98%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 58%, rgba(0, 0, 0, 0.72) 74%, transparent 98%);
+}
+
+/* Compositor-only skeleton pulse for admin loaders (mirrors Android CadenceShimmer) */
+@keyframes admin-shimmer {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.admin-shimmer {
+  background-color: rgba(255, 255, 255, 0.07);
+  animation: admin-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.live-pulse {
+  animation: live-pulse 1.8s ease-in-out infinite;
+}
+
+/* Subtle tactile CTA sheen on hover */
+.sheen-pill {
+  position: relative;
+  overflow: hidden;
+}
+
+.sheen-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.24) 50%,
+    transparent 80%
+  );
+  transform: translateX(-110%);
+  transition: transform 520ms var(--motion-ease);
+  pointer-events: none;
+}
+
+.sheen-pill:hover::before,
+.sheen-pill:focus-visible::before {
+  transform: translateX(110%);
+}
+
+/* 3D card flip helpers */
+.perspective-stage {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Subtle colossal footer arch wordmark */
+.footer-arch-wordmark {
+  background: linear-gradient(
+    180deg,
+    rgba(192, 132, 252, 0.14) 0%,
+    rgba(30, 215, 96, 0.08) 54%,
+    rgba(9, 8, 14, 0.02) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  user-select: none;
+}
+
+/* Tactile press feedback for interactive pills */
+.tactile-press:active {
+  transform: scale(0.97);
+}
+
+/* Motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .admin-shimmer,
+  .live-pulse {
+    animation: none !important;
+  }
+  .sheen-pill::before {
+    display: none;
+  }
+  .accordion-grid {
+    transition: none;
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-27T16:07:41.832Z",
+  "intervalMinutes": 60,
+  "overall": "up",
+  "counts": {
+    "total": 9,
+    "up": 9,
+    "degraded": 0,
+    "down": 0
+  },
+  "services": [
+    {
+      "id": "cadence-config",
+      "name": "Remote Config API",
+      "group": "Cadence",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 507,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "cadence-version",
+      "name": "Version Manifest API",
+      "group": "Cadence",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 374,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "yt-cipher-config",
+      "name": "YouTube Cipher Config",
+      "group": "YouTube",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 365,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "yt-innertube-search",
+      "name": "YouTube InnerTube Search",
+      "group": "YouTube",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 990,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "spotify-server-time",
+      "name": "Spotify Server Time",
+      "group": "Spotify",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 450,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "spotify-pathfinder",
+      "name": "Spotify Pathfinder API",
+      "group": "Spotify",
+      "status": "up",
+      "httpStatus": 401,
+      "latencyMs": 577,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "lyrics-lrclib",
+      "name": "LrcLib Lyrics",
+      "group": "Lyrics",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 857,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "lyrics-kugou",
+      "name": "Kugou Lyrics",
+      "group": "Lyrics",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 693,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    },
+    {
+      "id": "lyrics-betterlyrics",
+      "name": "BetterLyrics API",
+      "group": "Lyrics",
+      "status": "up",
+      "httpStatus": 200,
+      "latencyMs": 905,
+      "lastCheckedAt": "2026-12-27T16:07:41.832Z",
+      "lastFailureAt": null,
+      "lastError": null
+    }
+  ]
+}

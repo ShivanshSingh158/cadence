@@ -1,25 +1,39 @@
 {
-  "latestVersionName": "1.4.13",
-  "latestVersionCode": 174,
-  "minSupportedVersionCode": 174,
-  "forceUpdate": true,
-  "releaseDate": "2026-12-22",
-  "sizeMb": "42.8",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.13/cadence-music-release.apk",
-  "sha256": "7f65c1c276c2644ea1348f5ee179382454ba9684c327f581cdf7b74b3f1004e6",
-  "title": "Update required",
-  "message": "Update to Cadence Music v1.4.13 for the new Artist menu, upgraded Spotify recommendations, and smoother playback.",
+  "latestVersionName": "1.4.42",
+  "latestVersionCode": 203,
+  "minSupportedVersionCode": 190,
+  "forceUpdate": false,
+  "releaseDate": "2026-12-28",
+  "sizeMb": "40.6",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/cadence-music-v1.4.42-arm64.apk",
+  "sha256": "a6f66adf2a2449c764fbe82f928402e4e0a24a18b060a0f0c71c44c4c91cbb39",
+  "title": "New update available",
+  "message": "Update to Cadence Music v1.4.42 for the 100% direct-YouTube Podcasts feed, Watch Later sync, live Up-Next video auto-queue, persistent 0 ms offline caching, and dozens of reliability and UI fixes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Redesigned full-screen Update required screen with Cadence Music branding",
-        "Redesigned Artist screen hero with Spotify-style 3-dots options menu (Share, Follow, Don't play this artist, Start a Jam, Radio, SongDNA, Report, Cadence Code)",
-        "Multi-tier Spotify recommendations with GraphQL Home feed, Taste-to-YouTube radio fallback, circuit breakers, and persistent cache",
-        "Horizontal swipe next/previous in Apple Music full-bleed mode and podcast player",
-        "Per-episode podcast playback speed (won't affect music or other episodes)",
-        "Unified song player top pills (Switch to video/audio, Flow, Best Part)"
+        "100% direct-YouTube Podcasts feed with authenticated Gmail subscriptions, Watch Later sync, personal By Topic shelves, and endless pagination (zero random US dump)",
+        "Live Up-Next video/podcast auto-queue, persistent 30-min/7-day SWR offline caching with exact scroll & player mode restore, and dedicated Podcast cache control in Settings",
+        "Pinned sticky Podcasts header, rounded 12-row options sheet, Hero Play/scrubber hit-test fix, safe download delete/retry, and metered hotspot protection (10.0 MB delta patch from v1.4.41)"
       ]
+    }
+  ],
+  "variants": {
+    "arm64-v8a": {
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/cadence-music-v1.4.42-arm64.apk",
+      "sizeMb": "40.6",
+      "sha256": "a6f66adf2a2449c764fbe82f928402e4e0a24a18b060a0f0c71c44c4c91cbb39"
+    }
+  },
+  "patches": [
+    {
+      "baseVersionCode": 202,
+      "baseSha256": "3af13f7c069efbf15a84aa9d762c0472529a2b39bb2822db56f8e727a78d8766",
+      "abi": "arm64-v8a",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/patch-202-to-203-arm64.cadpat",
+      "sizeMb": "10.0",
+      "sha256": "29d5e9dd9bb8df5f652ce7ab3c0c98c268db32a290d7726b79f6aefc3e26ead6"
     }
   ]
 }

@@ -5,6 +5,18 @@
     ],
     "target": {
       "namespace": "android_app",
+      "package_name": "com.oshostream.music",
+      "sha256_cert_fingerprints": [
+        "B9:C1:75:B9:ED:0B:4F:44:E2:A6:EC:17:C2:03:11:1D:B1:62:FF:55:02:0C:37:0D:5E:3F:84:CA:72:5C:B0:DC"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
       "package_name": "com.oshostream.app",
       "sha256_cert_fingerprints": [
         "01:24:06:0B:B9:D8:38:0F:AF:FF:E0:BE:53:9F:87:7E:F2:87:6C:7F:1A:18:2D:D1:82:D2:5D:74:02:8C:BF:21",

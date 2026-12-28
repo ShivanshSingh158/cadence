@@ -29,8 +29,9 @@ function parseTimestampLabel(atParam, tParam) {
         : `${m}:${String(s).padStart(2, '0')}`;
     }
   }
-  const ms = Number(tParam || '0');
-  if (Number.isFinite(ms) && ms >= 5000) {
+  const rawT = Number(tParam || '0');
+  const ms = Number.isFinite(rawT) && rawT > 0 ? (rawT < 10_000 ? rawT * 1000 : rawT) : 0;
+  if (ms >= 5000) {
     const sec = Math.floor(ms / 1000);
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);
@@ -66,7 +67,7 @@ function sanitizeOgImageUrl(rawUrl) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
@@ -103,14 +104,40 @@ module.exports = async (req, res) => {
     }
   }
 
-  title = (title || 'Cadence — Spoken Audio').slice(0, 88);
-  creator = (creator || 'Long-form discourses, audiobooks & podcasts').slice(0, 60);
+  title = (title || 'Cadence Music').slice(0, 88);
+  creator = (creator || 'Music, Canvas, synced lyrics & podcasts').slice(0, 60);
   badge = badge.toUpperCase().slice(0, 22);
 
   try {
     const ogMod = await import('@vercel/og');
     const ImageResponse = ogMod.ImageResponse || (ogMod.default && ogMod.default.ImageResponse);
     if (!ImageResponse) throw new Error('Missing ImageResponse');
+
+    const logoMark = el(
+      'svg',
+      { viewBox: '0 0 100 100', width: 38, height: 38, fill: 'none' },
+      el('path', {
+        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
+        fill: '#a855f7'
+      }),
+      el('path', {
+        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
+        fill: '#c084fc'
+      })
+    );
+
+    const monogramMark = el(
+      'svg',
+      { viewBox: '0 0 100 100', width: 112, height: 112, fill: 'none' },
+      el('path', {
+        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
+        fill: '#a855f7'
+      }),
+      el('path', {
+        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
+        fill: '#c084fc'
+      })
+    );
 
     const rootTree = el(
       'div',
@@ -122,8 +149,9 @@ module.exports = async (req, res) => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '54px 62px',
-          background: 'linear-gradient(145deg, #173430 0%, #0e1315 54%, #090b0c 100%)',
-          color: '#f3f6f8',
+          background: 'linear-gradient(135deg, #1b0f35 0%, #09080e 52%, #0a1f17 100%)',
+          border: '1px solid rgba(255, 255, 255,0.18)',
+          color: '#ffffff',
           fontFamily: 'sans-serif'
         }
       },
@@ -142,14 +170,15 @@ module.exports = async (req, res) => {
             style: {
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              fontSize: '24px',
+              gap: '14px',
+              fontSize: '28px',
               fontWeight: 700,
-              letterSpacing: '3px',
-              color: '#5eead4'
+              letterSpacing: '-0.5px',
+              color: '#ffffff'
             }
           },
-          'CADENCE'
+          logoMark,
+          'Cadence Music'
         ),
         el(
           'div',
@@ -158,9 +187,10 @@ module.exports = async (req, res) => {
               display: 'flex',
               fontSize: '18px',
               fontWeight: 700,
-              letterSpacing: '2px',
-              color: '#a8b7be',
-              backgroundColor: 'rgba(255,255,255,0.08)',
+              letterSpacing: '1.2px',
+              color: '#1ed760',
+              backgroundColor: 'rgba(29, 185, 84,0.14)',
+              border: '1px solid rgba(30, 215, 96,0.28)',
               padding: '8px 18px',
               borderRadius: '999px'
             }
@@ -180,33 +210,33 @@ module.exports = async (req, res) => {
         img
           ? el('img', {
               src: img,
-              width: 260,
-              height: 260,
+              width: 264,
+              height: 264,
               style: {
-                width: '260px',
-                height: '260px',
-                borderRadius: '22px',
+                width: '264px',
+                height: '264px',
+                borderRadius: '26px',
                 objectFit: 'cover',
-                boxShadow: '0 24px 50px rgba(0,0,0,0.55)'
+                border: '1px solid rgba(255, 255, 255,0.24)',
+                boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
               }
             })
           : el(
               'div',
               {
                 style: {
-                  width: '240px',
-                  height: '240px',
-                  borderRadius: '22px',
+                  width: '248px',
+                  height: '248px',
+                  borderRadius: '34px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: '#1a2625',
-                  color: '#5eead4',
-                  fontSize: '64px',
-                  fontWeight: 700
+                  background: '#111018',
+                  border: '1px solid rgba(196, 181, 253, 0.18)',
+                  boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
                 }
               },
-              'C'
+              monogramMark
             ),
         el(
           'div',
@@ -222,9 +252,10 @@ module.exports = async (req, res) => {
             'div',
             {
               style: {
-                fontSize: title.length > 46 ? '42px' : '50px',
-                fontWeight: 700,
-                lineHeight: 1.15,
+                fontSize: title.length > 46 ? '44px' : '54px',
+                fontWeight: 800,
+                lineHeight: 1.12,
+                letterSpacing: '-1px',
                 color: '#ffffff'
               }
             },
@@ -234,9 +265,9 @@ module.exports = async (req, res) => {
             'div',
             {
               style: {
-                fontSize: '26px',
+                fontSize: '27px',
                 fontWeight: 500,
-                color: '#b4c0c7'
+                color: '#b3b3b3'
               }
             },
             creator
@@ -250,8 +281,8 @@ module.exports = async (req, res) => {
                     alignSelf: 'flex-start',
                     fontSize: '21px',
                     fontWeight: 700,
-                    color: '#071412',
-                    backgroundColor: '#5eead4',
+                    color: '#000000',
+                    backgroundColor: '#1ed760',
                     padding: '8px 20px',
                     borderRadius: '999px'
                   }
@@ -268,21 +299,21 @@ module.exports = async (req, res) => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: '1px solid rgba(255,255,255,0.12)',
+            borderTop: '1px solid rgba(255, 255, 255,0.14)',
             paddingTop: '20px',
             fontSize: '21px',
-            color: '#8f9ca4'
+            color: '#b3b3b3'
           }
         },
-        el('span', null, 'Open directly in Cadence'),
-        el('span', { style: { color: '#5eead4' } }, host)
+        el('span', null, 'Open directly in Cadence Music'),
+        el('span', { style: { color: '#1ed760', fontWeight: 700 } }, host)
       )
     );
 
     const imgResp = new ImageResponse(rootTree, { width: 1200, height: 630 });
     const arrBuf = await imgResp.arrayBuffer();
     res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
     res.status(200).send(Buffer.from(arrBuf));
   } catch {
     if (img) {

@@ -1,0 +1,39 @@
+{
+  "latestVersionName": "1.4.41",
+  "latestVersionCode": 202,
+  "minSupportedVersionCode": 190,
+  "forceUpdate": false,
+  "releaseDate": "2026-12-28",
+  "sizeMb": "40.6",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.41/cadence-music-v1.4.41-arm64.apk",
+  "sha256": "3af13f7c069efbf15a84aa9d762c0472529a2b39bb2822db56f8e727a78d8766",
+  "title": "New update available",
+  "message": "Update to Cadence Music v1.4.41 so every playlist Shuffle starts Smart Shuffle automatically, modals open cleanly at 55% height, no black box inside Pin to top, and the Search keyboard dismisses cleanly before expanding the Player.",
+  "changelog": [
+    {
+      "title": "What's new",
+      "items": [
+        "Every playlist, album, artist, library, and stats Shuffle button now forces Smart Shuffle ON automatically (even if an older version saved it off)",
+        "Fixed all 15 bottom-sheet menus so they open immediately at ~55% height (~6 rows) above the 3-button nav bar, and removed the black box inside Pin to top",
+        "Playing a song from Search now hides the keyboard and green cursor handle cleanly before the Player opens (9.6 MB delta patch from v1.4.40)"
+      ]
+    }
+  ],
+  "variants": {
+    "arm64-v8a": {
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.41/cadence-music-v1.4.41-arm64.apk",
+      "sizeMb": "40.6",
+      "sha256": "3af13f7c069efbf15a84aa9d762c0472529a2b39bb2822db56f8e727a78d8766"
+    }
+  },
+  "patches": [
+    {
+      "baseVersionCode": 201,
+      "baseSha256": "7ee2d5031f8d48da507e2d078ac73791e81996f6561b8a82d03e3fabde42e68a",
+      "abi": "arm64-v8a",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.41/patch-201-to-202-arm64.cadpat",
+      "sizeMb": "9.6",
+      "sha256": "bf03ff9a02f01f30ab465582dd5194b27add8f7eb3e7381075841d6f24c73905"
+    }
+  ]
+}

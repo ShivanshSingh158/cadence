@@ -34,3 +34,10 @@ tools/audio_master/raw_downloads/
 # Web & Node artifacts
 **/node_modules/
 **/.vercel/
+
+# Local R8 mapping archives (keep private & out of git)
+releases/mappings/
+*.txt.gz
+
+# Standalone Cadence Music repo (Echo Music fork)
+cadence-music/

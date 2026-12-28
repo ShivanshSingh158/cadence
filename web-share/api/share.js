@@ -1,7 +1,19 @@
 const zlib = require('zlib');
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
+const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
+const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
+const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY || (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
+
+function isSafeHttpsUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -33,7 +45,9 @@ function parseTimestampMs(atParam, tParam) {
     }
   }
   const n = Number(tParam || '0');
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // Backward-compatible: treat values < 10_000 as seconds (legacy app builds), >= 10_000 as ms.
+  return n < 10_000 ? Math.floor(n * 1000) : Math.floor(n);
 }
 
 const MAX_ENCODED_D_CHARS = 32768;
@@ -78,6 +92,161 @@ async function supabaseGetFirst(table, queryString, timeoutMs = 2400) {
   }
 }
 
+const ALLOWED_PLATFORM_HOSTS = new Set([
+  'music.youtube.com',
+  'open.spotify.com',
+  'music.apple.com',
+  'tidal.com',
+  'listen.tidal.com'
+]);
+
+function normalizeMatchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*(?:feat\.?|ft\.?|official|video|audio|lyrics?)[^)]*\)/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function primaryArtistToken(artist) {
+  return normalizeMatchText(String(artist || '').split(/[,&•;/]/)[0] || '');
+}
+
+function isAllowedPlatformUrl(rawUrl, expectedHost) {
+  if (!isSafeHttpsUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_PLATFORM_HOSTS.has(host)) return false;
+    return expectedHost ? host === expectedHost : true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchStrictAppleMusicLink({ kind, title, creator }, timeoutMs = 2800) {
+  if (!title || !creator || (kind !== 'song' && kind !== 'album')) return null;
+  const wantTitle = normalizeMatchText(title);
+  const wantArtist = primaryArtistToken(creator);
+  if (!wantTitle || !wantArtist) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const entity = kind === 'album' ? 'album' : 'song';
+    const term = `${title} ${creator}`.trim();
+    const resp = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=5`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      }
+    );
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const results = Array.isArray(data && data.results) ? data.results : [];
+    for (const item of results) {
+      const gotTitle = normalizeMatchText(kind === 'album' ? item.collectionName : item.trackName);
+      const gotArtist = primaryArtistToken(item.artistName);
+      if (gotTitle !== wantTitle) continue;
+      if (!gotArtist || !(gotArtist === wantArtist || gotArtist.includes(wantArtist) || wantArtist.includes(gotArtist))) {
+        continue;
+      }
+      const rawUrl = kind === 'album' ? item.collectionViewUrl : item.trackViewUrl;
+      if (isAllowedPlatformUrl(rawUrl, 'music.apple.com')) {
+        return rawUrl.trim();
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchOptionalResolverLinks(sourceUrl, timeoutMs = 2000) {
+  const apiUrl = process.env.CROSS_LINK_API_URL || '';
+  const apiKey = process.env.CROSS_LINK_API_KEY || '';
+  if (!apiUrl || !apiKey || !isSafeHttpsUrl(apiUrl) || !isSafeHttpsUrl(sourceUrl)) return [];
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const sep = apiUrl.includes('?') ? '&' : '?';
+    const resp = await fetch(`${apiUrl}${sep}url=${encodeURIComponent(sourceUrl)}`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const links = data && typeof data.linksByPlatform === 'object' ? data.linksByPlatform : {};
+    const out = [];
+    if (links.spotify && isAllowedPlatformUrl(links.spotify.url, 'open.spotify.com')) {
+      out.push({ id: 'spotify', label: 'Spotify', url: links.spotify.url.trim() });
+    }
+    if (links.appleMusic && isAllowedPlatformUrl(links.appleMusic.url, 'music.apple.com')) {
+      out.push({ id: 'apple', label: 'Apple Music', url: links.appleMusic.url.trim() });
+    }
+    if (links.tidal && isAllowedPlatformUrl(links.tidal.url)) {
+      out.push({ id: 'tidal', label: 'Tidal', url: links.tidal.url.trim() });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra }) {
+  if (kind !== 'song' && kind !== 'album') return [];
+  const byId = new Map();
+
+  // 1. Exact YouTube Music link (zero network call, guaranteed exact track)
+  const ytCandidate = String(resolvedSlug || rawSlug || '').replace(/^ytv:/, '').trim();
+  if (kind === 'song' && /^[A-Za-z0-9_-]{11}$/.test(ytCandidate)) {
+    byId.set('ytmusic', {
+      id: 'ytmusic',
+      label: 'YouTube Music',
+      url: `https://music.youtube.com/watch?v=${ytCandidate}`
+    });
+  }
+
+  // 2. Exact Spotify ID if stored in share_links.extra_json or SP_ALB_ prefix
+  const rawSpotifyId = String(
+    (extra && extra.spotifyId) ||
+    (kind === 'album' && String(rawSlug || '').startsWith('SP_ALB_') ? String(rawSlug).slice(7) : '') ||
+    (kind === 'song' && String(rawSlug || '').startsWith('SP_') ? String(rawSlug).slice(3) : '') ||
+    ''
+  ).trim();
+  if (/^[A-Za-z0-9]{22}$/.test(rawSpotifyId)) {
+    const spPath = kind === 'album' ? 'album' : 'track';
+    byId.set('spotify', {
+      id: 'spotify',
+      label: 'Spotify',
+      url: `https://open.spotify.com/${spPath}/${rawSpotifyId}`
+    });
+  }
+
+  // 3. Strict-matched Apple Music URL (exact normalized title + primary artist only)
+  const appleUrl = await fetchStrictAppleMusicLink({ kind, title, creator });
+  if (appleUrl) {
+    byId.set('apple', { id: 'apple', label: 'Apple Music', url: appleUrl });
+  }
+
+  // 4. Optional server-side managed resolver (only when env vars are set)
+  if (!byId.has('spotify') || !byId.has('apple')) {
+    const seedUrl = byId.get('ytmusic')?.url || byId.get('spotify')?.url || '';
+    const extraLinks = await fetchOptionalResolverLinks(seedUrl);
+    for (const item of extraLinks) {
+      if (!byId.has(item.id)) byId.set(item.id, item);
+    }
+  }
+
+  return Array.from(byId.values());
+}
+
 async function fetchYoutubeOembed(videoId) {
   if (!videoId) return null;
   try {
@@ -115,31 +284,44 @@ function normalizeCanonicalSlug(kind, rawSlug) {
 
 function kindMeta(kind, slug) {
   switch (kind) {
+    case 'song':
+      return { badge: 'SONG', fallbackTitle: 'Listen in Cadence Music', cta: 'Play in Cadence Music' };
+    case 'album':
+      return { badge: 'ALBUM', fallbackTitle: 'Album on Cadence Music', cta: 'Open Album in Cadence Music' };
+    case 'artist':
+      return { badge: 'ARTIST', fallbackTitle: 'Artist on Cadence Music', cta: 'Open Artist in Cadence Music' };
+    case 'playlist':
+      return { badge: 'PLAYLIST', fallbackTitle: 'Playlist on Cadence Music', cta: 'Open Playlist in Cadence Music' };
     case 'p':
       return { badge: 'SHARED PLAYLIST', fallbackTitle: 'Curated Cadence Playlist', cta: 'Open Playlist in Cadence' };
     case 'e':
-      return { badge: 'SPOKEN TALK', fallbackTitle: 'Listen in Cadence', cta: 'Play Episode in Cadence' };
+      return { badge: 'EPISODE', fallbackTitle: 'Podcast Episode on Cadence', cta: 'Play Episode in Cadence' };
     case 'm':
-      return { badge: 'CURATED MIX', fallbackTitle: 'Personalized Mix', cta: 'Open Mix in Cadence' };
+      return { badge: 'CURATED MIX', fallbackTitle: 'Personalized Mix', cta: 'Open Mix in Cadence Music' };
     case 's': {
       const isChannel = slug.startsWith('ytch:') || slug.startsWith('ch/');
       const isBook = slug.startsWith('yts:') || slug.startsWith('rss:');
-      if (isChannel) return { badge: 'CHANNEL', fallbackTitle: 'Podcast & Creator', cta: 'Open Channel in Cadence' };
+      if (isChannel) return { badge: 'PODCAST', fallbackTitle: 'Podcast & Creator', cta: 'Open Podcast in Cadence' };
       if (isBook) return { badge: 'AUDIOBOOK', fallbackTitle: 'Audiobook Series', cta: 'Open in Cadence' };
-      return { badge: 'SERIES', fallbackTitle: 'Spoken Series', cta: 'Open Series in Cadence' };
+      return { badge: 'SERIES', fallbackTitle: 'Podcast Series', cta: 'Open Series in Cadence' };
     }
     default:
-      return { badge: 'CADENCE', fallbackTitle: 'Cadence — Spoken Audio', cta: 'Open Cadence App' };
+      return { badge: 'CADENCE MUSIC', fallbackTitle: 'Cadence Music', cta: 'Open Cadence Music' };
   }
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadence-share.vercel.app';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
   const kind = (reqUrl.searchParams.get('kind') || '').toLowerCase();
-  const rawSlug = decodeURIComponent(reqUrl.searchParams.get('slug') || '');
+  const rawSlug = decodeURIComponent(
+    reqUrl.searchParams.get('slug') ||
+      (kind === 'song' ? reqUrl.searchParams.get('v') : '') ||
+      (kind === 'playlist' ? reqUrl.searchParams.get('list') : '') ||
+      ''
+  );
   const ti = reqUrl.searchParams.get('ti') || '';
   const creatorParam = reqUrl.searchParams.get('c') || '';
   const imgParam = reqUrl.searchParams.get('img') || '';
@@ -154,8 +336,9 @@ module.exports = async (req, res) => {
   let extra = {};
   let title = ti;
   let creator = creatorParam;
-  let imageUrl = imgParam;
-  let description = 'Open directly in Cadence for distraction-free spoken audio, chapters, transcripts, and offline listening.';
+  let imageUrl = isSafeHttpsUrl(imgParam) ? imgParam.trim() : '';
+  feedUrl = isSafeHttpsUrl(feedUrl) ? feedUrl.trim() : '';
+  let description = 'Open directly in Cadence Music for ad-free streaming, Canvas, synced lyrics, video podcasts, and offline playback.';
   let tracks = [];
 
   // 1. Check unified short-links registry first when rawSlug looks like a short code
@@ -169,8 +352,8 @@ module.exports = async (req, res) => {
       seriesSlug = shortRow.series_slug || seriesSlug;
       title = title || shortRow.title || '';
       creator = creator || shortRow.creator || '';
-      imageUrl = imageUrl || shortRow.image_url || '';
-      feedUrl = feedUrl || shortRow.feed_url || '';
+      if (!imageUrl && isSafeHttpsUrl(shortRow.image_url)) imageUrl = shortRow.image_url.trim();
+      if (!feedUrl && isSafeHttpsUrl(shortRow.feed_url)) feedUrl = shortRow.feed_url.trim();
       extra = (shortRow.extra_json && typeof shortRow.extra_json === 'object') ? shortRow.extra_json : {};
     }
   }
@@ -184,16 +367,18 @@ module.exports = async (req, res) => {
     if (dbRow) {
       title = title || dbRow.title || meta.fallbackTitle;
       creator = creator || dbRow.creator_label || 'Cadence Listener';
-      imageUrl = imageUrl || dbRow.cover_url || '';
+      if (!imageUrl && isSafeHttpsUrl(dbRow.cover_url)) imageUrl = dbRow.cover_url.trim();
       tracks = Array.isArray(dbRow.tracks_json) ? dbRow.tracks_json : [];
+      const itemWord = tracks.length === 1 ? 'track' : 'tracks';
       const descPart = dbRow.description ? `${dbRow.description} • ` : '';
-      description = `${descPart}${tracks.length} talk${tracks.length === 1 ? '' : 's'} curated by ${creator}.`;
+      description = `${descPart}${tracks.length} ${itemWord} curated by ${creator}.`;
     } else if (compact) {
       title = title || compact.n || meta.fallbackTitle;
       creator = creator || compact.c || 'Cadence Listener';
-      imageUrl = imageUrl || compact.img || '';
+      if (!imageUrl && isSafeHttpsUrl(compact.img)) imageUrl = compact.img.trim();
       tracks = Array.isArray(compact.tr) ? compact.tr : [];
-      description = `${tracks.length} talk${tracks.length === 1 ? '' : 's'} curated by ${creator}. Open to save a copy to your Library.`;
+      const itemWord = tracks.length === 1 ? 'track' : 'tracks';
+      description = `${tracks.length} ${itemWord} curated by ${creator}. Open to save a copy to your Library.`;
     }
   } else if (kind === 'e' && resolvedSlug && (!title || !imageUrl)) {
     const discEp = await supabaseGetFirst(
@@ -204,7 +389,7 @@ module.exports = async (req, res) => {
     if (discEp) {
       title = title || discEp.title || '';
       creator = creator || discEp.creator_name || '';
-      imageUrl = imageUrl || discEp.thumbnail_url || '';
+      if (!imageUrl && isSafeHttpsUrl(discEp.thumbnail_url)) imageUrl = discEp.thumbnail_url.trim();
       seriesSlug = seriesSlug || discEp.series_slug || '';
     }
   } else if (kind === 's' && resolvedSlug && (!title || !imageUrl)) {
@@ -216,21 +401,24 @@ module.exports = async (req, res) => {
     if (discSeries) {
       title = title || discSeries.title || '';
       creator = creator || discSeries.author_or_host || '';
-      imageUrl = imageUrl || discSeries.artwork_url || '';
+      if (!imageUrl && isSafeHttpsUrl(discSeries.artwork_url)) imageUrl = discSeries.artwork_url.trim();
     }
   }
 
-  if ((kind === 'e' || kind === 's') && (resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:'))) {
+  if ((kind === 'song' || kind === 'e' || kind === 's') && rawSlug) {
     const rawVid = resolvedSlug.replace(/^ytv:/, '').replace(/^ytc_ep:/, '').split(':')[0];
-    if (!imageUrl && rawVid) {
-      imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
-    }
-    if ((!title || !creator) && rawVid) {
-      const oe = await fetchYoutubeOembed(rawVid);
-      if (oe) {
-        title = title || oe.title || '';
-        creator = creator || oe.author_name || '';
-        imageUrl = imageUrl || oe.thumbnail_url || '';
+    const isYtId = kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:');
+    if (isYtId && rawVid) {
+      if (!imageUrl) {
+        imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
+      }
+      if (!title || !creator) {
+        const oe = await fetchYoutubeOembed(rawVid);
+        if (oe) {
+          title = title || oe.title || '';
+          creator = creator || oe.author_name || '';
+          imageUrl = imageUrl || oe.thumbnail_url || '';
+        }
       }
     }
   }
@@ -248,23 +436,26 @@ module.exports = async (req, res) => {
   const typeLabel = (() => {
     if (kind === 'e') return timeChip ? `Episode · ${timeChip}` : 'Episode';
     if (kind === 's') {
-      if (meta.badge === 'CHANNEL') return 'Podcast';
+      if (meta.badge === 'PODCAST' || meta.badge === 'CHANNEL') return 'Podcast';
       if (meta.badge === 'AUDIOBOOK') return 'Audiobook';
       return 'Series';
     }
-    if (kind === 'p') return tracks.length > 0 ? `Playlist · ${tracks.length} talk${tracks.length === 1 ? '' : 's'}` : 'Playlist';
+    if (kind === 'p') return tracks.length > 0 ? `Playlist · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}` : 'Playlist';
     if (kind === 'm') return 'Curated Mix';
-    return 'Cadence';
+    if (kind === 'song') return 'Song';
+    if (kind === 'album') return 'Album';
+    if (kind === 'artist') return 'Artist';
+    return 'Cadence Music';
   })();
 
   if (extra.quote) {
-    description = `“${String(extra.quote).slice(0, 140)}” — ${creator || title || 'Cadence'}`;
+    description = `“${String(extra.quote).slice(0, 140)}” — ${creator || title || 'Cadence Music'}`;
   } else if (kind === 'p' && tracks.length > 0) {
-    description = `${creator || 'Cadence'} · ${tracks.length} talk${tracks.length === 1 ? '' : 's'}`;
+    description = `${creator || 'Cadence Music'} · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
   } else if (creator) {
     description = `${creator} · ${typeLabel}`;
   } else {
-    description = `${typeLabel} · Cadence`;
+    description = `${typeLabel} · Cadence Music`;
   }
 
   if (wantsJson) {
@@ -288,18 +479,26 @@ module.exports = async (req, res) => {
   const cleanedSearchParams = new URLSearchParams(reqUrl.search);
   cleanedSearchParams.delete('kind');
   cleanedSearchParams.delete('slug');
+  // Strip unsafe image URLs so schemes like javascript: never enter intent:// deep links
+  if (cleanedSearchParams.has('img') && !isSafeHttpsUrl(cleanedSearchParams.get('img') || '')) {
+    cleanedSearchParams.delete('img');
+  }
   const querySuffix = cleanedSearchParams.toString() ? `?${cleanedSearchParams.toString()}` : '';
   const safeSlugPath = rawSlug.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  const canonicalUrl = kind
-    ? `${proto}://${host}/${kind}/${safeSlugPath}${querySuffix}`
-    : `${proto}://${host}/`;
+  const canonicalUrl = (() => {
+    if (kind === 'song') return `${proto}://${host}/watch?v=${encodeURIComponent(rawSlug)}${querySuffix ? `&${querySuffix.slice(1)}` : ''}`;
+    if (kind === 'playlist') return `${proto}://${host}/playlist?list=${encodeURIComponent(rawSlug)}`;
+    if (kind === 'album' || kind === 'artist') return `${proto}://${host}/${kind}/${safeSlugPath}`;
+    if (kind) return `${proto}://${host}/${kind}/${safeSlugPath}${querySuffix}`;
+    return `${proto}://${host}/`;
+  })();
 
-  const customSchemeUrl = kind
-    ? `oshostream://open/${kind}/${safeSlugPath}${querySuffix}`
-    : `oshostream://resume`;
-  const intentUrl = kind
-    ? `intent://${host}/${kind}/${safeSlugPath}${querySuffix}#Intent;scheme=https;package=com.oshostream.app;end`
-    : `intent://resume#Intent;scheme=oshostream;package=com.oshostream.app;end`;
+  // Route ALL links to Cadence Music (com.oshostream.music) with graceful fallback to /download
+  const targetPkg = 'com.oshostream.music';
+  const fallbackUrl = encodeURIComponent(`${proto}://${host}/download`);
+  const intentUrl = canonicalUrl.startsWith('https://')
+    ? `intent://${canonicalUrl.slice('https://'.length)}#Intent;scheme=https;package=${targetPkg};S.browser_fallback_url=${fallbackUrl};end`
+    : `${proto}://${host}/download`;
 
   const ogParams = new URLSearchParams();
   if (title) ogParams.set('title', title);
@@ -308,6 +507,19 @@ module.exports = async (req, res) => {
   if (imageUrl) ogParams.set('img', imageUrl);
   if (atParam) ogParams.set('at', atParam);
   else if (tParam) ogParams.set('t', tParam);
+  const platformLinks = wantsJson
+    ? []
+    : await resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra });
+
+  const platformLinksHtml = platformLinks.length > 0
+    ? `<div class="platforms">
+        <div class="platforms-label">Also available on</div>
+        <div class="platforms-row">
+          ${platformLinks.map((p) => `<a class="platform-pill" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.label)}</a>`).join('')}
+        </div>
+      </div>`
+    : '';
+
   const ogCardUrl = kind ? `${proto}://${host}/api/og?${ogParams.toString()}` : '';
 
   // Use crisp direct artwork for Messaging apps (compact Spotify-style side thumbnail card),
@@ -327,24 +539,28 @@ module.exports = async (req, res) => {
 
   const trackListHtml = tracks.length > 0
     ? `<div class="tracks">
-        <div class="tracks-label">PLAYLIST PREVIEW (${tracks.length})</div>
+        <div class="tracks-label">Playlist preview (${tracks.length})</div>
         ${tracks.slice(0, 6).map((tr, idx) => {
-          const tTitle = escapeHtml(tr.t || tr.episodeTitle || tr.title || `Talk ${idx + 1}`);
+          const tTitle = escapeHtml(tr.t || tr.episodeTitle || tr.title || `Track ${idx + 1}`);
           const tCreator = escapeHtml(tr.s || tr.seriesTitle || tr.creatorName || '');
           return `<div class="track-row"><span class="idx">${idx + 1}</span><div class="tmeta"><div class="ttitle">${tTitle}</div>${tCreator ? `<div class="tsub">${tCreator}</div>` : ''}</div></div>`;
         }).join('')}
-        ${tracks.length > 6 ? `<div class="more-tracks">+ ${tracks.length - 6} more inside Cadence</div>` : ''}
+        ${tracks.length > 6 ? `<div class="more-tracks">+ ${tracks.length - 6} more inside Cadence Music</div>` : ''}
       </div>`
     : '';
+
+  const playWaveSvg = `<svg viewBox="0 0 100 100" width="24" height="24" fill="none" aria-hidden="true"><path d="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" fill="#a855f7"/><path d="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" fill="#1ed760"/></svg>`;
+  const artClass = kind === 'artist' ? 'art art-round' : (kind === 'song' || kind === 'e' ? 'art art-wide' : 'art art-square');
 
   const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${escapeHtml(title)} • Cadence</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#09080e" />
+  <title>${escapeHtml(title)} — Cadence Music</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <meta property="og:site_name" content="Cadence" />
+  <meta property="og:site_name" content="Cadence Music" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -353,66 +569,403 @@ module.exports = async (req, res) => {
   <meta name="twitter:card" content="${twitterCardType}" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
+    :root {
+      color-scheme: dark;
+      --bg: #09080e;
+      --card: rgba(15, 13, 24, 0.84);
+      --line: rgba(192, 132, 252, 0.22);
+      --line-soft: rgba(255, 255, 255, 0.08);
+      --ink: #ffffff;
+      --muted: #a6a0b8;
+      --accent: #1ed760;
+      --violet: #a855f7;
+      --lavender: #c084fc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { background: var(--bg); }
     body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at 20% 0%, #173430 0%, #0b0c0c 58%);
-      color: #f3f7f8;
+      position: relative;
+      min-height: 100svh;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+    .skip-link {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 50;
+      background: var(--accent);
+      color: #000;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 9999px;
+      text-decoration: none;
+      transform: translateY(-220%);
+    }
+    .skip-link:focus-visible { transform: translateY(0); outline: 3px solid #fff; outline-offset: 2px; }
+    :where(a, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .sr-status {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .ambient-bg {
+      position: fixed;
+      inset: -40px;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .ambient-bg img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: blur(56px) saturate(1.35);
+      opacity: 0.34;
+      transform: scale(1.16);
+    }
+    .ambient-fallback {
+      width: 100%;
+      height: 100%;
+      background:
+        radial-gradient(circle at 22% 24%, rgba(168, 85, 247, 0.34), transparent 52%),
+        radial-gradient(circle at 78% 74%, rgba(30, 215, 96, 0.18), transparent 50%),
+        var(--bg);
+    }
+    .ambient-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(18, 18, 18, 0.38) 0%,
+        rgba(18, 18, 18, 0.62) 48%,
+        rgba(18, 18, 18, 0.88) 82%,
+        #09080e 100%
+      );
+    }
+    .card {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 430px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 22px;
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72), 0 0 64px rgba(168, 85, 247, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--ink);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .kind-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .art-wrap {
+      position: relative;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: center;
+    }
+    .art {
+      display: block;
+      object-fit: cover;
+      background: #242424;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 44px rgba(10, 6, 28, 0.55);
+    }
+    .art-wide { width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; }
+    .art-square { width: 100%; max-width: 280px; aspect-ratio: 1 / 1; border-radius: 18px; }
+    .art-round { width: 196px; height: 196px; border-radius: 9999px; }
+    h1 {
+      font-size: clamp(22px, 5.2vw, 26px);
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      margin-bottom: 6px;
+      overflow-wrap: break-word;
+    }
+    .creator {
+      font-size: 15px;
+      font-weight: 600;
+      color: #e6e2f2;
+      margin-bottom: 10px;
+    }
+    .time-chip {
+      display: inline-flex;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #000000;
+      background: var(--accent);
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-variant-numeric: slashed-zero tabular-nums;
+    }
+    .desc {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .tracks {
+      background: rgba(18, 18, 18, 0.42);
+      border: 1px solid var(--line-soft);
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .tracks-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-variant-numeric: slashed-zero tabular-nums;
+    }
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .track-row:last-child { border-bottom: none; }
+    .idx {
+      width: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      text-align: center;
+      font-variant-numeric: slashed-zero tabular-nums;
+      flex-shrink: 0;
+    }
+    .tmeta { min-width: 0; flex: 1; }
+    .ttitle {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tsub {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .more-tracks {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      padding-top: 8px;
+    }
+    .btn-primary {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
-    }
-    .card {
+      gap: 8px;
       width: 100%;
-      max-width: 420px;
-      background: #121517;
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 24px;
-      padding: 22px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.58);
+      min-height: 50px;
+      border-radius: 9999px;
+      background: var(--accent);
+      color: #000000;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 800;
+      margin-bottom: 10px;
+      transition: transform 150ms ease, filter 150ms ease;
     }
-    .brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-    .brand-name { font-size: 13px; font-weight: 800; letter-spacing: 1.4px; color: #5eead4; }
-    .badge { font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; color: #b4c0c7; background: rgba(255,255,255,0.07); padding: 4px 10px; border-radius: 999px; }
-    .art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; margin-bottom: 16px; background: #1c2224; display: block; }
-    h1 { font-size: 21px; line-height: 1.24; margin: 0 0 8px 0; color: #ffffff; letter-spacing: -0.3px; }
-    .sub { color: #9ba5ab; font-size: 14px; line-height: 1.45; margin: 0 0 14px 0; }
-    .time-pill { display: inline-block; margin-bottom: 14px; font-size: 12px; font-weight: 700; color: #071412; background: #5eead4; padding: 5px 11px; border-radius: 999px; }
-    .tracks { background: rgba(255,255,255,0.03); border-radius: 14px; padding: 12px; margin-bottom: 18px; }
-    .tracks-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: #7d8990; margin-bottom: 8px; }
-    .track-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-    .track-row:last-child { border-bottom: none; }
-    .idx { width: 18px; font-size: 12px; color: #5eead4; font-weight: 700; text-align: center; }
-    .tmeta { min-width: 0; flex: 1; }
-    .ttitle { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tsub { font-size: 11.5px; color: #8c969c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .more-tracks { font-size: 12px; color: #5eead4; padding-top: 6px; font-weight: 600; }
-    .btn { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 16px; border-radius: 999px; background: #ffffff; color: #0b0c0c; margin-bottom: 10px; }
-    .btn-sec { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 600; font-size: 13.5px; padding: 11px 16px; border-radius: 999px; background: #1b2022; color: #e4ecef; }
-    .foot { margin-top: 14px; text-align: center; font-size: 12px; color: #707b82; }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn-primary:active { transform: scale(0.98); }
+    .sec-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-sec {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      min-height: 44px;
+      border-radius: 9999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+    .btn-sec:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.28); }
+    .foot {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line-soft);
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .foot-links {
+      margin-top: 8px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .foot-links a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .foot-links a.muted-link { color: var(--lavender); }
+    .platforms {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line-soft);
+      text-align: center;
+    }
+    .platforms-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .platforms-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .platform-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--line-soft);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+    .platform-pill:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.25); }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-primary, .btn-sec { transition: none; }
+    }
   </style>
 </head>
 <body>
+  <a href="#share-heading" class="skip-link">Skip to main content</a>
+  <span class="sr-status" role="status" aria-live="polite" data-status></span>
+
+  <div class="ambient-bg" aria-hidden="true">
+    ${imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" />` : '<div class="ambient-fallback"></div>'}
+    <div class="ambient-scrim"></div>
+  </div>
+
   <main class="card">
     <div class="brand">
-      <span class="brand-name">CADENCE</span>
-      <span class="badge">${escapeHtml(meta.badge)}</span>
+      <a class="brand-link" href="/">
+        ${playWaveSvg}
+        <span>Cadence Music</span>
+      </a>
+      <span class="kind-label">${escapeHtml(meta.badge.charAt(0) + meta.badge.slice(1).toLowerCase())}</span>
     </div>
-    ${imageUrl ? `<img class="art" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(title)}" />` : ''}
-    <h1>${escapeHtml(title)}</h1>
-    ${creator ? `<div class="sub" style="color:#d2dde2;font-weight:600;margin-bottom:6px;">${escapeHtml(creator)}</div>` : ''}
-    ${timeChip ? `<div class="time-pill">${escapeHtml(timeChip)}</div>` : ''}
-    <p class="sub">${escapeHtml(description)}</p>
+
+    ${imageUrl ? `<div class="art-wrap"><img class="${artClass}" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(title)}" /></div>` : ''}
+
+    <h1 id="share-heading" tabindex="-1">${escapeHtml(title)}</h1>
+    ${creator ? `<div class="creator">${escapeHtml(creator)}</div>` : ''}
+    ${timeChip ? `<div class="time-chip">${escapeHtml(timeChip)}</div>` : ''}
+    <p class="desc">${escapeHtml(description)}</p>
+
     ${trackListHtml}
-    <a class="btn" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
-    <a class="btn-sec" href="${escapeHtml(customSchemeUrl)}">Launch via Cadence App Scheme</a>
-    <div class="foot">Tap Open above on Android to jump straight into playback.<br /><a href="/download" style="color:#5eead4;text-decoration:none;font-weight:600;display:inline-block;margin-top:8px;">Don't have Cadence? Download APK →</a></div>
+
+    <a class="btn-primary" href="${escapeHtml(intentUrl)}">${escapeHtml(meta.cta)}</a>
+    <div class="sec-row">
+      <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">${timeChip ? escapeHtml('Copy at ' + formatMs(tsMs)) : 'Copy link'}</button>
+      <a class="btn-sec" href="/download">Download APK</a>
+    </div>
+    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
+
+    ${platformLinksHtml}
+
+    <div class="foot">
+      Tap Play on Android to open straight inside Cadence Music.
+      <div class="foot-links">
+        <a href="/verify" class="muted-link">Link not opening?</a>
+        <a href="/">Explore Cadence Music →</a>
+      </div>
+    </div>
   </main>
+
+  <script>
+    (function () {
+      var btns = document.querySelectorAll('[data-copy-url]');
+      var status = document.querySelector('[data-status]');
+      if (!btns || !btns.length) return;
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var url = btn.getAttribute('data-copy-url') || window.location.href;
+          if (!navigator.clipboard) return;
+          navigator.clipboard.writeText(url).then(function () {
+            var prev = btn.textContent;
+            btn.textContent = 'Copied';
+            if (status) status.textContent = 'Share link copied to clipboard.';
+            setTimeout(function () { btn.textContent = prev; }, 1800);
+          }).catch(function () {
+            if (status) status.textContent = 'Could not copy share link.';
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>`;
 

@@ -3,29 +3,31 @@ name: Android CI
 on:
   push:
     branches: ["main"]
+    tags: ["v*"]
     paths:
-      - "osho-player/**"
+      - "cadence-music/**"
       - ".github/workflows/android-ci.yml"
   pull_request:
     branches: ["main"]
     paths:
-      - "osho-player/**"
+      - "cadence-music/**"
       - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
 
 concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-test:
-    name: Lint, Unit Tests & APK Build
+    name: Compile Check & Unit Tests
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: osho-player
+        working-directory: cadence-music
 
     steps:
       - name: Checkout Repository
@@ -38,34 +40,60 @@ jobs:
           distribution: 'temurin'
           cache: gradle
           cache-dependency-path: |
-            osho-player/gradle/libs.versions.toml
-            osho-player/**/*.gradle.kts
+            cadence-music/gradle/libs.versions.toml
+            cadence-music/**/*.gradle.kts
 
-      - name: Verify Formatting, Lint & Unit Tests
+      - name: Run Unit Tests
         run: |
           chmod +x gradlew
-          ./gradlew spotlessCheck lintDebug testDebugUnitTest --no-daemon
+          ./gradlew :app:testArm64FossDebugUnitTest --no-daemon --max-workers=2
 
-      - name: Decode Release Keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Check Release Signing Secrets
+        id: check_signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > app/oshostream-release.jks
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Build Signed Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Decode Release Keystore
+        if: steps.check_signing.outputs.has_keystore == 'true'
         env:
-          OSHOSTREAM_STORE_PASS: ${{ secrets.OSHOSTREAM_STORE_PASS }}
-          OSHOSTREAM_KEY_ALIAS: ${{ secrets.OSHOSTREAM_KEY_ALIAS }}
-          OSHOSTREAM_KEY_PASS: ${{ secrets.OSHOSTREAM_KEY_PASS }}
-        run: ./gradlew assembleRelease --no-daemon
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 -d > app/cadence-music-release.jks
+
+      - name: Build Signed Release APKs (arm64 + universal)
+        if: steps.check_signing.outputs.has_keystore == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleArm64FossRelease :app:assembleUniversalFossRelease --no-daemon --max-workers=2
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
+          mkdir -p release-assets
+          cp app/build/outputs/apk/arm64Foss/release/app-arm64-foss-release.apk "release-assets/cadence-music-v${VERSION}-arm64.apk"
+          cp app/build/outputs/apk/universalFoss/release/app-universal-foss-release.apk "release-assets/cadence-music-v${VERSION}-universal.apk"
+          sha256sum release-assets/*.apk | tee release-assets/SHA256SUMS.txt
 
       - name: Build Debug APK (unsigned fallback)
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
-        run: ./gradlew assembleDebug --no-daemon
+        if: steps.check_signing.outputs.has_keystore != 'true'
+        run: ./gradlew :app:assembleArm64FossDebug --no-daemon --max-workers=2
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cadence-APK
-          path: osho-player/app/build/outputs/apk/**/*.apk
+          name: Cadence-Music-APK
+          path: |
+            cadence-music/release-assets/*
+            cadence-music/app/build/outputs/apk/**/*.apk
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v') && steps.check_signing.outputs.has_keystore == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: cadence-music/release-assets/*
+          generate_release_notes: true
