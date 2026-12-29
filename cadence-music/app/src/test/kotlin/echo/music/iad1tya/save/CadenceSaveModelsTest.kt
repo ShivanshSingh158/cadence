@@ -54,6 +54,7 @@ class CadenceSaveModelsTest {
         id = "ep_short",
         title = "Morning Briefing",
         duration = 240,
+        artists = emptyList(),
       )
     val target =
       classifyMediaTarget(
@@ -67,7 +68,7 @@ class CadenceSaveModelsTest {
 
   @Test
   fun classifyMediaTarget_liveRadioRoutesToRadioStation() {
-    val meta = MediaMetadata(id = "radio:station_42", title = "Chill FM")
+    val meta = MediaMetadata(id = "radio:station_42", title = "Chill FM", artists = emptyList(), duration = 0)
     val target = classifyMediaTarget(meta, durationMs = 0L)
     assertTrue(target is SaveTarget.RadioStation)
   }
