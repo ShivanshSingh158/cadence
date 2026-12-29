@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "checkedAt": "2026-12-29T11:56:38.143Z",
+  "checkedAt": "2026-12-29T19:37:50.259Z",
   "intervalMinutes": 60,
-  "overall": "degraded",
+  "overall": "up",
   "counts": {
     "total": 9,
-    "up": 8,
-    "degraded": 1,
+    "up": 9,
+    "degraded": 0,
     "down": 0
   },
   "services": [
@@ -16,8 +16,8 @@
       "group": "Cadence",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 957,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 993,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -27,8 +27,8 @@
       "group": "Cadence",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 770,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 810,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -38,8 +38,8 @@
       "group": "YouTube",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 114,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 142,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -49,8 +49,8 @@
       "group": "YouTube",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 619,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 998,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -60,8 +60,8 @@
       "group": "Spotify",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 222,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 219,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -71,8 +71,8 @@
       "group": "Spotify",
       "status": "up",
       "httpStatus": 401,
-      "latencyMs": 147,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 220,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -82,8 +82,8 @@
       "group": "Lyrics",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 264,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 358,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     },
@@ -91,12 +91,12 @@
       "id": "lyrics-kugou",
       "name": "Kugou Lyrics",
       "group": "Lyrics",
-      "status": "degraded",
+      "status": "up",
       "httpStatus": 200,
-      "latencyMs": 4246,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 1104,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
-      "lastError": "Slow response (4246ms)"
+      "lastError": null
     },
     {
       "id": "lyrics-betterlyrics",
@@ -104,8 +104,8 @@
       "group": "Lyrics",
       "status": "up",
       "httpStatus": 200,
-      "latencyMs": 170,
-      "lastCheckedAt": "2026-12-29T11:56:38.143Z",
+      "latencyMs": 416,
+      "lastCheckedAt": "2026-12-29T19:37:50.259Z",
       "lastFailureAt": null,
       "lastError": null
     }
