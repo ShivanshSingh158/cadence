@@ -1,0 +1,117 @@
+package echo.music.iad1tya.ui.component
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import echo.music.iad1tya.LocalDatabase
+import echo.music.iad1tya.R
+import echo.music.iad1tya.db.entities.Playlist
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocalSongPickerDialog(playlist: Playlist, onDismiss: () -> Unit) {
+  val database = LocalDatabase.current
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+
+  val localSongs by database.localSongs().collectAsStateWithLifecycle(initialValue = emptyList())
+  val selectedSongs = remember { mutableStateListOf<String>() }
+
+  CadenceModalSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = "Add Local Songs",
+          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+        )
+        TextButton(
+          onClick = {
+            if (selectedSongs.isNotEmpty()) {
+              coroutineScope.launch(Dispatchers.IO) {
+                database.addSongToPlaylist(playlist, selectedSongs.toList())
+                withContext(Dispatchers.Main) {
+                  Toast.makeText(context, "Added ${selectedSongs.size} songs", Toast.LENGTH_SHORT)
+                    .show()
+                  onDismiss()
+                }
+              }
+            }
+          },
+          enabled = selectedSongs.isNotEmpty(),
+        ) {
+          Text(text = stringResource(android.R.string.ok))
+        }
+      }
+
+      if (localSongs.isEmpty()) {
+        Box(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(text = "No local songs found")
+        }
+      } else {
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+          items(localSongs, key = { it.id }) { song ->
+            val isSelected = selectedSongs.contains(song.song.id)
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable {
+                    if (isSelected) selectedSongs.remove(song.song.id)
+                    else selectedSongs.add(song.song.id)
+                  }
+                  .padding(horizontal = 16.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Checkbox(
+                checked = isSelected,
+                onCheckedChange = { checked ->
+                  if (checked) selectedSongs.add(song.song.id)
+                  else selectedSongs.remove(song.song.id)
+                },
+              )
+              Spacer(modifier = Modifier.width(16.dp))
+              Column {
+                Text(
+                  text = song.song.title,
+                  style = MaterialTheme.typography.bodyLarge,
+                  maxLines = 1,
+                )
+                Text(
+                  text =
+                    if (song.artists.isNotEmpty()) song.artists.joinToString { it.name }
+                    else "Unknown Artist",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

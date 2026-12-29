@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget colors for dark mode (Cadence Quiet Premium Dark) -->
+    <color name="widget_text_primary">#F5F5F7</color>
+    <color name="widget_text_secondary">#8E8E9A</color>
+    <color name="widget_card_bg_color">#141418</color>
+    <color name="widget_card_stroke_color">#24242C</color>
+    <color name="widget_queue_bg_color">#0B0B0D</color>
+    <color name="widget_queue_stroke_color">#1E1E24</color>
+    <color name="widget_thumbnail_placeholder_bg">#1E1E24</color>
+    <color name="widget_icon_tint">#F5F5F7</color>
+    <color name="widget_icon_dimmed">#66F5F5F7</color>
+    <color name="widget_text_title">#F5F5F7</color>
+    <color name="widget_text_subtitle">#8E8E9A</color>
+    <color name="widget_accent_blue">#8DB7FF</color>
+    <color name="widget_accent_blue_sub">#6384BD</color>
+    <color name="widget_button_bg">#1E1E24</color>
+    <color name="widget_vinyl_glass_bg_color">#D9141418</color>
+    <color name="widget_progress_track_color">#24242C</color>
+</resources>

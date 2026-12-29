@@ -1,9 +1,7 @@
 const zlib = require('zlib');
 
-const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
-const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
-const SUPABASE_ANON_KEY =
-  process.env.SUPABASE_ANON_KEY || (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 
 function isSafeHttpsUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -407,8 +405,9 @@ module.exports = async (req, res) => {
 
   if ((kind === 'song' || kind === 'e' || kind === 's') && rawSlug) {
     const rawVid = resolvedSlug.replace(/^ytv:/, '').replace(/^ytc_ep:/, '').split(':')[0];
-    const isYtId = kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:');
-    if (isYtId && rawVid) {
+    const isYtId = (kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:')) &&
+      /^[A-Za-z0-9_-]{11}$/.test(rawVid);
+    if (isYtId) {
       if (!imageUrl) {
         imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
       }
@@ -932,7 +931,7 @@ module.exports = async (req, res) => {
       <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">${timeChip ? escapeHtml('Copy at ' + formatMs(tsMs)) : 'Copy link'}</button>
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
-    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
+    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + encodeURIComponent(reqUrl.searchParams.get('v')) : ''))}">Copy link without timestamp</button></div>` : ''}
 
     ${platformLinksHtml}
 
@@ -945,27 +944,7 @@ module.exports = async (req, res) => {
     </div>
   </main>
 
-  <script>
-    (function () {
-      var btns = document.querySelectorAll('[data-copy-url]');
-      var status = document.querySelector('[data-status]');
-      if (!btns || !btns.length) return;
-      btns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var url = btn.getAttribute('data-copy-url') || window.location.href;
-          if (!navigator.clipboard) return;
-          navigator.clipboard.writeText(url).then(function () {
-            var prev = btn.textContent;
-            btn.textContent = 'Copied';
-            if (status) status.textContent = 'Share link copied to clipboard.';
-            setTimeout(function () { btn.textContent = prev; }, 1800);
-          }).catch(function () {
-            if (status) status.textContent = 'Could not copy share link.';
-          });
-        });
-      });
-    })();
-  </script>
+  <script src="/share-copy.js" defer></script>
 </body>
 </html>`;
 

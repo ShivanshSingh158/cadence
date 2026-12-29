@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android resource XML does not substitute ${applicationId}, and @string refs inside
+  android:targetPackage can fail to resolve on some launchers. Release builds target
+  com.oshostream.music here; debug (.debug suffix) and -PvivoIslandPackage builds register
+  matching dynamic ShortcutManager shortcuts at runtime in MainActivity.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_search"
+        android:shortcutId="search"
+        android:shortcutShortLabel="@string/search">
+        <intent
+            android:action="echo.music.iad1tya.action.SEARCH"
+            android:targetClass="echo.music.iad1tya.MainActivity"
+            android:targetPackage="com.oshostream.music" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_library"
+        android:shortcutId="library"
+        android:shortcutShortLabel="@string/filter_library">
+        <intent
+            android:action="echo.music.iad1tya.action.LIBRARY"
+            android:targetClass="echo.music.iad1tya.MainActivity"
+            android:targetPackage="com.oshostream.music" />
+    </shortcut>
+</shortcuts>

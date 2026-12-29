@@ -6,6 +6,9 @@
 *.aab
 *.ap_
 *.dex
+*.cadpat
+release-patches/
+releases/
 
 # Local IDE & environment files
 **/local.properties
@@ -15,13 +18,17 @@
 *.iml
 **/.DS_Store
 Thumbs.db
+*.log
 
-# Keystores & secrets
+# Keystores, Firebase & secrets
 *.jks
 *.keystore
 *.p12
+*.pfx
+google-services.json
 **/.env
 **/.env.*
+!*.env.example
 
 # Python & audio processing binaries/assets
 **/__pycache__/
@@ -34,3 +41,20 @@ tools/audio_master/raw_downloads/
 # Web & Node artifacts
 **/node_modules/
 **/.vercel/
+
+# Local R8 mapping archives (keep private & out of git)
+releases/mappings/
+*.txt.gz
+
+# Local agent tooling, scratch plans & sibling workspaces
+.agent/
+.agents/
+.impeccable/
+AGENTS.md
+plans/
+cadence-wt/
+opencalque/
+cadence-stage/
+
+web-share/dist/
+

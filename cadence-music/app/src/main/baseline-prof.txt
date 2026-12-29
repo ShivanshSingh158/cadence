@@ -1,0 +1,92 @@
+# Cadence Music Baseline Profile (Human-Readable Format / HRF)
+# Guides ART ahead-of-time (AOT) compilation for hot startup, scroll, tab switch,
+# search, library, podcasts, playlist, and player-expand/lyrics paths.
+#
+# IMPORTANT: These hand-curated class rules are a safe interim baseline.
+# Method-level H/S/P rules MUST be regenerated on a physical arm64-v8a device
+# via `:baselineprofile:generateArm64FossBenchmarkReleaseBaselineProfile`
+# (see `baselineprofile/README.md`) so exact Kotlin/Compose mangled signatures
+# and framework hot methods are captured accurately.
+
+# App & Main Entry
+Lecho/music/iad1tya/App;
+Lecho/music/iad1tya/MainActivity;
+Lecho/music/iad1tya/utils/DevicePerformanceGovernor;
+Lecho/music/iad1tya/utils/DebugPerfTracing;
+Lecho/music/iad1tya/net/CadenceHttpClient;
+Lecho/music/iad1tya/db/MusicDatabase;
+
+# Navigation, Theme & Shared UI Components
+Lecho/music/iad1tya/ui/screens/Screens;
+Lecho/music/iad1tya/ui/component/BottomSheetKt;
+Lecho/music/iad1tya/ui/component/AppNavigationKt;
+Lecho/music/iad1tya/ui/component/FloatingNavBarKt;
+Lecho/music/iad1tya/ui/component/CadenceModalSheetKt;
+Lecho/music/iad1tya/ui/component/CadenceShimmerKt;
+Lecho/music/iad1tya/ui/component/ItemsKt;
+Lecho/music/iad1tya/ui/component/LyricsKt;
+Lecho/music/iad1tya/ui/component/PodcastHomeKt;
+Lecho/music/iad1tya/ui/theme/CadenceMotion;
+Lecho/music/iad1tya/ui/theme/CadenceTokens;
+Lecho/music/iad1tya/ui/theme/ThemeKt;
+Lecho/music/iad1tya/ui/theme/TypeKt;
+
+# Home & Discovery
+Lecho/music/iad1tya/ui/screens/HomeScreenKt;
+Lecho/music/iad1tya/ui/screens/home/HomeHeaderKt;
+Lecho/music/iad1tya/ui/screens/home/HomeBlocksKt;
+Lecho/music/iad1tya/ui/screens/home/HomeDiscoveryBlocksKt;
+Lecho/music/iad1tya/ui/screens/home/HomeSkeletonsKt;
+Lecho/music/iad1tya/ui/screens/home/HomeSnapshotCache;
+Lecho/music/iad1tya/ui/screens/home/HomeFeedComposer;
+Lecho/music/iad1tya/viewmodels/HomeViewModel;
+
+# Playback & Resolvers
+Lecho/music/iad1tya/playback/MusicService;
+Lecho/music/iad1tya/playback/PlayerConnection;
+Lecho/music/iad1tya/playback/DownloadUtil;
+Lecho/music/iad1tya/utils/InnerTubeXResolver;
+
+# Player, MiniPlayer, Lyrics & Canvas
+Lecho/music/iad1tya/ui/player/PlayerKt;
+Lecho/music/iad1tya/ui/player/MiniPlayerKt;
+Lecho/music/iad1tya/ui/player/FloatingMiniPlayerKt;
+Lecho/music/iad1tya/ui/player/PlayerSyncedLyricsViewKt;
+Lecho/music/iad1tya/ui/player/ThumbnailKt;
+Lecho/music/iad1tya/ui/player/CanvasPlayerPool;
+Lecho/music/iad1tya/ui/player/CanvasArtworkPlayerKt;
+
+# Podcasts, Library, Search, Playlists & Settings
+Lecho/music/iad1tya/ui/screens/podcast/PodcastsScreenKt;
+Lecho/music/iad1tya/ui/screens/podcast/PodcastShowScreenKt;
+Lecho/music/iad1tya/ui/screens/library/LibraryScreenKt;
+Lecho/music/iad1tya/ui/screens/library/LibrarySongsScreenKt;
+Lecho/music/iad1tya/ui/screens/library/LibraryPlaylistsScreenKt;
+Lecho/music/iad1tya/ui/screens/library/LibraryAlbumsScreenKt;
+Lecho/music/iad1tya/ui/screens/library/LibraryArtistsScreenKt;
+Lecho/music/iad1tya/ui/screens/search/SearchScreenKt;
+Lecho/music/iad1tya/ui/screens/search/OnlineSearchScreenKt;
+Lecho/music/iad1tya/ui/screens/search/OnlineSearchResultKt;
+Lecho/music/iad1tya/ui/screens/settings/SettingsScreenKt;
+Lecho/music/iad1tya/ui/screens/playlist/AutoPlaylistScreenKt;
+Lecho/music/iad1tya/ui/screens/playlist/LocalPlaylistScreenKt;
+Lecho/music/iad1tya/ui/screens/playlist/OnlinePlaylistScreenKt;
+Lecho/music/iad1tya/ui/screens/playlist/SpotifyPlaylistDetailScreenKt;
+
+# Core Compose Runtime / Foundation / UI hot class roots (broad hint; refine on device)
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/Recomposer;
+Landroidx/compose/foundation/lazy/LazyListKt;
+Landroidx/compose/foundation/lazy/grid/LazyGridKt;
+Landroidx/compose/ui/platform/AndroidComposeView;
+
+# Media3 / ExoPlayer core playback classes
+Landroidx/media3/exoplayer/ExoPlayerImpl;
+Landroidx/media3/exoplayer/source/ProgressiveMediaPeriod;
+Landroidx/media3/session/MediaController;
+Landroidx/media3/session/MediaSession;
+
+# Coil 3 image pipeline
+Lcoil3/RealImageLoader;
+Lcoil3/memory/RealMemoryCache;
+Lcoil3/disk/RealDiskCache;

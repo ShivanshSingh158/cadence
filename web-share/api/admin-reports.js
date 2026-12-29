@@ -95,7 +95,7 @@ module.exports = async (req, res) => {
         const [dbPing, rpcResp, rateResp] = await Promise.all([
           supaFetch('/rest/v1/diagnostic_issues?select=fingerprint&limit=1'),
           supaFetch('/rest/v1/rpc/get_active_user_stats', { method: 'POST', body: '{}' }),
-          supaFetch('/rest/v1/api_rate_limits?select=bucket,hits,expires_at&order=hits.desc&limit=100'),
+          supaFetch('/rest/v1/api_rate_limits?select=bucket,hit_count,window_expires_at&order=hit_count.desc&limit=100'),
         ]);
         const dbLatencyMs = Date.now() - t0;
         const rateRows = rateResp.ok ? await rateResp.json() : [];
@@ -397,7 +397,7 @@ module.exports = async (req, res) => {
           return;
         }
         const fps = Array.isArray(body.fingerprints)
-          ? [...new Set(body.fingerprints.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200)
+          ? [...new Set(body.fingerprints.map((x) => String(x || '').trim().toLowerCase()).filter((f) => /^[0-9a-f]{8,64}$/.test(f)))].slice(0, 200)
           : [];
         if (!fps.length) {
           res.status(400).json({ error: 'fingerprints array is required' });
@@ -488,7 +488,7 @@ module.exports = async (req, res) => {
       }
 
       const fps = Array.isArray(body.fingerprints)
-        ? [...new Set(body.fingerprints.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200)
+        ? [...new Set(body.fingerprints.map((x) => String(x || '').trim().toLowerCase()).filter((f) => /^[0-9a-f]{8,64}$/.test(f)))].slice(0, 200)
         : [];
       if (!fps.length) {
         res.status(400).json({ error: 'fingerprint, fingerprints, or scope is required' });

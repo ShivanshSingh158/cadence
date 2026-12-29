@@ -1,0 +1,56 @@
+# Cadence Music Startup Profile (Human-Readable Format / HRF)
+# Narrowly scoped to cold-start -> Home first-frame classes for DEX layout optimization
+# (`baselineProfile { dexLayoutOptimization = true }` in app/build.gradle.kts).
+#
+# Keeping this file tight maximizes the primary classes.dex hot-page density.
+# IMPORTANT: Regenerate on a physical arm64-v8a device via
+# `:baselineprofile:generateArm64FossBenchmarkReleaseBaselineProfile`
+# (see `baselineprofile/README.md`) to capture exact startup method rules.
+
+# Application & Activity entry
+Lecho/music/iad1tya/App;
+Lecho/music/iad1tya/MainActivity;
+Lecho/music/iad1tya/utils/DevicePerformanceGovernor;
+Lecho/music/iad1tya/utils/DebugPerfTracing;
+Lecho/music/iad1tya/net/CadenceHttpClient;
+Lecho/music/iad1tya/db/MusicDatabase;
+
+# Navigation shell & Home first-frame chrome
+Lecho/music/iad1tya/ui/screens/Screens;
+Lecho/music/iad1tya/ui/theme/CadenceMotion;
+Lecho/music/iad1tya/ui/theme/CadenceTokens;
+Lecho/music/iad1tya/ui/theme/ThemeKt;
+Lecho/music/iad1tya/ui/theme/TypeKt;
+Lecho/music/iad1tya/ui/component/AppNavigationKt;
+Lecho/music/iad1tya/ui/component/FloatingNavBarKt;
+Lecho/music/iad1tya/ui/component/BottomSheetKt;
+Lecho/music/iad1tya/ui/component/CadenceShimmerKt;
+Lecho/music/iad1tya/ui/component/ItemsKt;
+
+# Home initial snapshot & feed render
+Lecho/music/iad1tya/ui/screens/HomeScreenKt;
+Lecho/music/iad1tya/ui/screens/home/HomeHeaderKt;
+Lecho/music/iad1tya/ui/screens/home/HomeBlocksKt;
+Lecho/music/iad1tya/ui/screens/home/HomeDiscoveryBlocksKt;
+Lecho/music/iad1tya/ui/screens/home/HomeSkeletonsKt;
+Lecho/music/iad1tya/ui/screens/home/HomeSnapshotCache;
+Lecho/music/iad1tya/ui/screens/home/HomeFeedComposer;
+Lecho/music/iad1tya/viewmodels/HomeViewModel;
+
+# MiniPlayer shell visible on Home
+Lecho/music/iad1tya/ui/player/MiniPlayerKt;
+Lecho/music/iad1tya/ui/player/FloatingMiniPlayerKt;
+
+# Service connection initialized during Activity start
+Lecho/music/iad1tya/playback/PlayerConnection;
+Lecho/music/iad1tya/playback/MusicService;
+
+# Compose startup runtime & first frame
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/Recomposer;
+Landroidx/compose/ui/platform/AndroidComposeView;
+Landroidx/compose/foundation/lazy/LazyListKt;
+
+# Coil 3 startup image cache
+Lcoil3/RealImageLoader;
+Lcoil3/memory/RealMemoryCache;

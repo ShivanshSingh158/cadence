@@ -1,0 +1,16 @@
+Cadence Music is a free, open-source Android music and video podcast client licensed under the GNU General Public License v3.0 (GPLv3).
+
+Features:
+- Audio and video podcasts with single-audio focus lock, direct YouTube channel feeds, Watch Later sync, and Picture-in-Picture playback
+- MusicFlow ("Best-Part" explorer) and Picked For You recommendations with reconnect refresh
+- Multi-provider synced lyrics (YouLyPlus, Paxsenix, Unison, BetterLyrics, SimpMusic, LRCLIB, KuGou, YouTube subtitles)
+- Offline downloads, local media playback, backup & restore, and self-hosted Navidrome / Jellyfin support
+- Adaptive Material You / AMOLED pure-black theming, Android Auto support, and tablet dual-pane layouts
+- Compact CADPAT01 binary delta updates verified with SHA-256 and matching APK signing certificates
+
+Privacy:
+- No account required for core listening, podcasts, lyrics, or local media
+- Zero ads and zero tracking SDKs in the default foss build
+- Crash reporting is strictly opt-in (OFF by default, crash-only — no daily background ping)
+
+Upstream credit: Built on Echo Music and Metrolist (both GNU GPLv3). Not affiliated with Google, YouTube, Spotify, or Apple.

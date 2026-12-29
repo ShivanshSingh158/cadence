@@ -1,5 +1,5 @@
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 
 function el(type, props, ...children) {
   const flat = [];
@@ -78,7 +78,7 @@ module.exports = async (req, res) => {
   let img = sanitizeOgImageUrl(reqUrl.searchParams.get('img') || '');
   const tsLabel = parseTimestampLabel(reqUrl.searchParams.get('at'), reqUrl.searchParams.get('t'));
 
-  if (code && (!title || !img)) {
+  if (code && SUPABASE_URL && SUPABASE_ANON_KEY && (!title || !img)) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 1800);

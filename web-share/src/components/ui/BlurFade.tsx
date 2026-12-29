@@ -9,12 +9,12 @@ interface BlurFadeProps {
 }
 
 /**
- * Scroll-up entrance animation applied cleanly at wrapper level (group opacity).
+ * GPU-only scroll entrance animation (transform + opacity only — zero animated filter: blur).
  */
 export function BlurFade({
   children,
   delay = 0,
-  yOffset = 20,
+  yOffset = 16,
   className = '',
 }: BlurFadeProps) {
   const prefersReduced = useReducedMotion();
@@ -26,13 +26,13 @@ export function BlurFade({
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: yOffset, filter: 'blur(6px)' }}
-      whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      viewport={{ once: true, amount: 0.2 }}
+      initial={{ opacity: 0, y: yOffset }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 'some' }}
       transition={{
-        duration: 0.56,
+        duration: 0.48,
         delay,
-        ease: [0.22, 1, 0.36, 1],
+        ease: [0.16, 1, 0.3, 1],
       }}
     >
       {children}

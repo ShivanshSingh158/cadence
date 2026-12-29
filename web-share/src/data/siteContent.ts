@@ -14,24 +14,24 @@ export interface ReleaseManifest {
 }
 
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  latestVersionName: '1.4.31',
-  latestVersionCode: 192,
+  latestVersionName: '1.4.43',
+  latestVersionCode: 204,
   minSupportedVersionCode: 190,
   forceUpdate: false,
-  releaseDate: '2026-12-26',
-  sizeMb: '40.3',
-  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk',
-  sha256: '7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f',
+  releaseDate: '2026-12-28',
+  sizeMb: '38.7',
+  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.43/cadence-music-v1.4.43-arm64.apk',
+  sha256: '86606be1eff782ad112d7daafae5fec071289fe29ee913bdc8c7873d8cac63bd',
   title: 'New update available',
   message:
-    'Redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.',
+    'Update to Cadence Music v1.4.43 for the new Picked For You Home carousel, Music Flow upgrades, direct-YouTube Podcasts & InnerTube improvements, and offline reconnect auto-refresh.',
   changelog: [
     {
       title: "What's new",
       items: [
-        'Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes',
-        'Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows',
-        'Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety',
+        'New Picked For You Home carousel with persistent picks store and automatic Canvas & lead-track resolution on reconnect',
+        "Upgraded Music Flow ('For You') seeding, repository & screen transitions for faster, smarter session playback",
+        'Direct-YouTube Podcasts & InnerTube refinements plus fixed StateFlow deprecation in HomeViewModel (9.3 MB delta patch from v1.4.42)',
       ],
     },
   ],
@@ -149,8 +149,8 @@ export const TRUST_ITEMS = [
   },
   {
     id: 'privacy',
-    label: 'Private & ad-free',
-    detail: 'Zero ads or tracking uploads',
+    label: 'No ads. Opt-in reports.',
+    detail: 'Crash diagnostics stay off until enabled',
   },
 ] as const;
 
@@ -180,18 +180,18 @@ export const CAPABILITIES = [
   },
   {
     id: 'bitrate',
-    title: 'Studio sound',
-    description: 'Crisp high-bitrate streaming tuned automatically for Wi-Fi and mobile.',
+    title: 'Backup failover',
+    description: 'When a stream stalls on shaky data, Cadence tries backup audio sources and caches playback.',
   },
   {
     id: 'offline',
-    title: 'Play offline',
-    description: 'Keep playlists, likes, and podcast episodes ready anywhere.',
+    title: 'Audio ↔ video podcasts',
+    description: 'Switch between pocket listening and fullscreen video in one tap with the same timestamp.',
   },
   {
     id: 'control',
-    title: 'Your queue, your way',
-    description: 'Swipe to queue, reorder in a drag, and jump straight into any lyric.',
+    title: 'Tiny delta updates',
+    description: 'Downloads ~9 MB patches in the background, checked with SHA-256 and signing cert.',
   },
 ] as const;
 
@@ -218,44 +218,44 @@ export const CANVAS_MOODS = [
 
 export const FEATURE_LIST = [
   {
-    id: 'offline',
-    title: 'Offline playback',
-    body: 'Download songs, playlists, and shows once to listen anywhere without data.',
+    id: 'podcasts',
+    title: 'Audio or video, one tap',
+    body: 'Switch a podcast between pocket listening and fullscreen video while keeping your exact timestamp and a single audio track.',
+  },
+  {
+    id: 'resilience',
+    title: 'Keeps playing on bad data',
+    body: 'If a stream stalls or drops, Cadence tries backup audio sources and caches playback as you go.',
+  },
+  {
+    id: 'noshorts',
+    title: 'No Shorts in your feeds',
+    body: 'Follows real YouTube podcast uploads via RSS and filters out short clips so episodes stay easy to find.',
   },
   {
     id: 'lyrics',
-    title: 'Synced lyrics',
-    body: 'Follow every line live and tap anywhere to jump straight to that moment.',
+    title: 'Synced lyrics you can tap',
+    body: 'Follow live line-by-line lyrics from multiple providers and tap any verse to jump straight there.',
   },
   {
-    id: 'adfree',
-    title: 'Zero ads, forever',
-    body: 'No pre-rolls, no mid-song interruptions, and no paywall pop-ups.',
+    id: 'separate',
+    title: 'Music and podcasts stay separate',
+    body: 'Keep your YouTube Music and Spotify playlists together, with separate search modes and isolated queues.',
   },
   {
-    id: 'queue',
-    title: 'Smart queue',
-    body: 'Swipe any track to add it next and drag songs to reorder your flow.',
+    id: 'shuffle',
+    title: 'Smart Shuffle without repeats',
+    body: 'Spreads out the same artist instead of bunching songs together, leaning on your local play history.',
   },
   {
-    id: 'sync',
-    title: 'Spotify & YouTube sync',
-    body: 'Bring your playlists and likes along so your library feels familiar on day one.',
+    id: 'flow',
+    title: 'Preview the best part',
+    body: 'Swipe through song highlights in MusicFlow, then drop straight into the full track at 0:00.',
   },
   {
-    id: 'podcasts',
-    title: 'Video podcasts',
-    body: 'Move between background listening and fullscreen video without losing your place.',
-  },
-  {
-    id: 'stats',
-    title: 'Private listening stats',
-    body: 'See your top artists, songs, and streaks kept entirely on your own phone.',
-  },
-  {
-    id: 'datasaver',
-    title: 'Data saver mode',
-    body: 'Use less mobile data automatically when you leave Wi-Fi behind.',
+    id: 'delta',
+    title: 'Tiny background updates',
+    body: 'Downloads ~9 MB delta patches while music keeps playing, checked against SHA-256 and your app signing key.',
   },
 ] as const;
 
@@ -350,8 +350,22 @@ export const VERIFIED_RELEASES: VerifiedRelease[] = [
     version: '1.4.26',
     build: 187,
     date: '25 Dec 2026',
-    tag: 'LIVE',
+    tag: 'UX',
     note: 'Tighter docked navigation spacing, local-first Spotify & podcast saving, offline caching, and compact bottom sheets.',
+  },
+  {
+    version: '1.4.36',
+    build: 197,
+    date: '27 Dec 2026',
+    tag: 'FEATURE',
+    note: 'Manage Following & 2-way YouTube Sync, instant-load Podcast feed, separated Music & Podcast search, and refined Home spacing.',
+  },
+  {
+    version: '1.4.43',
+    build: 204,
+    date: '28 Dec 2026',
+    tag: 'LIVE',
+    note: 'Picked For You Home carousel, Music Flow upgrades, direct-YouTube Podcasts & InnerTube fixes, and 9.3 MB delta patch.',
     live: true,
   },
 ];
@@ -359,22 +373,22 @@ export const VERIFIED_RELEASES: VerifiedRelease[] = [
 export const ROADMAP_COLUMNS = [
   {
     label: 'Now',
-    sub: 'Shipped in v1.4.26',
+    sub: 'Shipped in v1.4.43',
     items: [
-      'Unified Home, Library, and day-grouped Recents',
-      'Ad-free audio and one-tap video podcasts',
-      'Live synced lyrics with smooth cover fallback',
-      'Spotify Charcoal & Green website, share cards, and OG previews',
+      'Unified Home, Library, Picked For You, and day-grouped Recents',
+      'Ad-free audio and one-tap audio↔video podcasts',
+      'Multi-provider synced lyrics and thermal-aware motion artwork',
+      'Obsidian & Mint website, share cards, and OG previews',
     ],
   },
   {
     label: 'Next',
-    sub: 'Planned Android unification',
+    sub: 'Open-source hardening',
     items: [
-      'Unified Spotify Green accent preset across app and web',
-      'Matching Play-Wave share cards with web footer links',
-      'What’s new action in update notifications opening /changelog',
-      'App Links check shortcut in Settings → About',
+      'Isolate play-services-cronet out of the foss flavor',
+      'Build native Rust .so libraries from source in CI',
+      'Universal APK build option alongside arm64-v8a',
+      'IzzyOnDroid submission after foss packaging audit',
     ],
   },
   {
@@ -398,23 +412,31 @@ export const RIBBON_TWO =
 export const FAQ_ITEMS = [
   {
     q: 'Is Cadence Music really free and ad-free?',
-    a: 'Yes. Zero ads, zero mid-song interruptions, and no subscription pop-ups.',
+    a: "Yes. It's GPLv3 open source — no ads, no mid-song breaks, and no subscription pop-ups.",
   },
   {
-    q: 'Do I keep my playlists when I update?',
-    a: 'Always. Installing a newer version updates right over your existing app with your library, likes, and downloads untouched.',
+    q: 'Is it safe? Can I check what it does?',
+    a: "Yes. Every APK lists a SHA-256 checksum on /download and /verify, and in-app updates only install if they match the same signing certificate as your installed copy.",
   },
   {
-    q: 'Does it work with Spotify and YouTube Music?',
-    a: 'Yes. Connect your accounts to bring your saved playlists, likes, and podcasts together in one place.',
+    q: 'How is this different from Echo Music and Metrolist?',
+    a: 'Cadence builds directly on Echo Music (which derives from Metrolist) and credits both projects. Cadence focuses on resilient multi-source playback, full audio↔video podcasts with Shorts-free UULF RSS and 2-way YouTube follow sync, MusicFlow previews, thermal-aware Canvas, and CADPAT01 delta updates.',
   },
   {
-    q: 'Can I switch between audio and video podcasts?',
-    a: 'In one tap. Your playback position stays synced whether you listen locked in your pocket or watch fullscreen.',
+    q: 'Do my YouTube Music or Spotify accounts stay private?',
+    a: 'Your cookies and tokens stay on your device (excluded from Android cloud backups in data_extraction_rules.xml) and are used only to talk to the service you signed into. Cadence has no account server of its own.',
   },
   {
-    q: 'Does it work offline?',
-    a: 'Yes. Save songs, playlists, and podcast episodes so they play smoothly on flights or low-signal days.',
+    q: 'Will updates wipe my playlists or downloads?',
+    a: 'No. Every release uses the same package ID (com.oshostream.music) and signing key, so new versions update right over your current install with your library intact.',
+  },
+  {
+    q: "Why isn't Cadence on the Google Play Store?",
+    a: 'Google Play does not allow third-party YouTube Music clients or self-updating APK installers. Install directly from GitHub Releases or track updates in Obtainium.',
+  },
+  {
+    q: 'Does it send crash reports? How do I turn it off?',
+    a: 'Automatic crash reporting and the anonymous daily health ping (salted installId hash, app version, ABI) are off by default. You can toggle them anytime in Settings → Privacy & safety (or Settings → About), and every report passes through SecretRedactor.kt to strip cookies, tokens, emails, and private IPs.',
   },
 ] as const;
 
@@ -424,7 +446,7 @@ export const FOOTER_COLUMNS = [
     links: [
       { label: 'Preview', href: '/#studio-deck' },
       { label: 'Features', href: '/#features' },
-      { label: 'Why Cadence', href: '/#capabilities' },
+      { label: 'Under the hood', href: '/#under-the-hood' },
       { label: 'FAQ', href: '/#faq' },
     ],
   },
@@ -437,9 +459,10 @@ export const FOOTER_COLUMNS = [
     ],
   },
   {
-    heading: 'Community',
+    heading: 'Open Source',
     links: [
-      { label: 'GitHub', href: 'https://github.com/ShivanshSingh158/cadence/releases', external: true },
+      { label: 'Source on GitHub', href: 'https://github.com/ShivanshSingh158/cadence', external: true },
+      { label: 'Releases', href: 'https://github.com/ShivanshSingh158/cadence/releases', external: true },
       { label: 'Send feedback', href: 'https://github.com/ShivanshSingh158/cadence/issues', external: true },
     ],
   },

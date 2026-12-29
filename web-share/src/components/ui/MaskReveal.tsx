@@ -11,20 +11,16 @@ interface MaskRevealProps {
   className?: string;
   inView?: boolean;
   delay?: number;
-  gradientAccent?: boolean;
 }
 
 /**
- * Clean split-line heading reveal.
- * Defaults to solid brand ink (keeps Hero unchanged); opt-in gradientAccent restores
- * the original white→lavender→green heading gradient where requested.
+ * Pure clip-mask editorial line reveal (GPU transform only — no blur or rainbow gradient fills).
  */
 export function MaskReveal({
   lines,
   className = '',
   inView = false,
   delay = 0,
-  gradientAccent = false,
 }: MaskRevealProps) {
   const { prefersReduced } = useMotionPlayback();
 
@@ -32,49 +28,32 @@ export function MaskReveal({
     <span className={`block ${className}`}>
       {lines.map((line, idx) => {
         const baseProps = prefersReduced
-          ? { initial: { opacity: 1, y: '0%' }, animate: { opacity: 1, y: '0%' } }
+          ? { initial: { y: '0%' }, animate: { y: '0%' } }
           : inView
           ? {
-              initial: { y: '32%', opacity: 0.01 },
-              whileInView: { y: '0%', opacity: 1 },
+              initial: { y: '104%' },
+              whileInView: { y: '0%' },
               viewport: { once: true, amount: 'some' as const },
             }
           : {
-              initial: { y: '32%', opacity: 0.01 },
-              animate: { y: '0%', opacity: 1 },
+              initial: { y: '104%' },
+              animate: { y: '0%' },
             };
 
         return (
-          <span key={line.text} className="block overflow-hidden pb-[0.06em] -mb-[0.06em]">
+          <span key={line.text} className="block overflow-hidden pb-[0.08em] -mb-[0.08em]">
             <motion.span
               {...baseProps}
               transition={
                 prefersReduced
                   ? { duration: 0 }
                   : {
-                      duration: 0.5,
-                      delay: delay + idx * 0.06,
-                      ease: [0.22, 1, 0.36, 1],
+                      duration: 0.62,
+                      delay: delay + idx * 0.07,
+                      ease: [0.16, 1, 0.3, 1],
                     }
               }
-              className={`block ${
-                line.accent
-                  ? gradientAccent
-                    ? 'bg-clip-text text-transparent'
-                    : 'text-[#c084fc]'
-                  : ''
-              }`}
-              style={
-                line.accent && gradientAccent
-                  ? {
-                      backgroundImage:
-                        'linear-gradient(95deg, #f8f7fc 0%, #c084fc 52%, #1ed760 100%)',
-                      WebkitBackgroundClip: 'text',
-                      backgroundClip: 'text',
-                      color: 'transparent',
-                    }
-                  : undefined
-              }
+              className={`block ${line.accent ? 'text-[#c084fc]' : ''}`}
             >
               {line.text}
             </motion.span>

@@ -1,4 +1,5 @@
-import { useState, type ReactNode, type PointerEvent } from 'react';
+import { type ReactNode, type PointerEvent } from 'react';
+import { motion, useMotionTemplate, useMotionValue, useReducedMotion } from 'motion/react';
 
 interface SpotlightCardProps {
   children: ReactNode;
@@ -8,46 +9,46 @@ interface SpotlightCardProps {
 }
 
 /**
- * Cursor-following violet + cyan-mint radial sheen inside cards.
- * Keeps {children} directly in the card container so flex/grid/gap classes work naturally.
+ * Zero-re-render cursor-following radial sheen inside cards (useMotionValue + useMotionTemplate).
  */
 export function SpotlightCard({
   children,
   className = '',
-  spotlightColor = 'rgba(30,215,96,0.16)',
+  spotlightColor = 'rgba(30,215,96,0.14)',
   style,
 }: SpotlightCardProps) {
-  const [pos, setPos] = useState<{ x: number; y: number; active: boolean }>({
-    x: 0,
-    y: 0,
-    active: false,
-  });
+  const prefersReduced = useReducedMotion();
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const active = useMotionValue(0);
+  const background = useMotionTemplate`radial-gradient(360px circle at ${x}px ${y}px, ${spotlightColor}, rgba(168,85,247,0.05) 46%, transparent 74%)`;
 
   const handleMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
+    if (prefersReduced || e.pointerType !== 'mouse') return;
     const rect = e.currentTarget.getBoundingClientRect();
-    setPos({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      active: true,
-    });
+    x.set(e.clientX - rect.left);
+    y.set(e.clientY - rect.top);
+    active.set(1);
+  };
+
+  const handleLeave = () => {
+    active.set(0);
   };
 
   return (
     <div
       onPointerMove={handleMove}
-      onPointerLeave={() => setPos((p) => ({ ...p, active: false }))}
+      onPointerLeave={handleLeave}
       className={`relative isolate overflow-hidden ${className}`}
       style={style}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-px -z-10 rounded-[inherit] transition-opacity duration-300"
-        style={{
-          opacity: pos.active ? 1 : 0,
-          background: `radial-gradient(360px circle at ${pos.x}px ${pos.y}px, ${spotlightColor}, rgba(30,215,96,0.06) 44%, transparent 72%)`,
-        }}
-      />
+      {!prefersReduced && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-px -z-10 rounded-[inherit] transition-opacity duration-300"
+          style={{ opacity: active, background }}
+        />
+      )}
       {children}
     </div>
   );

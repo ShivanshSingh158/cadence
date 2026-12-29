@@ -1,0 +1,102 @@
+package echo.music.iad1tya.viewmodels
+
+import android.content.Context
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.music.innertube.YouTube
+import com.music.innertube.models.BrowseEndpoint
+import com.music.innertube.models.filterExplicit
+import com.music.innertube.models.filterVideoSongs
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import echo.music.iad1tya.constants.HideExplicitKey
+import echo.music.iad1tya.constants.HideVideoSongsKey
+import echo.music.iad1tya.models.ItemsPage
+import echo.music.iad1tya.utils.dataStore
+import echo.music.iad1tya.utils.get
+import echo.music.iad1tya.utils.reportException
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class ArtistItemsViewModel
+@Inject
+constructor(
+  @ApplicationContext val context: Context,
+  savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+  private val browseId = savedStateHandle.get<String>("browseId")!!
+  private val params = savedStateHandle.get<String>("params")
+
+  val title = MutableStateFlow("")
+  val itemsPage = MutableStateFlow<ItemsPage?>(null)
+  val spotifyPlayCounts = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+  init {
+    viewModelScope.launch {
+      YouTube.artistItems(
+          BrowseEndpoint(
+            browseId = browseId,
+            params = params,
+          ),
+        )
+        .onSuccess { artistItemsPage ->
+          val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+          val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+          title.value = artistItemsPage.title
+          itemsPage.value =
+            ItemsPage(
+              items =
+                artistItemsPage.items
+                  .distinctBy { it.id }
+                  .filterExplicit(hideExplicit)
+                  .filterVideoSongs(hideVideoSongs),
+              continuation = artistItemsPage.continuation,
+            )
+          val firstSongArtist =
+            artistItemsPage.items
+              .filterIsInstance<com.music.innertube.models.SongItem>()
+              .firstOrNull()
+              ?.artists
+              ?.firstOrNull()
+              ?.name
+          if (!firstSongArtist.isNullOrBlank()) {
+            viewModelScope.launch {
+              val counts =
+                echo.music.iad1tya.spotify.Spotify.artistTopTrackPlayCounts(firstSongArtist)
+              if (counts.isNotEmpty()) {
+                spotifyPlayCounts.value = counts
+              }
+            }
+          }
+        }
+        .onFailure { reportException(it) }
+    }
+  }
+
+  fun loadMore() {
+    viewModelScope.launch {
+      val oldItemsPage = itemsPage.value ?: return@launch
+      val continuation = oldItemsPage.continuation ?: return@launch
+      YouTube.artistItemsContinuation(continuation)
+        .onSuccess { artistItemsContinuationPage ->
+          val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+          val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+          itemsPage.update {
+            ItemsPage(
+              items =
+                (oldItemsPage.items + artistItemsContinuationPage.items)
+                  .distinctBy { it.id }
+                  .filterExplicit(hideExplicit)
+                  .filterVideoSongs(hideVideoSongs),
+              continuation = artistItemsContinuationPage.continuation,
+            )
+          }
+        }
+        .onFailure { reportException(it) }
+    }
+  }
+}

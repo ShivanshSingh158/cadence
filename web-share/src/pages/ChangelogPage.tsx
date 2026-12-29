@@ -37,7 +37,7 @@ export function ChangelogPage({ release, onNavigate }: ChangelogPageProps) {
         <MaskReveal lines={[{ text: 'Changelog' }]} />
       </h1>
       <BlurFade delay={0.06}>
-        <p className="mt-3 text-[17px] leading-[1.55] text-[#b3b3b3]">
+        <p className="mt-3 max-w-[56ch] text-[17px] leading-[1.6] text-[#c4c0d2]">
           Every update shipped to Cadence Music, straight from our live release feed.
         </p>
       </BlurFade>
@@ -47,7 +47,7 @@ export function ChangelogPage({ release, onNavigate }: ChangelogPageProps) {
           <article className="relative pb-12">
             <span
               aria-hidden="true"
-              className="absolute -left-[33.5px] top-1.5 h-3 w-3 rounded-full bg-[#1ed760] shadow-[0_0_16px_rgba(30,215,96,0.65)]"
+              className="absolute -left-[33.5px] top-1.5 h-3 w-3 rounded-full bg-[#1ed760] ring-1 ring-[#1ed760]/35 ring-offset-2 ring-offset-[#09080e]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -55,21 +55,21 @@ export function ChangelogPage({ release, onNavigate }: ChangelogPageProps) {
                 <h2 className="text-[26px] font-extrabold tracking-[-0.03em] text-[#ffffff] tabular-slashed">
                   v{release.latestVersionName}
                 </h2>
-                <p className="mt-1 text-[14px] text-[#b3b3b3] tabular-slashed">
-                  Build {release.latestVersionCode} · {release.sizeMb} MB
+                <p className="font-mono-meta mt-1 text-[12px] uppercase text-[#9b96ad]">
+                  BUILD {release.latestVersionCode} · {release.sizeMb} MB
                   {dateLabel ? ` · ${dateLabel}` : ''}
                 </p>
               </div>
               <a
                 href="/download?direct=1"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1ed760] px-5 text-[14px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
+                className="tactile-press inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#1ed760] px-5 text-[14px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105"
               >
-                <Download size={15} strokeWidth={2.2} aria-hidden="true" />
+                <Download size={15} strokeWidth={2.2} className="-translate-y-[1px]" aria-hidden="true" />
                 <span>Download</span>
               </a>
             </div>
 
-            <p className="mt-5 text-[15px] leading-[1.6] text-[#d0d0d0]">
+            <p className="mt-5 max-w-[56ch] text-[15px] leading-[1.6] text-[#d0d0d0]">
               {release.message}
             </p>
 

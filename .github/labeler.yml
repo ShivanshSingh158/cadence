@@ -1,0 +1,35 @@
+android-ui:
+  - changed-files:
+      - any-glob-to-any-file: "cadence-music/app/src/main/kotlin/com/music/echo/ui/**/*"
+
+player:
+  - changed-files:
+      - any-glob-to-any-file: "cadence-music/app/src/main/kotlin/com/music/echo/ui/player/**/*"
+      - any-glob-to-any-file: "cadence-music/app/src/main/kotlin/com/music/echo/playback/**/*"
+      - any-glob-to-any-file: "cadence-music/playback/**/*"
+
+core:
+  - changed-files:
+      - any-glob-to-any-file: "cadence-music/core/**/*"
+      - any-glob-to-any-file: "cadence-music/domain/**/*"
+      - any-glob-to-any-file: "cadence-music/app/src/main/kotlin/com/music/echo/viewmodels/**/*"
+
+web-share:
+  - changed-files:
+      - any-glob-to-any-file: "web-share/**/*"
+
+build:
+  - changed-files:
+      - any-glob-to-any-file: "cadence-music/build.gradle.kts"
+      - any-glob-to-any-file: "cadence-music/**/build.gradle.kts"
+      - any-glob-to-any-file: "cadence-music/gradle/**/*"
+      - any-glob-to-any-file: "cadence-music/gradle.properties"
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file: "*.md"
+      - any-glob-to-any-file: "cadence-music/fastlane/**/*"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ".github/**/*"

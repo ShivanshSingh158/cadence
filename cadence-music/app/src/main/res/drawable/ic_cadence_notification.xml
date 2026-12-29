@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp monochrome Cadence Music soundwave bars for status bar, notification & widget brand mark -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,10.2C3,9.54 3.54,9 4.2,9S5.4,9.54 5.4,10.2v3.6c0,0.66 -0.54,1.2 -1.2,1.2S3,14.46 3,13.8V10.2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.2,6.4C7.2,5.63 7.83,5 8.6,5S10,5.63 10,6.4v11.2c0,0.77 -0.63,1.4 -1.4,1.4s-1.4,-0.63 -1.4,-1.4V6.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.6,3.5C11.6,2.67 12.27,2 13.1,2s1.5,0.67 1.5,1.5v17c0,0.83 -0.67,1.5 -1.5,1.5s-1.5,-0.67 -1.5,-1.5V3.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.2,7.4C16.2,6.63 16.83,6 17.6,6s1.4,0.63 1.4,1.4v9.2c0,0.77 -0.63,1.4 -1.4,1.4s-1.4,-0.63 -1.4,-1.4V7.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.4,10.7C20.4,10.04 20.94,9.5 21.6,9.5s1.2,0.54 1.2,1.2v2.6c0,0.66 -0.54,1.2 -1.2,1.2s-1.2,-0.54 -1.2,-1.2V10.7z" />
+</vector>
