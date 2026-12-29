@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.45",
-  "latestVersionCode": 206,
+  "latestVersionName": "1.4.46",
+  "latestVersionCode": 207,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-29",
-  "sizeMb": "29.8",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/cadence-music-v1.4.45-arm64.apk",
-  "sha256": "1cdb3bd50cf55adc4197f4327714dd688765f126f3962057482dae72a934f374",
+  "sizeMb": "29.5",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.46/cadence-music-v1.4.46-arm64.apk",
+  "sha256": "06a49972af35c7d909160a906d5f8545f263a06fe34d2b9ffa00b4e9b724c8a2",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.45 for upgraded Queue partitioning, adaptive tablet/side-panel polish, unified shimmer loading, and Home/Podcast/Player refinements.",
+  "message": "Update to Cadence Music v1.4.46 for single-player zero-reload video fullscreen, unified MiniPlayer video quality, Spotify-style media controls, Library/Playlist upgrades, and smoother swipes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Upgraded Queue with new QueueDisplayPartitioner separating manual next items, active playback, and upcoming tracks across PlayerConnection and MusicService",
-        "Adaptive & tablet layout polish across NowPlayingSidePanel, TabletFloatingBottomDock, CadenceWindowLayout, and unified CadenceShimmer loading skeletons",
-        "Home, Podcasts, Search & menu refinements plus MiniPlayer and inline video polish (9.8 MB delta patch from v1.4.44)"
+        "Fixed video fullscreen & rotation reloads by hoisting BottomSheetPlayer into a single persistent player node with unified MiniPlayer/Portrait quality (zero 240p drop or spinner)",
+        "Spotify-style media notification card (Save/Saved on left, no cross button, matched 20dp icon) and jitter-free text-only MiniPlayer swipe",
+        "Library, PlaylistHeroHeader, MusicFlow & Canvas preloader upgrades plus InnerTube fixes (10.3 MB delta patch from v1.4.45)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/cadence-music-v1.4.45-arm64.apk",
-      "sizeMb": "29.8",
-      "sha256": "1cdb3bd50cf55adc4197f4327714dd688765f126f3962057482dae72a934f374"
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.46/cadence-music-v1.4.46-arm64.apk",
+      "sizeMb": "29.5",
+      "sha256": "06a49972af35c7d909160a906d5f8545f263a06fe34d2b9ffa00b4e9b724c8a2"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 205,
-      "baseSha256": "9514fc77ec96ae557f6bcb9fdcef5140a96e9b6d43a7b7a2fc8bb2556fa24a4b",
+      "baseVersionCode": 206,
+      "baseSha256": "1cdb3bd50cf55adc4197f4327714dd688765f126f3962057482dae72a934f374",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/patch-205-to-206-arm64.cadpat",
-      "sizeMb": "9.8",
-      "sha256": "cf088410e63372ef4a0e5f756c312fc34a68997a904f1effc3ca27a124b9ec96"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.46/patch-206-to-207-arm64.cadpat",
+      "sizeMb": "10.3",
+      "sha256": "3ed245114a53d4d34ce7986eaccce07609941d35b5db6545f556093e57e1b627"
     }
   ]
 }
