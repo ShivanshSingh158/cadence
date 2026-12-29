@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- Cadence Music Logo 3: Bold Play-Wave Mark -->
+    <path
+        android:fillColor="#FFA855F7"
+        android:pathData="M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z" />
+    <path
+        android:fillColor="#FFC084FC"
+        android:pathData="M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z" />
+</vector>

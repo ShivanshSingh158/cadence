@@ -172,6 +172,10 @@ function createBackdropMaterial(): THREE.ShaderMaterial {
         float bottomFade = smoothstep(0.0, 0.28, uv.y);
         col = mix(uBase, col, bottomFade);
 
+        // Triangular screen-space dither to eliminate 8-bit OLED banding
+        float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        col = max(col + dither, 0.0);
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -405,7 +409,6 @@ export default function HeroScene3D({
 
     const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.25);
     renderer.setPixelRatio(dpr);
-    renderer.transmissionResolutionScale = 0.5;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -491,61 +494,32 @@ export default function HeroScene3D({
     bottomGeo.translate(0, 0, -0.22);
     bottomGeo.computeVertexNormals();
 
-    const topMat = isMobile
-      ? new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#271645'),
-          emissive: new THREE.Color('#5b21b6'),
-          emissiveIntensity: 0.24,
-          roughness: 0.22,
-          metalness: 0.36,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.1,
-          transparent: true,
-          opacity: 0.84,
-        })
-      : new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#1f1238'),
-          emissive: new THREE.Color('#4c1d95'),
-          emissiveIntensity: 0.16,
-          transmission: 0.84,
-          thickness: 1.5,
-          ior: 1.48,
-          roughness: 0.18,
-          metalness: 0.08,
-          clearcoat: 0.72,
-          clearcoatRoughness: 0.18,
-          attenuationColor: new THREE.Color('#a855f7'),
-          attenuationDistance: 1.7,
-          envMapIntensity: 0.9,
-        });
+    // Clearcoat physical glass (no expensive extra transmission render pass per frame)
+    const topMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#271645'),
+      emissive: new THREE.Color('#5b21b6'),
+      emissiveIntensity: 0.22,
+      roughness: 0.16,
+      metalness: 0.26,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.12,
+      transparent: true,
+      opacity: 0.92,
+      envMapIntensity: 1.0,
+    });
 
-    const bottomMat = isMobile
-      ? new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#102624'),
-          emissive: new THREE.Color('#0e6b3d'),
-          emissiveIntensity: 0.22,
-          roughness: 0.20,
-          metalness: 0.38,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.1,
-          transparent: true,
-          opacity: 0.84,
-        })
-      : new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#0e1f22'),
-          emissive: new THREE.Color('#0b5d35'),
-          emissiveIntensity: 0.14,
-          transmission: 0.82,
-          thickness: 1.4,
-          ior: 1.5,
-          roughness: 0.16,
-          metalness: 0.08,
-          clearcoat: 0.72,
-          clearcoatRoughness: 0.18,
-          attenuationColor: new THREE.Color('#1ed760'),
-          attenuationDistance: 1.85,
-          envMapIntensity: 0.9,
-        });
+    const bottomMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#102624'),
+      emissive: new THREE.Color('#0e6b3d'),
+      emissiveIntensity: 0.2,
+      roughness: 0.16,
+      metalness: 0.28,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.12,
+      transparent: true,
+      opacity: 0.92,
+      envMapIntensity: 1.0,
+    });
 
     const topMesh = new THREE.Mesh(topGeo, topMat);
     const bottomMesh = new THREE.Mesh(bottomGeo, bottomMat);
@@ -582,8 +556,8 @@ export default function HeroScene3D({
       new THREE.LineSegments(bottomEdgesGeo, bottomEdgesMat)
     );
 
-    // Ambient floating dust particles
-    const ambientCount = isMobile ? 75 : 220;
+    // Restrained ambient dust particles (cut from 220/75 -> 72/32)
+    const ambientCount = isMobile ? 32 : 72;
     const ambPositions = new Float32Array(ambientCount * 3);
     const ambColors = new Float32Array(ambientCount * 3);
     const ambSizes = new Float32Array(ambientCount);
@@ -605,9 +579,9 @@ export default function HeroScene3D({
       ambColors[i * 3 + 0] = c.r;
       ambColors[i * 3 + 1] = c.g;
       ambColors[i * 3 + 2] = c.b;
-      ambSizes[i] = 0.8 + Math.random() * 2.1;
-      ambAlphas[i] = 0.16 + Math.random() * 0.48;
-      ambSpeeds[i] = 0.18 + Math.random() * 0.42;
+      ambSizes[i] = 0.7 + Math.random() * 1.4;
+      ambAlphas[i] = 0.08 + Math.random() * 0.2;
+      ambSpeeds[i] = 0.14 + Math.random() * 0.32;
       ambPhases[i] = Math.random() * Math.PI * 2;
     }
 
@@ -720,6 +694,9 @@ export default function HeroScene3D({
     let cachedW = 1;
     let cachedH = 1;
     let cachedRect: DOMRect | null = null;
+    let cachedScrollY = window.scrollY;
+    let smoothScrollVel = 0;
+    let lastScrollYSample = window.scrollY;
     let inViewport = true;
     let tabVisible = !document.hidden;
     let currentDpr = dpr;
@@ -732,6 +709,7 @@ export default function HeroScene3D({
     const zPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     const hitPoint = new THREE.Vector3();
 
+    let layoutScrollY = window.scrollY;
     const updateLayout = () => {
       cachedW = Math.max(1, container.clientWidth);
       cachedH = Math.max(1, container.clientHeight);
@@ -740,6 +718,7 @@ export default function HeroScene3D({
       renderer.setSize(cachedW, cachedH, false);
       backdropMat.uniforms.uAspect.value = cachedW / cachedH;
       cachedRect = renderer.domElement.getBoundingClientRect();
+      layoutScrollY = window.scrollY;
       if (cachedW >= 1024) {
         logoAnchor.position.set(2.15, 0.08, 0.15);
         logoAnchor.scale.setScalar(1.02);
@@ -754,13 +733,14 @@ export default function HeroScene3D({
 
     const projectPointerToWorld = (clientX: number, clientY: number) => {
       const rect = cachedRect ?? renderer.domElement.getBoundingClientRect();
+      const shiftedTop = rect.top - (cachedScrollY - layoutScrollY);
       ndcVec.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      ndcVec.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      ndcVec.y = -((clientY - shiftedTop) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(ndcVec, camera);
       raycaster.ray.intersectPlane(zPlane, hitPoint);
       return {
         uvX: (clientX - rect.left) / Math.max(1, rect.width),
-        uvY: 1 - (clientY - rect.top) / Math.max(1, rect.height),
+        uvY: 1 - (clientY - shiftedTop) / Math.max(1, rect.height),
         x: hitPoint.x,
         y: hitPoint.y,
       };
@@ -825,7 +805,11 @@ export default function HeroScene3D({
         shockAge += dt;
       }
 
-      const scrollFactor = Math.min(1, Math.max(0, window.scrollY / Math.max(1, window.innerHeight)));
+      const scrollFactor = Math.min(1, Math.max(0, cachedScrollY / Math.max(1, cachedH)));
+      const rawScrollVel = (cachedScrollY - lastScrollYSample) / Math.max(0.016, dt);
+      lastScrollYSample = cachedScrollY;
+      const clampedVel = Math.max(-2400, Math.min(2400, rawScrollVel)) / 2400;
+      smoothScrollVel += (clampedVel - smoothScrollVel) * Math.min(1, dt * 6.5);
       smoothHoverX += (hoverNdcX - smoothHoverX) * Math.min(1, dt * 5.2);
       smoothHoverY += (hoverNdcY - smoothHoverY) * Math.min(1, dt * 5.2);
 
@@ -854,12 +838,15 @@ export default function HeroScene3D({
         floatY -
         scrollFactor * 0.45;
 
-      // Subtle continuous breath + hover tilt layered on top of user drag rotation
+      // Subtle continuous breath + hover tilt + damped scroll-velocity impulse layered on top of user drag rotation
       const breathY = animate && !prefersReducedRef.current ? Math.sin(elapsedTime * 0.55) * 0.08 : 0;
       const breathX = animate && !prefersReducedRef.current ? Math.cos(elapsedTime * 0.42) * 0.04 : 0;
+      const velTilt = animate && !prefersReducedRef.current ? smoothScrollVel * 0.085 : 0;
       logoSpin.rotation.y = rotY + breathY + smoothHoverX * 0.22 + scrollFactor * 0.38;
-      logoSpin.rotation.x = rotX + breathX - smoothHoverY * 0.16;
-      logoSpin.rotation.z = animate && !prefersReducedRef.current ? Math.sin(elapsedTime * 0.48) * 0.025 : 0;
+      logoSpin.rotation.x = rotX + breathX - smoothHoverY * 0.16 + velTilt;
+      logoSpin.rotation.z =
+        (animate && !prefersReducedRef.current ? Math.sin(elapsedTime * 0.48) * 0.025 : 0) -
+        velTilt * 0.32;
 
       // Update logo shader uniforms
       topRimMat.uniforms.uTime.value = elapsedTime;
@@ -1006,6 +993,7 @@ export default function HeroScene3D({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!inViewport && !isPointerDown) return;
       const rect = cachedRect ?? renderer.domElement.getBoundingClientRect();
       hoverNdcX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       hoverNdcY = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -1060,7 +1048,7 @@ export default function HeroScene3D({
 
     const canvasEl = renderer.domElement;
     const onScrollCache = () => {
-      cachedRect = canvasEl.getBoundingClientRect();
+      cachedScrollY = window.scrollY;
     };
     const onVisibilityChange = () => {
       tabVisible = !document.hidden;

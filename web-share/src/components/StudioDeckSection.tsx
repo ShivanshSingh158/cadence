@@ -23,15 +23,11 @@ type StudioTabId = 'player' | 'video' | 'lyrics' | 'library' | 'recents' | 'stat
 interface StudioMode {
   id: StudioTabId;
   label: string;
-  eyebrow: string;
   headline: string;
   description: string;
   facts: readonly [string, string, string];
   screenshot: string;
   alt: string;
-  glowA: string;
-  glowB: string;
-  accent: string;
   Icon: typeof Play;
 }
 
@@ -41,7 +37,6 @@ const STUDIO_MODES: readonly StudioMode[] = [
   {
     id: 'player',
     label: 'Player',
-    eyebrow: 'Now playing',
     headline: 'Full-bleed playback.',
     description:
       'Switch between audio and video in one tap, with ad-free streaming and smooth queue control.',
@@ -52,18 +47,14 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/now-playing.webp',
     alt: 'Cadence Music Now Playing screen',
-    glowA: 'rgba(168, 85, 247, 0.34)',
-    glowB: 'rgba(30, 215, 96, 0.24)',
-    accent: '#c084fc',
     Icon: Play,
   },
   {
     id: 'video',
     label: 'Video',
-    eyebrow: 'Podcast video',
     headline: 'Watch podcasts your way.',
     description:
-      'Flip seamlessly between audio and video with exact resume timestamps and mini-window support.',
+      'Switch in one tap. Your timestamp stays locked, with a single audio track and mini-window support.',
     facts: [
       'Edge gestures for brightness & volume',
       'Per-episode playback speed memory',
@@ -71,15 +62,11 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/podcast-video.webp',
     alt: 'Cadence Music podcast video player screen',
-    glowA: 'rgba(30, 215, 96, 0.30)',
-    glowB: 'rgba(228, 90, 37, 0.22)',
-    accent: '#1ed760',
     Icon: TvMinimalPlay,
   },
   {
     id: 'lyrics',
     label: 'Lyrics',
-    eyebrow: 'Live lyrics',
     headline: 'Lyrics that stay in sync.',
     description:
       'Line-by-line timing synced straight from live providers so every verse stays easy to follow.',
@@ -90,15 +77,11 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/lyrics.webp',
     alt: 'Cadence Music synced lyrics screen',
-    glowA: 'rgba(192, 132, 252, 0.32)',
-    glowB: 'rgba(30, 215, 96, 0.22)',
-    accent: '#c084fc',
     Icon: Mic2,
   },
   {
     id: 'library',
     label: 'Library',
-    eyebrow: 'Your library',
     headline: 'Everything stays put.',
     description:
       'Spotify playlists, YouTube Music sync, saved episodes, and offline cache live under one roof.',
@@ -109,15 +92,11 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/library.webp',
     alt: 'Cadence Music Library screen',
-    glowA: 'rgba(215, 30, 143, 0.28)',
-    glowB: 'rgba(168, 85, 247, 0.26)',
-    accent: '#f472b6',
     Icon: Library,
   },
   {
     id: 'recents',
     label: 'Recents',
-    eyebrow: 'History',
     headline: 'Pick up where you stopped.',
     description:
       'Songs, playlists, and podcast episodes grouped cleanly by day with real cover artwork.',
@@ -128,15 +107,11 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/recents.webp',
     alt: 'Cadence Music Recents history screen',
-    glowA: 'rgba(56, 189, 248, 0.26)',
-    glowB: 'rgba(30, 215, 96, 0.24)',
-    accent: '#38bdf8',
     Icon: History,
   },
   {
     id: 'stats',
     label: 'Stats',
-    eyebrow: 'Privacy first',
     headline: 'On-device listening insights.',
     description:
       'See what you actually play — computed locally on your phone with zero ads or tracking SDKs.',
@@ -147,9 +122,6 @@ const STUDIO_MODES: readonly StudioMode[] = [
     ],
     screenshot: '/screenshots/stats.webp',
     alt: 'Cadence Music listening stats screen',
-    glowA: 'rgba(30, 215, 96, 0.30)',
-    glowB: 'rgba(99, 102, 241, 0.28)',
-    accent: '#1ed760',
     Icon: BarChart3,
   },
 ];
@@ -173,25 +145,47 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [offlineActive, setOfflineActive] = useState(true);
+  const [scrubSec, setScrubSec] = useState(0);
 
   const active = STUDIO_MODES[activeIndex];
   const canAutoAdvance = globalPlaying && !prefersReduced && !hovered && !focused;
 
-  // Preload all 6 real screenshots once so tab switches never flicker.
+  // Defer preloading the 6 screenshots until the section nears the viewport (never competes with hero LCP).
   useEffect(() => {
-    STUDIO_MODES.forEach((mode) => {
-      const img = new Image();
-      img.src = mode.screenshot;
-    });
+    const el = stageRef.current;
+    if (!el || !('IntersectionObserver' in window)) return;
+    let loaded = false;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (!loaded && entries[0]?.isIntersecting) {
+          loaded = true;
+          STUDIO_MODES.forEach((mode) => {
+            const img = new Image();
+            img.src = mode.screenshot;
+          });
+          obs.disconnect();
+        }
+      },
+      { rootMargin: '420px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
   }, []);
 
   useEffect(() => {
+    setScrubSec(0);
     if (!canAutoAdvance) return;
+    const interval = window.setInterval(() => {
+      setScrubSec((s) => Math.min(6, s + 1));
+    }, 1000);
     const timer = window.setTimeout(() => {
       setDirection(1);
       setActiveIndex((idx) => (idx + 1) % STUDIO_MODES.length);
     }, AUTO_ADVANCE_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(timer);
+    };
   }, [activeIndex, canAutoAdvance]);
 
   const selectIndex = (nextIdx: number) => {
@@ -282,7 +276,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
           <button
             type="button"
             onClick={() => selectById('library')}
-            className="group inline-flex min-h-[46px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.2)] bg-[#171521]/90 px-6 text-[14.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#38bdf8]/45 hover:bg-[#1f1c2b]"
+            className="group tactile-press inline-flex min-h-[46px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.2)] bg-[#171521]/90 px-6 text-[14.5px] font-semibold text-[#ffffff] transition-colors hover:border-[#c084fc]/45 hover:bg-[#1f1c2b]"
           >
             <span>Explore library</span>
             <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -315,14 +309,12 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
       id="studio-deck"
       className="scroll-mt-24 mx-auto w-full max-w-[1160px] px-5 py-16 sm:px-6 sm:py-24"
     >
-      {/* Clean section heading (no kicker) */}
+      {/* Clean section heading */}
       <div className="mx-auto mb-10 max-w-[640px] text-center">
-        <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#ffffff]">
+        <h2 className="text-[clamp(30px,4.8vw,50px)] font-extrabold leading-[1.05] tracking-[-0.038em] text-[#ffffff]">
           <MaskReveal
             inView
-            lines={[
-              { text: 'Explore the Android app' },
-            ]}
+            lines={[{ text: 'Explore the Android app' }]}
           />
         </h2>
         <BlurFade delay={0.08}>
@@ -338,7 +330,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
           <div
             role="tablist"
             aria-label="Cadence Music real screens"
-            className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="isolate inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[rgba(196,181,253,0.14)] bg-[#111018] p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {STUDIO_MODES.map((item, idx) => {
               const isActive = idx === activeIndex;
@@ -366,9 +358,9 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
                       transition={
                         prefersReduced
                           ? { duration: 0 }
-                          : { type: 'spring', stiffness: 380, damping: 32 }
+                          : { type: 'spring', stiffness: 380, damping: 32, mass: 0.9 }
                       }
-                      className="absolute inset-0 -z-10 rounded-full border border-[rgba(255,255,255,0.16)] bg-[#1d1a2a]"
+                      className="absolute inset-0 -z-10 rounded-full border border-[rgba(196,181,253,0.22)] bg-[#1d1a2a]"
                     />
                   )}
                   <TabIcon
@@ -398,7 +390,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
         </div>
       </BlurFade>
 
-      {/* Unified Split Showcase Stage */}
+      {/* Original boxed Split Showcase Stage */}
       <BlurFade delay={0.14}>
         <div
           ref={stageRef}
@@ -429,10 +421,10 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
                     ? { opacity: 0 }
                     : { opacity: 0, x: direction * -14 }
                 }
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
                 className="flex flex-col items-start"
               >
-                <h3 className="text-[clamp(28px,3.8vw,42px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#ffffff]">
+                <h3 className="text-[clamp(28px,3.8vw,42px)] font-extrabold leading-[1.07] tracking-[-0.035em] text-[#ffffff]">
                   {active.headline}
                 </h3>
 
@@ -461,7 +453,7 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
               </motion.div>
             </AnimatePresence>
 
-            {/* Right column: real Cadence Android screenshot inside scroll-linked tilted phone */}
+            {/* Right column: real Cadence Android screenshot with clip-path wipe + studio scrub rail */}
             <motion.div
               style={
                 prefersReduced
@@ -470,18 +462,12 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
               }
               className="flex flex-col items-center justify-center"
             >
-              <TiltCard maxDeg={7} className="relative">
-                <motion.div
-                  animate={
-                    globalPlaying && !prefersReduced && !hovered
-                      ? { y: [0, -6, 0] }
-                      : { y: 0 }
-                  }
-                  transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}
-                  className="relative w-[248px] rounded-[34px] border border-[rgba(255,255,255,0.2)] bg-[#09080e] p-[8px] sm:w-[272px] sm:rounded-[38px]"
+              <TiltCard maxDeg={6} className="relative">
+                <div
+                  className="relative w-[248px] rounded-[34px] border border-[rgba(196,181,253,0.18)] bg-[#09080e] p-[8px] sm:w-[272px] sm:rounded-[38px]"
                   style={{
                     boxShadow:
-                      '0 28px 68px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255,255,255,0.22)',
+                      '0 28px 68px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255,255,255,0.18)',
                   }}
                 >
                   <div className="relative aspect-[9/19.5] w-full overflow-hidden rounded-[26px] bg-[#09080e] sm:rounded-[30px]">
@@ -490,29 +476,76 @@ export function StudioDeckSection({ release, onNavigate }: StudioDeckSectionProp
                         key={active.id}
                         src={active.screenshot}
                         alt={active.alt}
+                        decoding="async"
                         custom={direction}
                         initial={
                           prefersReduced
                             ? { opacity: 1 }
-                            : { opacity: 0, x: direction * 20, scale: 0.97, filter: 'blur(3px)' }
+                            : {
+                                clipPath:
+                                  direction >= 0
+                                    ? 'inset(0 100% 0 0)'
+                                    : 'inset(0 0 0 100%)',
+                                scale: 1.02,
+                              }
                         }
-                        animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
+                        animate={{ clipPath: 'inset(0 0% 0 0%)', scale: 1 }}
                         exit={
                           prefersReduced
                             ? { opacity: 0 }
-                            : { opacity: 0, x: direction * -16, scale: 0.97, filter: 'blur(3px)' }
+                            : { opacity: 0, scale: 0.99 }
                         }
                         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                         className="h-full w-full object-cover object-top"
                       />
                     </AnimatePresence>
                   </div>
-                </motion.div>
+                </div>
               </TiltCard>
 
-              <p className="mt-5 text-[12px] font-medium text-[#9b96ad] tabular-slashed">
-                Real Android app · v{release.latestVersionName}
-              </p>
+              {/* Minimalist studio transport scrub footer */}
+              <div className="mt-5 flex w-[248px] flex-col gap-2 sm:w-[272px]">
+                <div className="relative h-[2px] w-full overflow-hidden rounded-full bg-white/[0.12]">
+                  {canAutoAdvance ? (
+                    <motion.span
+                      key={`scrub-${active.id}-${activeIndex}`}
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: AUTO_ADVANCE_MS / 1000, ease: 'linear' }}
+                      className="block h-full w-full origin-left bg-[#1ed760]"
+                    />
+                  ) : (
+                    <span className="block h-full w-full origin-left scale-x-100 bg-[#c084fc]/50" />
+                  )}
+                </div>
+                <div className="flex items-center justify-between font-mono-meta text-[11px] text-[#9b96ad]">
+                  <span className="inline-flex items-center gap-2">
+                    <span aria-hidden="true" className="inline-flex h-2.5 items-end gap-[2px]">
+                      {[0.45, 0.9, 0.65, 1, 0.5].map((h, i) => (
+                        <motion.span
+                          key={i}
+                          animate={
+                            canAutoAdvance
+                              ? { scaleY: [h * 0.4, h, h * 0.55] }
+                              : { scaleY: h * 0.45 }
+                          }
+                          transition={{
+                            duration: 0.9 + i * 0.14,
+                            repeat: canAutoAdvance ? Infinity : 0,
+                            repeatType: 'mirror',
+                            ease: 'easeInOut',
+                          }}
+                          className="h-full w-[1.5px] origin-bottom rounded-full bg-[#1ed760]"
+                        />
+                      ))}
+                    </span>
+                    <span>v{release.latestVersionName}</span>
+                  </span>
+                  <span>
+                    {canAutoAdvance ? `00:0${Math.min(scrubSec, 6)}` : 'PAUSED'} / 00:06
+                  </span>
+                </div>
+              </div>
             </motion.div>
           </div>
         </div>

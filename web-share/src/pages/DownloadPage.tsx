@@ -35,8 +35,8 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
       <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-[1.05fr_0.95fr]">
         <div>
           <BlurFade delay={0}>
-            <div className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#c084fc] tabular-slashed">
-              <ShieldCheck size={17} strokeWidth={2.2} className="text-[#1ed760]" aria-hidden="true" />
+            <div className="font-mono-meta inline-flex items-center gap-2 text-[12px] font-semibold uppercase text-[#c084fc]">
+              <ShieldCheck size={16} strokeWidth={2.2} className="text-[#1ed760]" aria-hidden="true" />
               <span>
                 Signed Android release · v{release.latestVersionName}
               </span>
@@ -52,12 +52,12 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
           </h1>
 
           <BlurFade delay={0.06}>
-            <p className="mt-4 max-w-[520px] text-[17px] leading-[1.58] text-[#b3b3b3]">
+            <p className="mt-4 max-w-[56ch] text-[17px] leading-[1.6] text-[#c4c0d2]">
               {release.message}
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-[14px] font-medium text-[#b3b3b3] tabular-slashed">
-              <span>Version {release.latestVersionName} ({release.latestVersionCode})</span>
+            <div className="font-mono-meta mt-4 flex flex-wrap items-center gap-2 text-[12.5px] uppercase text-[#9b96ad]">
+              <span>v{release.latestVersionName} · BUILD {release.latestVersionCode}</span>
               <span aria-hidden="true">·</span>
               <span>{release.sizeMb} MB</span>
               {dateLabel && (
@@ -72,20 +72,31 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
               <MagneticButton>
                 <a
                   href="/download?direct=1"
-                  className="sheen-pill inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
+                  className="sheen-pill tactile-press inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105"
                 >
-                  <Download size={18} strokeWidth={2.2} aria-hidden="true" />
-                  <span>Download APK</span>
+                  <Download size={18} strokeWidth={2.2} className="-translate-y-[1px]" aria-hidden="true" />
+                  <span>Download arm64 APK</span>
                 </a>
               </MagneticButton>
               <a
                 href={OPEN_APP_INTENT}
-                className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.18)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
+                className="tactile-press inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(196,181,253,0.2)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
               >
                 <span>Open installed app</span>
                 <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
               </a>
             </div>
+            <p className="mt-4 max-w-[54ch] text-[13px] leading-[1.55] text-[#9b96ad]">
+              Current build targets <strong className="text-[#c4c0d2]">arm64-v8a</strong> (most Android phones made after 2018). Already installed? The in-app updater fetches a small delta patch (~9 MB) instead of the full {release.sizeMb} MB APK. Also trackable via{' '}
+              <a
+                href="https://github.com/ShivanshSingh158/cadence"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#1ed760] hover:text-[#ffffff]"
+              >
+                Obtainium
+              </a>.
+            </p>
           </BlurFade>
 
           {/* Scannable desktop-to-phone APK QR handoff */}
@@ -153,9 +164,9 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
               </ul>
 
               {release.sha256 && (
-                <div className="mt-7 border-t border-[rgba(255,255,255,0.12)] pt-6">
+                <div className="mt-7 border-t border-[rgba(196,181,253,0.12)] pt-6">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[13px] font-semibold text-[#ffffff]">
+                    <span className="font-mono-meta text-[11.5px] font-semibold uppercase text-[#c4c0d2]">
                       SHA-256 checksum
                     </span>
                     <AnimatedCopyButton
@@ -164,9 +175,11 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
                       onAnnounce={onAnnounce}
                     />
                   </div>
-                  <code className="mt-2.5 block text-[12px] leading-[1.6] text-[#b3b3b3]">
-                    {release.sha256}
-                  </code>
+                  <div className="mt-2.5 overflow-x-auto rounded-[14px] border border-[rgba(196,181,253,0.12)] bg-[#0c0b12] px-3.5 py-2.5">
+                    <code className="block break-all text-[12px] leading-[1.6] text-[#c4c0d2]">
+                      {release.sha256}
+                    </code>
+                  </div>
                 </div>
               )}
 

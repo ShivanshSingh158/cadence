@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cadence Music widget accent tokens (Light) -->
+    <color name="widget_primary_container">#3D5AFE</color>
+    <color name="widget_on_primary_container">#FFFFFF</color>
+    <color name="widget_tertiary_container">#E6EBFF</color>
+    <color name="widget_on_tertiary_container">#172357</color>
+    <color name="widget_play_button_low_bg">@color/widget_primary_container</color>
+    <color name="widget_play_button_low_icon">@color/widget_on_primary_container</color>
+    <color name="widget_mic_active_bg">#3D5AFE</color>
+    <color name="widget_mic_pulse_ring">#993D5AFE</color>
+    <color name="widget_mic_pulse_ring_mid">#663D5AFE</color>
+    <color name="widget_mic_pulse_ring_low">#333D5AFE</color>
+    <color name="widget_mic_pulse_ring_fade">#1A3D5AFE</color>
+    <color name="widget_dynamic_accent">#3D5AFE</color>
+</resources>

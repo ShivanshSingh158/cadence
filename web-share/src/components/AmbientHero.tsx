@@ -25,7 +25,7 @@ function HeroStaticFallback() {
             'radial-gradient(ellipse 56% 58% at 26% 36%, rgba(168,85,247,0.28), rgba(91,43,224,0.12) 48%, rgba(9,8,14,0) 78%), radial-gradient(ellipse 46% 50% at 74% 48%, rgba(30,215,96,0.18), rgba(168,85,247,0.06) 52%, rgba(9,8,14,0) 80%)',
         }}
       />
-      <div className="absolute right-[-4%] top-1/2 hidden -translate-y-1/2 opacity-[0.14] lg:block">
+      <div className="absolute right-[-4%] top-1/2 hidden -translate-y-1/2 opacity-[0.12] lg:block">
         <CadenceLogo size={460} variant="rim" />
       </div>
     </div>
@@ -45,17 +45,17 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
     target: sectionRef,
     offset: ['start start', 'end start'],
   });
-  const contentY = useTransform(scrollYProgress, [0, 1], [0, -76]);
-  const contentScale = useTransform(scrollYProgress, [0, 1], [1, 0.93]);
-  const contentOpacity = useTransform(scrollYProgress, [0, 0.78], [1, 0.08]);
+  const contentY = useTransform(scrollYProgress, [0, 0.78], [0, -58]);
+  const contentScale = useTransform(scrollYProgress, [0, 0.78], [1, 0.962]);
+  const contentOpacity = useTransform(scrollYProgress, [0, 0.35, 0.76], [1, 0.9, 0.14]);
 
   const enterProps = (delay: number) =>
     prefersReduced
       ? {}
       : {
-          initial: { opacity: 0, y: 14 },
+          initial: { opacity: 0, y: 12 },
           animate: { opacity: 1, y: 0 },
-          transition: { duration: 0.48, delay, ease: [0.22, 1, 0.36, 1] as const },
+          transition: { duration: 0.48, delay, ease: [0.16, 1, 0.3, 1] as const },
         };
 
   return (
@@ -64,7 +64,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
       ref={sectionRef}
       className="relative flex min-h-[90svh] w-full flex-col justify-center overflow-hidden bg-[#09080e] pt-28 pb-20 sm:min-h-[92svh] sm:pt-24"
     >
-      {/* Interactive 3D Play-Wave logo, bendable sound ribbons & particle burst field */}
+      {/* Interactive 3D Play-Wave logo & calm gunmetal-mint sound ribbons */}
       <div className="absolute inset-0 h-full w-full">
         {webglUnavailable ? (
           <HeroStaticFallback />
@@ -79,10 +79,10 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         )}
       </div>
 
-      {/* Seamless bottom fade into next section */}
+      {/* Seamless bottom fade into #09080e */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-40"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
         style={{
           background:
             'linear-gradient(to bottom, rgba(9,8,14,0) 0%, rgba(9,8,14,0.22) 34%, rgba(9,8,14,0.68) 72%, #09080e 100%)',
@@ -97,24 +97,43 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         }
         className="pointer-events-none relative z-10 mx-auto flex w-full min-w-0 max-w-[1160px] flex-col items-start px-5 sm:px-6"
       >
-        <motion.div {...enterProps(0.04)} className="pointer-events-auto">
+        <motion.div {...enterProps(0.04)} className="pointer-events-auto mb-7 flex items-center gap-3.5">
           <AppLink
             href="/download"
             onNavigate={onNavigate}
-            className="group mb-7 inline-flex whitespace-nowrap items-center gap-2 text-[13.5px] font-medium text-[#b3b3b3] transition-colors hover:text-[#ffffff] tabular-slashed sm:text-[14px]"
+            className="group inline-flex whitespace-nowrap items-center gap-2.5 text-[13px] font-medium text-[#b3b3b3] transition-colors hover:text-[#ffffff] font-mono-meta sm:text-[13.5px]"
           >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full bg-[#1ed760]"
-              aria-hidden="true"
-            />
+            {/* Settling acoustic frequency micro-bars (quiet mastering meter) */}
+            <span aria-hidden="true" className="inline-flex h-3.5 items-end gap-[2px]">
+              {[0.55, 1.0, 0.72, 0.9, 0.42].map((target, idx) => (
+                <motion.span
+                  key={idx}
+                  initial={prefersReduced ? { scaleY: target } : { scaleY: 0.2 }}
+                  animate={{ scaleY: target }}
+                  transition={
+                    prefersReduced
+                      ? { duration: 0 }
+                      : {
+                          type: 'spring',
+                          stiffness: 180,
+                          damping: 22,
+                          delay: 0.12 + idx * 0.055,
+                        }
+                  }
+                  className="h-full w-[2px] origin-bottom rounded-full bg-[#1ed760]"
+                />
+              ))}
+            </span>
             <span>
-              Android <strong className="font-semibold text-[#ffffff]">v{release.latestVersionName}</strong>
-              <span className="mx-1.5" aria-hidden="true">·</span>
+              v<strong className="font-semibold text-[#ffffff]">{release.latestVersionName}</strong>
+              <span className="mx-1.5 opacity-45" aria-hidden="true">·</span>
               {release.sizeMb} MB
+              <span className="mx-1.5 hidden opacity-45 sm:inline" aria-hidden="true">·</span>
+              <span className="hidden sm:inline">ARM64 ANDROID</span>
             </span>
             <ArrowRight
-              size={14}
-              strokeWidth={2.2}
+              size={13}
+              strokeWidth={2}
               className="text-[#1ed760] transition-transform duration-150 group-hover:translate-x-0.5"
               aria-hidden="true"
             />
@@ -124,62 +143,63 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         <h1
           id="main-heading"
           tabIndex={-1}
-          className="w-full max-w-[820px] min-w-0 break-words text-[clamp(42px,7.6vw,88px)] font-extrabold leading-[1.01] tracking-[-0.04em] focus:outline-none"
+          className="w-full max-w-[800px] min-w-0 break-words text-[clamp(44px,6.8vw,88px)] font-extrabold leading-[0.98] tracking-[-0.045em] text-[#ffffff] focus:outline-none"
         >
           <MaskReveal
             delay={0.08}
             lines={[
-              { text: 'Music first.' },
+              { text: 'Music & podcasts.' },
               { text: 'Zero noise.', accent: true },
             ]}
           />
         </h1>
 
         <motion.p
-          {...enterProps(0.22)}
-          className="mt-6 w-full max-w-[520px] min-w-0 break-words text-[clamp(16px,2vw,19px)] leading-[1.58] text-[#c4c0d2]"
+          {...enterProps(0.2)}
+          className="mt-6 w-full max-w-[46ch] min-w-0 break-words text-[clamp(16px,1.5vw,18px)] leading-[1.58] text-white/[0.74]"
         >
-          Ad-free songs, synced lyrics, video podcasts, and your saved playlists — built for Android.
+          A familiar dark Android player for songs, synced lyrics, and video podcasts — built to keep playing on shaky networks, with no ads and open-source GPLv3 code.
         </motion.p>
 
         <motion.div
-          {...enterProps(0.32)}
+          {...enterProps(0.3)}
           className="pointer-events-auto mt-9 flex w-full flex-wrap items-center gap-3.5 sm:w-auto"
         >
           <MagneticButton>
             <a
               href="/download?direct=1"
-              className="sheen-pill inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_14px_34px_rgba(30,215,96,0.34)] active:scale-[0.98]"
+              className="sheen-pill tactile-press inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_14px_34px_rgba(30,215,96,0.3)]"
             >
-              <Download size={18} strokeWidth={2.2} aria-hidden="true" />
-              <span>Download APK</span>
+              <Download size={17} strokeWidth={2.2} className="-translate-y-[1px]" aria-hidden="true" />
+              <span>Download arm64 APK</span>
             </a>
           </MagneticButton>
 
-          <AppLink
-            href="/#studio-deck"
-            onNavigate={onNavigate}
+          <a
+            href="https://github.com/ShivanshSingh158/cadence"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/90 px-7 text-[15px] font-semibold text-[#ffffff] transition-colors hover:border-[rgba(30,215,96,0.45)] hover:bg-[#171521]"
           >
-            See previews
-          </AppLink>
+            View source on GitHub
+          </a>
         </motion.div>
 
         <motion.div
-          {...enterProps(0.42)}
-          className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#b3b3b3] tabular-slashed sm:gap-x-6 sm:text-[13px]"
+          {...enterProps(0.4)}
+          className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#9a9aa6] tabular-slashed sm:gap-x-6 sm:text-[13px]"
         >
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            Android 8.0+
+            Free · GPLv3
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            No ads, ever
+            No ads
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            Offline ready
+            Verified SHA-256
           </span>
         </motion.div>
       </motion.div>
@@ -191,7 +211,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         aria-label={isPlaying ? 'Pause site animations' : 'Play site animations'}
         className="absolute bottom-6 right-5 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/92 text-[#ffffff] transition-colors hover:border-[#1ed760]/50 hover:bg-[#221f30] sm:right-6"
       >
-        {isPlaying ? <Pause size={16} strokeWidth={2} /> : <Play size={16} strokeWidth={2} />}
+        {isPlaying ? <Pause size={15} strokeWidth={2} /> : <Play size={15} strokeWidth={2} />}
       </button>
     </section>
   );

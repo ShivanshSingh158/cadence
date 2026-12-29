@@ -1,0 +1,5 @@
+- Published clean GNU GPLv3 corresponding source, CREDITS.md, PRIVACY_POLICY.md, SECURITY.md, and in-app Open Source Licenses
+- Switched crash/error reporting to strictly opt-in (OFF by default, crash-only) with a one-time consent dialog
+- Removed Spotify and inherited celebrity/IP launcher icon aliases with safe automatic migration to Cadence Music
+- Removed dead play-services-cronet dependency from the foss flavor
+- Hardened cipher/SABR WebViews, update download host verification, and companion web-share backend

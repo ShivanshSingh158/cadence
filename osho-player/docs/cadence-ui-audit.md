@@ -313,525 +313,525 @@ These walkthroughs have not been executed. Use a disposable account and test dat
 
 The first redesign milestone is a vertical slice through **Home → Search → Library → Now Playing**. Use the same item in all four views and compare its artwork mask, title, play action, saved/download status, bookmark time and Back behavior. This gives the team one repeatable check before it rolls the changes out to every shelf and screen.
 
-[Home 3560]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3560>
-[Design kit 2569]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2569>
-[Search 1126]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1126>
-[Search 2641]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2641>
-[Playlist 632]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:632>
-[Player UI 2761]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2761>
-[Design kit 3014]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3014>
-[Design kit 3176]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3176>
-[Search 1855]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1855>
-[Search 1540]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1540>
-[Library 2991]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2991>
-[Library 3021]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3021>
-[Home 1265]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1265>
-[Home 1288]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1288>
-[Search 2301]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2301>
-[Design kit 662]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:662>
-[Design kit 2762]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2762>
-[Home 1428]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1428>
-[Search 1128]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1128>
-[Search 1216]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1216>
-[Player UI 539]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:539>
-[Playback 3109]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:3109>
-[Playlist 994]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:994>
-[App 600]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:600>
-[App 670]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:670>
-[App 692]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:692>
-[App 484]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:484>
-[App 753]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:753>
-[App 1879]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1879>
-[App 1926]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1926>
-[Home 1358]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1358>
-[Search 1741]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1741>
-[Library 711]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:711>
-[Playlist 202]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:202>
-[Mix 144]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:144>
-[App 1392]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1392>
-[Series 572]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:572>
-[App 707]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:707>
-[Theme 47]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:47>
-[Theme 103]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:103>
-[Theme 246]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:246>
-[Search 451]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:451>
-[App 1908]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1908>
-[Design kit 1466]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1466>
-[Theme 149]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:149>
-[Home 1382]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1382>
-[Search 381]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:381>
-[Library 550]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:550>
-[Design kit 1384]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1384>
-[Search 1174]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1174>
-[Design kit 3005]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3005>
-[Design kit 777]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:777>
-[Library 2896]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2896>
-[Search 1214]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1214>
-[Design kit 2572]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2572>
-[Design kit 2580]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2580>
-[Home 3508]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3508>
-[Design kit 603]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:603>
-[Home 1264]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1264>
-[Search 581]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:581>
-[Design kit 677]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:677>
-[Design kit 2369]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2369>
-[Player UI 1277]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1277>
-[Design kit 1448]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1448>
-[Design kit 2711]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2711>
-[Playlist 318]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:318>
-[Mix 242]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:242>
-[Sharing 267]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:267>
-[Sharing 289]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:289>
-[Design kit 1645]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1645>
-[Design kit 1669]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1669>
-[Design kit 2188]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2188>
-[Series 2413]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2413>
-[Player UI 3485]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3485>
-[Home 2806]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2806>
-[App 391]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:391>
-[App 410]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:410>
-[App 700]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:700>
-[App 774]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:774>
-[Design kit 1917]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1917>
-[Home 505]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:505>
-[Search 1527]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1527>
-[Onboarding 96]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:96>
-[Onboarding 264]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:264>
-[Library 1285]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1285>
-[Playlist 305]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:305>
-[Design kit 1833]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1833>
-[Design kit 1893]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1893>
-[Home 2362]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2362>
-[Series 1279]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1279>
-[Mix 322]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:322>
-[Playlist 628]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:628>
-[View model 2844]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2844>
-[App 1897]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1897>
-[Player UI 2422]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2422>
-[Player UI 2774]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2774>
-[Player UI 5402]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5402>
-[Account 738]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:738>
-[Home 1194]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1194>
-[Library 575]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:575>
-[Design kit 2102]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2102>
-[View model 1658]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1658>
-[Search 335]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:335>
-[Search 2026]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2026>
-[Library 728]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:728>
-[Design kit 1764]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1764>
-[Home 3040]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3040>
-[Player UI 2433]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2433>
-[Home 1426]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1426>
-[Home 1437]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1437>
-[Home 3554]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3554>
-[Home 1059]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1059>
-[Home 2284]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2284>
-[Home 1209]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1209>
-[Home 1263]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1263>
-[Home 1286]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1286>
-[Home 3249]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3249>
-[Home 1870]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1870>
-[Home 1874]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1874>
-[Home 1894]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1894>
-[Home 1900]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1900>
-[Home 2586]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2586>
-[Home 2737]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2737>
-[Home 1449]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1449>
-[Home 1510]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1510>
-[Home 1544]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1544>
-[Home 1707]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1707>
-[Home 2214]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2214>
-[Home 2578]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2578>
-[Home 2594]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2594>
-[Home 2702]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2702>
-[Home 2714]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2714>
-[Home 1226]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1226>
-[Home 3494]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3494>
-[Home 3513]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3513>
-[Home 2782]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2782>
-[Home 2961]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2961>
-[Home 1450]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1450>
-[Home 1545]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1545>
-[Home 1709]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1709>
-[Home 2216]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2216>
-[Home 2618]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2618>
-[Home 2440]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2440>
-[Home 2446]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2446>
-[Home 2458]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2458>
-[Home 2479]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2479>
-[Home 2503]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2503>
-[Search 613]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:613>
-[Search 629]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:629>
-[Search 1689]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1689>
-[Search 1694]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1694>
-[Search 1704]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1704>
-[Search 2328]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2328>
-[View model 1881]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1881>
-[View model 1989]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1989>
-[View model 2042]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2042>
-[Search 1108]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1108>
-[View model 1746]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1746>
-[Search 2214]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2214>
-[Player UI 990]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:990>
-[Player UI 1266]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1266>
-[Player UI 1432]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1432>
-[Transcript 73]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:73>
-[View model 2006]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2006>
-[View model 2017]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2017>
-[View model 2041]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2041>
-[Search 2194]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2194>
-[Search 272]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:272>
-[Search 398]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:398>
-[Search 2219]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2219>
-[Search 2354]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2354>
-[App 1088]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1088>
-[Search 2041]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2041>
-[Search 2633]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2633>
-[View model 1818]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1818>
-[Search 1936]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1936>
-[Search 1954]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1954>
-[Search 2626]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2626>
-[Search 2657]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2657>
-[Search 1436]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1436>
-[Search 1451]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1451>
-[Search 1504]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1504>
-[Search 1513]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1513>
-[Search 1794]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1794>
-[Search 2470]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2470>
-[Search 728]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:728>
-[Search 978]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:978>
-[View model 2097]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2097>
-[Search 1626]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1626>
-[Search 1646]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1646>
-[App 587]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:587>
-[Home 433]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:433>
-[Home 2257]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2257>
-[Home 2399]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2399>
-[Library 168]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:168>
-[Library 375]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:375>
-[Library 394]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:394>
-[Library 420]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:420>
-[Library 488]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:488>
-[Library 637]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:637>
-[Library 879]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:879>
-[Library 1068]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1068>
-[Library 741]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:741>
-[Library 752]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:752>
-[Library 778]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:778>
-[Library 915]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:915>
-[Library 1057]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1057>
-[Library 1382]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1382>
-[Library 1539]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1539>
-[Library 496]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:496>
-[Library 541]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:541>
-[Library 1392]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1392>
-[Library 2135]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2135>
-[Library 1510]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1510>
-[Library 1943]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1943>
-[Library 2324]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2324>
-[Series 2488]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2488>
-[Playlist 1033]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:1033>
-[View model 3263]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3263>
-[Library 284]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:284>
-[Library 818]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:818>
-[Library 1055]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1055>
-[Library 1188]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1188>
-[Library 1543]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1543>
-[Library 2040]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2040>
-[Library 2308]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2308>
-[Library 2187]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2187>
-[Library 2251]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2251>
-[Playlist 840]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:840>
-[Design kit 1504]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1504>
-[Design kit 1527]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1527>
-[Design kit 1554]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1554>
-[Library 2337]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2337>
-[Library 2364]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2364>
-[View model 2644]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2644>
-[View model 2657]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2657>
-[View model 2699]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2699>
-[Library 596]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:596>
-[Library 604]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:604>
-[Library 669]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:669>
-[Library 1693]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1693>
-[Library 1950]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1950>
-[Library 3409]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3409>
-[Library 3421]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3421>
-[Sharing 185]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:185>
-[Sharing 206]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:206>
-[Video 1500]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1500>
-[Video 1526]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1526>
-[Library 495]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:495>
-[Library 1284]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1284>
-[Library 1293]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1293>
-[Library 1305]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1305>
-[App 1302]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1302>
-[Library 366]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:366>
-[Library 372]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:372>
-[Library 992]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:992>
-[Library 1040]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1040>
-[Playlist 166]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:166>
-[Playlist 501]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:501>
-[Playlist 640]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:640>
-[App 1563]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1563>
-[View model 3389]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3389>
-[Playlist 403]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:403>
-[Playlist 564]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:564>
-[Playlist 578]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:578>
-[App 1568]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1568>
-[View model 3363]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3363>
-[Player UI 4753]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4753>
-[Playlist 150]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:150>
-[Library 757]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:757>
-[App 1239]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1239>
-[App 1484]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1484>
-[View model 3404]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3404>
-[Playback 1572]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:1572>
-[Mix 106]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:106>
-[App 1594]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1594>
-[Playlist 310]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:310>
-[Playlist 327]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:327>
-[Mix 234]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:234>
-[Mix 250]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:250>
-[Mix 274]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:274>
-[Series 459]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:459>
-[Series 1270]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1270>
-[Series 1445]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1445>
-[Series 1518]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1518>
-[Series 1543]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1543>
-[Series 1560]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1560>
-[Series 1687]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1687>
-[Series 1745]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1745>
-[Series 578]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:578>
-[Series 591]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:591>
-[Series 3015]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:3015>
-[Series 2401]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2401>
-[Series 2419]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2419>
-[View model 2762]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2762>
-[Series 2290]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2290>
-[Series 2294]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2294>
-[Series 2297]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2297>
-[Track picker 71]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:71>
-[Track picker 80]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:80>
-[Track picker 93]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:93>
-[Track picker 137]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:137>
-[Track picker 167]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:167>
-[Track picker 205]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:205>
-[Playlist 557]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:557>
-[Playlist 616]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:616>
-[Playlist 1020]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:1020>
-[View model 3352]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3352>
-[Series 616]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:616>
-[Series 623]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:623>
-[Series 793]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:793>
-[Playlist 236]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:236>
-[Mix 176]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:176>
-[Library 2490]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2490>
-[Playback 2227]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:2227>
-[Player UI 2488]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2488>
-[Video 237]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:237>
-[Video 625]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:625>
-[Video 1080]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1080>
-[Widget 161]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:161>
-[App 216]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:216>
-[Design kit 423]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:423>
-[Design kit 434]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:434>
-[Player UI 753]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:753>
-[Player UI 2441]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2441>
-[Player UI 2760]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2760>
-[Player UI 5769]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5769>
-[Player UI 4312]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4312>
-[Player UI 4343]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4343>
-[App 1767]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1767>
-[App 1308]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1308>
-[App 1768]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1768>
-[Player UI 3430]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3430>
-[View model 2826]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2826>
-[Player UI 999]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:999>
-[Player UI 1078]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1078>
-[Video 385]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:385>
-[Video 525]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:525>
-[Video 583]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:583>
-[Video 726]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:726>
-[App 1729]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1729>
-[Video 1009]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1009>
-[App 225]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:225>
-[App 361]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:361>
-[App 367]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:367>
-[Player UI 1661]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1661>
-[Player UI 3448]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3448>
-[Player UI 2241]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2241>
-[Player UI 3493]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3493>
-[Player UI 4381]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4381>
-[Player UI 5599]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5599>
-[Player UI 4355]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4355>
-[Player UI 4394]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4394>
-[Player UI 4499]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4499>
-[Player UI 4513]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4513>
-[Player UI 2068]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2068>
-[Player UI 2106]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2106>
-[Player UI 3706]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3706>
-[Player UI 567]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:567>
-[Player UI 592]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:592>
-[Player UI 727]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:727>
-[Player UI 1034]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1034>
-[Video 231]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:231>
-[Video 262]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:262>
-[Video 273]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:273>
-[Player UI 2502]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2502>
-[Player UI 3658]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3658>
-[Player UI 3716]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3716>
-[Player UI 3725]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3725>
-[Player UI 3803]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3803>
-[Player UI 3830]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3830>
-[Player UI 3986]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3986>
-[Transcript 137]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:137>
-[Transcript 302]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:302>
-[Transcript 316]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:316>
-[Transcript 345]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:345>
-[Transcript 421]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:421>
-[App 1727]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1727>
-[Player UI 897]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:897>
-[Player UI 3636]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3636>
-[App 1780]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1780>
-[View model 4215]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:4215>
-[Player UI 1620]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1620>
-[Player UI 1785]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1785>
-[Player UI 1803]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1803>
-[Video 1098]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1098>
-[Player UI 5414]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5414>
-[Player UI 5635]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5635>
-[Player UI 5812]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5812>
-[Player UI 5832]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5832>
-[Player UI 5847]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5847>
-[App 399]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:399>
-[Player UI 2661]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2661>
-[Player UI 2685]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2685>
-[Playback 2097]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:2097>
-[Account 1028]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1028>
-[Account 1040]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1040>
-[Account 1052]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1052>
-[App 870]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:870>
-[View model 596]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:596>
-[Account 157]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:157>
-[Account 193]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:193>
-[Account 497]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:497>
-[Account 517]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:517>
-[Account 631]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:631>
-[Account 682]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:682>
-[Account 957]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:957>
-[Onboarding 89]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:89>
-[Onboarding 127]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:127>
-[Onboarding 210]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:210>
-[Onboarding 281]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:281>
-[Onboarding 391]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:391>
-[Account 250]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:250>
-[Account 259]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:259>
-[Account 354]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:354>
-[Account 398]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:398>
-[Sharing 215]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:215>
-[Sharing 264]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:264>
-[Sharing 285]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:285>
-[View model 2999]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2999>
-[Sharing 86]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:86>
-[View model 3006]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3006>
-[Share link 216]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/util/ShareLinkBuilder.kt:216>
-[Sharing 342]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:342>
-[Sharing 299]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:299>
-[Sharing 304]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:304>
-[Quote image 62]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:62>
-[Quote image 81]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:81>
-[Quote image 91]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:91>
-[Library 2340]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2340>
-[Library 2428]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2428>
-[Library 2646]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2646>
-[View model 4553]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:4553>
-[Widget 169]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:169>
-[Widget 202]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:202>
-[Quick Settings 27]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/ResumeTileService.kt:27>
-[Quick Settings 65]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/player/ResumeTileService.kt:65>
-[App 419]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:419>
-[View model 3724]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3724>
-[App 463]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:463>
-[View model 2933]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2933>
-[App 876]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:876>
-[Theme 81]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:81>
-[Theme 113]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:113>
-[Theme 133]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:133>
-[Design kit 2311]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2311>
-[Design kit 2421]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2421>
-[Design kit 2608]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2608>
-[Design kit 1341]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1341>
-[Design kit 2502]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2502>
-[Series 1301]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1301>
-[Home 2301]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2301>
-[Playlist 523]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:523>
-[Design kit 754]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:754>
-[Design kit 2987]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2987>
-[Library 2970]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2970>
-[Playlist 248]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:248>
-[Library 2895]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2895>
-[Design kit 1081]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1081>
-[Design kit 2851]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2851>
-[Design kit 3157]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3157>
-[Design kit 3510]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3510>
-[Search 1117]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1117>
-[Library 2774]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2774>
-[Design kit 1314]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1314>
-[Design kit 2232]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2232>
-[Series 1456]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1456>
-[App 297]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:297>
-[App 551]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:551>
-[App 1873]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1873>
-[Design kit 532]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:532>
-[Home 1373]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1373>
-[Search 372]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:372>
-[Series 603]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:603>
-[Playlist 208]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:208>
-[Mix 150]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:150>
-[Design kit 707]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:707>
-[Home 1875]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1875>
-[Design kit 649]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:649>
-[Series 2856]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2856>
-[Player UI 1267]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1267>
-[Account 806]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:806>
-[Library 3403]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3403>
-[Design kit 1711]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1711>
-[Video 1379]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1379>
-[Search 421]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:421>
-[Library 2055]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2055>
-[Account 446]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:446>
-[Design kit 1776]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1776>
-[App 382]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:382>
-[Design kit 2067]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2067>
-[Player UI 379]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:379>
-[Player UI 525]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:525>
-[Player UI 614]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:614>
-[Player UI 719]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:719>
-[Player UI 1615]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1615>
-[Player UI 2703]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2703>
-[Player UI 4644]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4644>
-[Player UI 4857]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4857>
-[Player UI 1628]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1628>
-[Player UI 3447]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3447>
-[Player UI 3484]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3484>
-[Player UI 5170]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5170>
-[Player UI 3795]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3795>
-[Player UI 4104]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4104>
-[Player UI 4235]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4235>
-[Series 2605]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2605>
-[Video 161]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:161>
-[Video 496]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:496>
-[Video 1005]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1005>
-[Video 1248]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1248>
-[Video 1345]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1345>
-[Series 2440]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2440>
-[Library 1317]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1317>
-[Account 413]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:413>
-[Account 1024]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1024>
-[Onboarding 249]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:249>
-[Sharing 331]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:331>
-[Design kit 334]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:334>
-[Design kit 1582]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1582>
-[Home 2417]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2417>
-[Mix 270]: <C:/Users/perso/Downloads/self/osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:270>
+[Home 3560]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3560>
+[Design kit 2569]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2569>
+[Search 1126]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1126>
+[Search 2641]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2641>
+[Playlist 632]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:632>
+[Player UI 2761]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2761>
+[Design kit 3014]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3014>
+[Design kit 3176]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3176>
+[Search 1855]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1855>
+[Search 1540]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1540>
+[Library 2991]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2991>
+[Library 3021]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3021>
+[Home 1265]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1265>
+[Home 1288]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1288>
+[Search 2301]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2301>
+[Design kit 662]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:662>
+[Design kit 2762]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2762>
+[Home 1428]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1428>
+[Search 1128]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1128>
+[Search 1216]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1216>
+[Player UI 539]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:539>
+[Playback 3109]: <./osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:3109>
+[Playlist 994]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:994>
+[App 600]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:600>
+[App 670]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:670>
+[App 692]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:692>
+[App 484]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:484>
+[App 753]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:753>
+[App 1879]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1879>
+[App 1926]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1926>
+[Home 1358]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1358>
+[Search 1741]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1741>
+[Library 711]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:711>
+[Playlist 202]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:202>
+[Mix 144]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:144>
+[App 1392]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1392>
+[Series 572]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:572>
+[App 707]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:707>
+[Theme 47]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:47>
+[Theme 103]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:103>
+[Theme 246]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:246>
+[Search 451]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:451>
+[App 1908]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1908>
+[Design kit 1466]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1466>
+[Theme 149]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:149>
+[Home 1382]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1382>
+[Search 381]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:381>
+[Library 550]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:550>
+[Design kit 1384]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1384>
+[Search 1174]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1174>
+[Design kit 3005]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3005>
+[Design kit 777]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:777>
+[Library 2896]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2896>
+[Search 1214]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1214>
+[Design kit 2572]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2572>
+[Design kit 2580]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2580>
+[Home 3508]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3508>
+[Design kit 603]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:603>
+[Home 1264]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1264>
+[Search 581]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:581>
+[Design kit 677]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:677>
+[Design kit 2369]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2369>
+[Player UI 1277]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1277>
+[Design kit 1448]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1448>
+[Design kit 2711]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2711>
+[Playlist 318]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:318>
+[Mix 242]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:242>
+[Sharing 267]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:267>
+[Sharing 289]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:289>
+[Design kit 1645]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1645>
+[Design kit 1669]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1669>
+[Design kit 2188]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2188>
+[Series 2413]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2413>
+[Player UI 3485]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3485>
+[Home 2806]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2806>
+[App 391]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:391>
+[App 410]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:410>
+[App 700]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:700>
+[App 774]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:774>
+[Design kit 1917]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1917>
+[Home 505]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:505>
+[Search 1527]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1527>
+[Onboarding 96]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:96>
+[Onboarding 264]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:264>
+[Library 1285]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1285>
+[Playlist 305]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:305>
+[Design kit 1833]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1833>
+[Design kit 1893]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1893>
+[Home 2362]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2362>
+[Series 1279]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1279>
+[Mix 322]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:322>
+[Playlist 628]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:628>
+[View model 2844]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2844>
+[App 1897]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1897>
+[Player UI 2422]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2422>
+[Player UI 2774]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2774>
+[Player UI 5402]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5402>
+[Account 738]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:738>
+[Home 1194]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1194>
+[Library 575]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:575>
+[Design kit 2102]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2102>
+[View model 1658]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1658>
+[Search 335]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:335>
+[Search 2026]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2026>
+[Library 728]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:728>
+[Design kit 1764]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1764>
+[Home 3040]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3040>
+[Player UI 2433]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2433>
+[Home 1426]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1426>
+[Home 1437]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1437>
+[Home 3554]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3554>
+[Home 1059]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1059>
+[Home 2284]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2284>
+[Home 1209]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1209>
+[Home 1263]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1263>
+[Home 1286]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1286>
+[Home 3249]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3249>
+[Home 1870]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1870>
+[Home 1874]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1874>
+[Home 1894]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1894>
+[Home 1900]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1900>
+[Home 2586]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2586>
+[Home 2737]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2737>
+[Home 1449]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1449>
+[Home 1510]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1510>
+[Home 1544]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1544>
+[Home 1707]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1707>
+[Home 2214]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2214>
+[Home 2578]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2578>
+[Home 2594]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2594>
+[Home 2702]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2702>
+[Home 2714]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2714>
+[Home 1226]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1226>
+[Home 3494]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3494>
+[Home 3513]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:3513>
+[Home 2782]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2782>
+[Home 2961]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2961>
+[Home 1450]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1450>
+[Home 1545]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1545>
+[Home 1709]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1709>
+[Home 2216]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2216>
+[Home 2618]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2618>
+[Home 2440]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2440>
+[Home 2446]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2446>
+[Home 2458]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2458>
+[Home 2479]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2479>
+[Home 2503]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2503>
+[Search 613]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:613>
+[Search 629]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:629>
+[Search 1689]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1689>
+[Search 1694]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1694>
+[Search 1704]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1704>
+[Search 2328]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2328>
+[View model 1881]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1881>
+[View model 1989]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1989>
+[View model 2042]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2042>
+[Search 1108]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1108>
+[View model 1746]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1746>
+[Search 2214]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2214>
+[Player UI 990]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:990>
+[Player UI 1266]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1266>
+[Player UI 1432]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1432>
+[Transcript 73]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:73>
+[View model 2006]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2006>
+[View model 2017]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2017>
+[View model 2041]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2041>
+[Search 2194]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2194>
+[Search 272]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:272>
+[Search 398]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:398>
+[Search 2219]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2219>
+[Search 2354]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2354>
+[App 1088]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1088>
+[Search 2041]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2041>
+[Search 2633]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2633>
+[View model 1818]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:1818>
+[Search 1936]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1936>
+[Search 1954]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1954>
+[Search 2626]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2626>
+[Search 2657]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2657>
+[Search 1436]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1436>
+[Search 1451]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1451>
+[Search 1504]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1504>
+[Search 1513]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1513>
+[Search 1794]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1794>
+[Search 2470]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:2470>
+[Search 728]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:728>
+[Search 978]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:978>
+[View model 2097]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2097>
+[Search 1626]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1626>
+[Search 1646]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1646>
+[App 587]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:587>
+[Home 433]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:433>
+[Home 2257]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2257>
+[Home 2399]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2399>
+[Library 168]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:168>
+[Library 375]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:375>
+[Library 394]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:394>
+[Library 420]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:420>
+[Library 488]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:488>
+[Library 637]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:637>
+[Library 879]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:879>
+[Library 1068]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1068>
+[Library 741]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:741>
+[Library 752]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:752>
+[Library 778]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:778>
+[Library 915]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:915>
+[Library 1057]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1057>
+[Library 1382]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1382>
+[Library 1539]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1539>
+[Library 496]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:496>
+[Library 541]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:541>
+[Library 1392]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1392>
+[Library 2135]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2135>
+[Library 1510]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1510>
+[Library 1943]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1943>
+[Library 2324]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2324>
+[Series 2488]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2488>
+[Playlist 1033]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:1033>
+[View model 3263]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3263>
+[Library 284]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:284>
+[Library 818]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:818>
+[Library 1055]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1055>
+[Library 1188]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1188>
+[Library 1543]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1543>
+[Library 2040]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2040>
+[Library 2308]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2308>
+[Library 2187]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2187>
+[Library 2251]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2251>
+[Playlist 840]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:840>
+[Design kit 1504]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1504>
+[Design kit 1527]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1527>
+[Design kit 1554]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1554>
+[Library 2337]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2337>
+[Library 2364]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2364>
+[View model 2644]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2644>
+[View model 2657]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2657>
+[View model 2699]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2699>
+[Library 596]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:596>
+[Library 604]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:604>
+[Library 669]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:669>
+[Library 1693]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1693>
+[Library 1950]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1950>
+[Library 3409]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3409>
+[Library 3421]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3421>
+[Sharing 185]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:185>
+[Sharing 206]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:206>
+[Video 1500]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1500>
+[Video 1526]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1526>
+[Library 495]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:495>
+[Library 1284]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1284>
+[Library 1293]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1293>
+[Library 1305]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1305>
+[App 1302]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1302>
+[Library 366]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:366>
+[Library 372]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:372>
+[Library 992]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:992>
+[Library 1040]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1040>
+[Playlist 166]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:166>
+[Playlist 501]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:501>
+[Playlist 640]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:640>
+[App 1563]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1563>
+[View model 3389]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3389>
+[Playlist 403]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:403>
+[Playlist 564]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:564>
+[Playlist 578]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:578>
+[App 1568]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1568>
+[View model 3363]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3363>
+[Player UI 4753]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4753>
+[Playlist 150]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:150>
+[Library 757]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:757>
+[App 1239]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1239>
+[App 1484]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1484>
+[View model 3404]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3404>
+[Playback 1572]: <./osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:1572>
+[Mix 106]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:106>
+[App 1594]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1594>
+[Playlist 310]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:310>
+[Playlist 327]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:327>
+[Mix 234]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:234>
+[Mix 250]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:250>
+[Mix 274]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:274>
+[Series 459]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:459>
+[Series 1270]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1270>
+[Series 1445]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1445>
+[Series 1518]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1518>
+[Series 1543]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1543>
+[Series 1560]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1560>
+[Series 1687]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1687>
+[Series 1745]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1745>
+[Series 578]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:578>
+[Series 591]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:591>
+[Series 3015]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:3015>
+[Series 2401]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2401>
+[Series 2419]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2419>
+[View model 2762]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2762>
+[Series 2290]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2290>
+[Series 2294]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2294>
+[Series 2297]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2297>
+[Track picker 71]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:71>
+[Track picker 80]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:80>
+[Track picker 93]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:93>
+[Track picker 137]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:137>
+[Track picker 167]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:167>
+[Track picker 205]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/PlaylistAddTracksSheet.kt:205>
+[Playlist 557]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:557>
+[Playlist 616]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:616>
+[Playlist 1020]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:1020>
+[View model 3352]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3352>
+[Series 616]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:616>
+[Series 623]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:623>
+[Series 793]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:793>
+[Playlist 236]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:236>
+[Mix 176]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:176>
+[Library 2490]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2490>
+[Playback 2227]: <./osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:2227>
+[Player UI 2488]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2488>
+[Video 237]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:237>
+[Video 625]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:625>
+[Video 1080]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1080>
+[Widget 161]: <./osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:161>
+[App 216]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:216>
+[Design kit 423]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:423>
+[Design kit 434]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:434>
+[Player UI 753]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:753>
+[Player UI 2441]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2441>
+[Player UI 2760]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2760>
+[Player UI 5769]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5769>
+[Player UI 4312]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4312>
+[Player UI 4343]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4343>
+[App 1767]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1767>
+[App 1308]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1308>
+[App 1768]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1768>
+[Player UI 3430]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3430>
+[View model 2826]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2826>
+[Player UI 999]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:999>
+[Player UI 1078]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1078>
+[Video 385]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:385>
+[Video 525]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:525>
+[Video 583]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:583>
+[Video 726]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:726>
+[App 1729]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1729>
+[Video 1009]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1009>
+[App 225]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:225>
+[App 361]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:361>
+[App 367]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:367>
+[Player UI 1661]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1661>
+[Player UI 3448]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3448>
+[Player UI 2241]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2241>
+[Player UI 3493]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3493>
+[Player UI 4381]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4381>
+[Player UI 5599]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5599>
+[Player UI 4355]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4355>
+[Player UI 4394]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4394>
+[Player UI 4499]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4499>
+[Player UI 4513]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4513>
+[Player UI 2068]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2068>
+[Player UI 2106]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2106>
+[Player UI 3706]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3706>
+[Player UI 567]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:567>
+[Player UI 592]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:592>
+[Player UI 727]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:727>
+[Player UI 1034]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1034>
+[Video 231]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:231>
+[Video 262]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:262>
+[Video 273]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:273>
+[Player UI 2502]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2502>
+[Player UI 3658]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3658>
+[Player UI 3716]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3716>
+[Player UI 3725]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3725>
+[Player UI 3803]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3803>
+[Player UI 3830]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3830>
+[Player UI 3986]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3986>
+[Transcript 137]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:137>
+[Transcript 302]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:302>
+[Transcript 316]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:316>
+[Transcript 345]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:345>
+[Transcript 421]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/SyncedTranscriptView.kt:421>
+[App 1727]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1727>
+[Player UI 897]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:897>
+[Player UI 3636]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3636>
+[App 1780]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1780>
+[View model 4215]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:4215>
+[Player UI 1620]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1620>
+[Player UI 1785]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1785>
+[Player UI 1803]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1803>
+[Video 1098]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1098>
+[Player UI 5414]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5414>
+[Player UI 5635]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5635>
+[Player UI 5812]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5812>
+[Player UI 5832]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5832>
+[Player UI 5847]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5847>
+[App 399]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:399>
+[Player UI 2661]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2661>
+[Player UI 2685]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2685>
+[Playback 2097]: <./osho-player/app/src/main/java/com/oshostream/app/player/PlayerController.kt:2097>
+[Account 1028]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1028>
+[Account 1040]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1040>
+[Account 1052]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1052>
+[App 870]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:870>
+[View model 596]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:596>
+[Account 157]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:157>
+[Account 193]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:193>
+[Account 497]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:497>
+[Account 517]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:517>
+[Account 631]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:631>
+[Account 682]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:682>
+[Account 957]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:957>
+[Onboarding 89]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:89>
+[Onboarding 127]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:127>
+[Onboarding 210]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:210>
+[Onboarding 281]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:281>
+[Onboarding 391]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:391>
+[Account 250]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:250>
+[Account 259]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:259>
+[Account 354]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:354>
+[Account 398]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:398>
+[Sharing 215]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:215>
+[Sharing 264]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:264>
+[Sharing 285]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:285>
+[View model 2999]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2999>
+[Sharing 86]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:86>
+[View model 3006]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3006>
+[Share link 216]: <./osho-player/app/src/main/java/com/oshostream/app/ui/util/ShareLinkBuilder.kt:216>
+[Sharing 342]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:342>
+[Sharing 299]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:299>
+[Sharing 304]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:304>
+[Quote image 62]: <./osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:62>
+[Quote image 81]: <./osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:81>
+[Quote image 91]: <./osho-player/app/src/main/java/com/oshostream/app/ui/util/QuoteCardSharer.kt:91>
+[Library 2340]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2340>
+[Library 2428]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2428>
+[Library 2646]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2646>
+[View model 4553]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:4553>
+[Widget 169]: <./osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:169>
+[Widget 202]: <./osho-player/app/src/main/java/com/oshostream/app/widget/OshoWidgetProvider.kt:202>
+[Quick Settings 27]: <./osho-player/app/src/main/java/com/oshostream/app/player/ResumeTileService.kt:27>
+[Quick Settings 65]: <./osho-player/app/src/main/java/com/oshostream/app/player/ResumeTileService.kt:65>
+[App 419]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:419>
+[View model 3724]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:3724>
+[App 463]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:463>
+[View model 2933]: <./osho-player/app/src/main/java/com/oshostream/app/ui/viewmodel/MainViewModel.kt:2933>
+[App 876]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:876>
+[Theme 81]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:81>
+[Theme 113]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:113>
+[Theme 133]: <./osho-player/app/src/main/java/com/oshostream/app/ui/theme/Theme.kt:133>
+[Design kit 2311]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2311>
+[Design kit 2421]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2421>
+[Design kit 2608]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2608>
+[Design kit 1341]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1341>
+[Design kit 2502]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2502>
+[Series 1301]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1301>
+[Home 2301]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2301>
+[Playlist 523]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:523>
+[Design kit 754]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:754>
+[Design kit 2987]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2987>
+[Library 2970]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2970>
+[Playlist 248]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:248>
+[Library 2895]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2895>
+[Design kit 1081]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1081>
+[Design kit 2851]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2851>
+[Design kit 3157]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3157>
+[Design kit 3510]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:3510>
+[Search 1117]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:1117>
+[Library 2774]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2774>
+[Design kit 1314]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1314>
+[Design kit 2232]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2232>
+[Series 1456]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:1456>
+[App 297]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:297>
+[App 551]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:551>
+[App 1873]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:1873>
+[Design kit 532]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:532>
+[Home 1373]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1373>
+[Search 372]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:372>
+[Series 603]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:603>
+[Playlist 208]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/PlaylistDetailScreen.kt:208>
+[Mix 150]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:150>
+[Design kit 707]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:707>
+[Home 1875]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:1875>
+[Design kit 649]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:649>
+[Series 2856]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2856>
+[Player UI 1267]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1267>
+[Account 806]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:806>
+[Library 3403]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:3403>
+[Design kit 1711]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1711>
+[Video 1379]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1379>
+[Search 421]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SearchScreen.kt:421>
+[Library 2055]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:2055>
+[Account 446]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:446>
+[Design kit 1776]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1776>
+[App 382]: <./osho-player/app/src/main/java/com/oshostream/app/MainActivity.kt:382>
+[Design kit 2067]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:2067>
+[Player UI 379]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:379>
+[Player UI 525]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:525>
+[Player UI 614]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:614>
+[Player UI 719]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:719>
+[Player UI 1615]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1615>
+[Player UI 2703]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:2703>
+[Player UI 4644]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4644>
+[Player UI 4857]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4857>
+[Player UI 1628]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:1628>
+[Player UI 3447]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3447>
+[Player UI 3484]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3484>
+[Player UI 5170]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:5170>
+[Player UI 3795]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:3795>
+[Player UI 4104]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4104>
+[Player UI 4235]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/MiniPlayerAndSheet.kt:4235>
+[Series 2605]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2605>
+[Video 161]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:161>
+[Video 496]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:496>
+[Video 1005]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1005>
+[Video 1248]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1248>
+[Video 1345]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/VideoPlayerSurface.kt:1345>
+[Series 2440]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/SeriesDetailScreen.kt:2440>
+[Library 1317]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/LibraryScreen.kt:1317>
+[Account 413]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:413>
+[Account 1024]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/AuthScreens.kt:1024>
+[Onboarding 249]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/OnboardingScreen.kt:249>
+[Sharing 331]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoShareSheet.kt:331>
+[Design kit 334]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:334>
+[Design kit 1582]: <./osho-player/app/src/main/java/com/oshostream/app/ui/components/OshoDesignKit.kt:1582>
+[Home 2417]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/HomeScreen.kt:2417>
+[Mix 270]: <./osho-player/app/src/main/java/com/oshostream/app/ui/screens/MixDetailScreen.kt:270>

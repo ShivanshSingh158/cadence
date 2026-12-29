@@ -1,0 +1,260 @@
+package echo.music.iad1tya.utils.potoken
+
+import android.webkit.CookieManager
+import echo.music.iad1tya.utils.DevicePerformanceGovernor
+import echo.music.iad1tya.utils.cipher.CipherDeobfuscator
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
+
+class PoTokenGenerator {
+  private val TAG = "PoTokenGenerator"
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  private val webViewSupported by lazy { runCatching { CookieManager.getInstance() }.isSuccess }
+  @Volatile private var webViewBadImpl = false // whether the system has a bad WebView implementation
+
+  private val webPoTokenGenLock = Mutex()
+  private val sessionGeneration = AtomicInteger(0)
+  @Volatile private var webPoTokenSessionId: String? = null
+  @Volatile private var webPoTokenStreamingPot: String? = null
+  @Volatile private var webPoTokenGenerator: PoTokenWebView? = null
+  @Volatile private var idleTeardownJob: Job? = null
+
+  init {
+    DevicePerformanceGovernor.registerTrimListener { trimMemory() }
+  }
+
+  /**
+   * Intentionally lazy: avoids eagerly spinning up a sandboxed Chromium WebView during cold start
+   * before the user actually requests playback of a track requiring a PoToken.
+   */
+  fun initialize() {
+    Timber.tag(TAG).d("PoTokenGenerator deferred (lazy init on first token request)")
+  }
+
+  fun trimMemory() {
+    sessionGeneration.incrementAndGet()
+    idleTeardownJob?.cancel()
+    idleTeardownJob = null
+    scope.launch { invalidateSessionToken() }
+  }
+
+  private fun scheduleIdleTeardown() {
+    idleTeardownJob?.cancel()
+    idleTeardownJob =
+      scope.launch {
+        delay(IDLE_TIMEOUT_MS)
+        Timber.tag(TAG).d("Tearing down idle PoTokenWebView after ${IDLE_TIMEOUT_MS / 1000}s")
+        invalidateSessionToken()
+      }
+  }
+
+  fun close() {
+    idleTeardownJob?.cancel()
+    idleTeardownJob = null
+    scope.cancel()
+  }
+
+  /**
+   * Invalidates the cached BotGuard WebView and session-bound PoToken (for example, right after
+   * YouTube `visitorData` is refreshed) so the next request mints a token matching the new session.
+   */
+  suspend fun invalidateSessionToken() {
+    sessionGeneration.incrementAndGet()
+    val generatorToClose =
+      withTimeoutOrNull(1_000L) {
+        webPoTokenGenLock.withLock {
+          val current = webPoTokenGenerator
+          webPoTokenGenerator = null
+          webPoTokenStreamingPot = null
+          webPoTokenSessionId = null
+          current
+        }
+      }
+    if (generatorToClose != null) {
+      scope.launch(Dispatchers.Main) {
+        runCatching { generatorToClose.close() }
+          .onFailure { Timber.tag(TAG).w(it, "Exception closing invalidated PoTokenWebView") }
+      }
+    } else if (webPoTokenGenLock.isLocked) {
+      // Avoid unlocked mutation racing an active lock holder; schedule serialized teardown.
+      scope.launch {
+        val deferredClose =
+          webPoTokenGenLock.withLock {
+            val current = webPoTokenGenerator
+            webPoTokenGenerator = null
+            webPoTokenStreamingPot = null
+            webPoTokenSessionId = null
+            current
+          }
+        if (deferredClose != null) {
+          withContext(Dispatchers.Main) {
+            runCatching { deferredClose.close() }
+              .onFailure { Timber.tag(TAG).w(it, "Exception closing deferred PoTokenWebView") }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Pure non-blocking suspend entry point (no nested `runBlocking`) so outer coroutine timeouts
+   * cancel cleanly on slow/low-RAM devices when the WebView sandbox renderer hangs or is killed.
+   */
+  suspend fun getWebClientPoToken(videoId: String, sessionId: String): PoTokenResult? {
+    Timber.tag(TAG).d("getWebClientPoToken called: videoId=$videoId, sessionId=$sessionId")
+    if (!webViewSupported || webViewBadImpl) {
+      Timber.tag(TAG)
+        .d("WebView not available: supported=$webViewSupported, badImpl=$webViewBadImpl")
+      return null
+    }
+
+    return try {
+      val result =
+        withTimeoutOrNull(POTOKEN_TIMEOUT_MS) {
+          getWebClientPoToken(videoId, sessionId, forceRecreate = false)
+        }
+      if (result == null) {
+        Timber.tag(TAG)
+          .w("poToken generation timed out after ${POTOKEN_TIMEOUT_MS}ms; scheduling cleanup")
+        scope.launch { invalidateSessionToken() }
+      } else {
+        scheduleIdleTeardown()
+      }
+      result
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Timber.tag(TAG).e(e, "poToken generation exception: ${e.javaClass.simpleName}: ${e.message}")
+      when (e) {
+        is BadWebViewException -> {
+          Timber.tag(TAG).e(e, "Could not obtain poToken because WebView is broken")
+          webViewBadImpl = true
+          null
+        }
+        else -> throw e // includes PoTokenException
+      }
+    }
+  }
+
+  companion object {
+    val shared: PoTokenGenerator by lazy { PoTokenGenerator() }
+    // Non-blocking deadline so callers fail over promptly to non-PoToken clients when WebView hangs.
+    private const val POTOKEN_TIMEOUT_MS = 5_000L
+    private const val IDLE_TIMEOUT_MS = 5L * 60_000L
+  }
+
+  /**
+   * @param forceRecreate whether to force the recreation of [webPoTokenGenerator], to be used in
+   *   case the current [webPoTokenGenerator] threw an error last time
+   *   [PoTokenWebView.generatePoToken] was called
+   */
+  private suspend fun getWebClientPoToken(
+    videoId: String,
+    sessionId: String,
+    forceRecreate: Boolean,
+  ): PoTokenResult {
+    Timber.tag(TAG).d("Web poToken requested: videoId=$videoId, sessionId=$sessionId")
+
+    val (poTokenGenerator, streamingPot, hasBeenRecreated) =
+      webPoTokenGenLock.withLock {
+        val genSnapshot = sessionGeneration.get()
+        val shouldRecreate =
+          forceRecreate ||
+            webPoTokenGenerator == null ||
+            webPoTokenGenerator!!.isExpired ||
+            webPoTokenSessionId != sessionId
+
+        if (shouldRecreate) {
+          Timber.tag(TAG).d("Creating new PoTokenWebView (forceRecreate=$forceRecreate)")
+          val oldGen = webPoTokenGenerator
+          webPoTokenGenerator = null
+          webPoTokenStreamingPot = null
+          webPoTokenSessionId = sessionId
+
+          if (oldGen != null) {
+            withContext(Dispatchers.Main) { oldGen.close() }
+          }
+
+          // create a new webPoTokenGenerator
+          val created = PoTokenWebView.getNewPoTokenGenerator(CipherDeobfuscator.appContext)
+          // The streaming poToken needs to be generated exactly once before generating
+          // any other (player) tokens.
+          val mintedStreamingPot = created.generatePoToken(sessionId)
+          if (sessionGeneration.get() != genSnapshot) {
+            withContext(Dispatchers.Main) { runCatching { created.close() } }
+            throw CancellationException("PoToken session invalidated while initializing")
+          }
+          webPoTokenGenerator = created
+          webPoTokenStreamingPot = mintedStreamingPot
+          Timber.tag(TAG)
+            .d("Streaming poToken generated for sessionId=${sessionId.take(20)}...")
+        }
+
+        Triple(webPoTokenGenerator!!, webPoTokenStreamingPot!!, shouldRecreate)
+      }
+
+    val playerPot =
+      try {
+        poTokenGenerator.generatePoToken(videoId)
+      } catch (ce: CancellationException) {
+        // Never swallow TimeoutCancellationException or coroutine cancellation and retry!
+        throw ce
+      } catch (throwable: Throwable) {
+        if (hasBeenRecreated) {
+          // the poTokenGenerator has just been recreated (and possibly this is already the
+          // second time we try), so there is likely nothing we can do
+          throw throwable
+        } else {
+          // retry, this time recreating the [webPoTokenGenerator] from scratch;
+          // this might happen for example if the app goes in the background and the WebView
+          // content is lost
+          Timber.tag(TAG).e(throwable, "Failed to obtain poToken, retrying")
+          return getWebClientPoToken(videoId = videoId, sessionId = sessionId, forceRecreate = true)
+        }
+      }
+
+    Timber.tag(TAG)
+      .d(
+        "poToken generated successfully: session=${streamingPot.take(20)}..., video=${playerPot.take(20)}...",
+      )
+
+    /*
+     * Content binding, per yt-dlp's `get_webpo_content_binding` and NewPipe's
+     * PoTokenProviderImpl:
+     *   - GVS context (the `pot=` appended to a googlevideo URL) -> bound to the SESSION,
+     *     i.e. dataSyncId when authenticated, visitor_data otherwise.
+     *   - PLAYER context (`serviceIntegrityDimensions` in the /player body) -> bound to the
+     *     video id, with WEB_REMIX special-cased back into the session branch.
+     *
+     * `streamingDataPoToken` is what gets appended as `pot=`, so it must be the SESSION-bound
+     * one. It was `playerPot` (video-id bound), which is the opposite. The device trace shows
+     * the mismatch directly: `playerRequestPoToken` stays identical across different videoIds
+     * within a process (session-bound) while `streamingDataPoToken` changes every call.
+     *
+     * `playerRequestPoToken` is deliberately left as `streamingPot`: MAIN_CLIENT is WEB_REMIX,
+     * which is exactly the client yt-dlp special-cases into the session branch for the PLAYER
+     * context too. Swapping the two fields would fix the URL and break the /player request.
+     * A separate video-id-bound field would be needed to serve TVHTML5/WEB_CREATOR correctly
+     * on the PLAYER side; not added until there is a measurement asking for it.
+     */
+    return PoTokenResult(
+      playerRequestPoToken = streamingPot,
+      streamingDataPoToken = streamingPot,
+      videoPlayerPoToken = playerPot,
+    )
+  }
+}

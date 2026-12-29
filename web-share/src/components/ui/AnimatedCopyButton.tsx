@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Check, Copy } from 'lucide-react';
 
 interface AnimatedCopyButtonProps {
@@ -50,7 +50,11 @@ export function AnimatedCopyButton({
 
   const iconTransition = prefersReduced
     ? { duration: 0 }
-    : { type: 'spring' as const, stiffness: 420, damping: 28 };
+    : { type: 'spring' as const, stiffness: 460, damping: 30 };
+
+  const labelTransition = prefersReduced
+    ? { duration: 0 }
+    : { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const };
 
   return (
     <motion.button
@@ -59,45 +63,61 @@ export function AnimatedCopyButton({
       whileTap={prefersReduced ? undefined : { scale: 0.96 }}
       className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[rgba(196,181,253,0.18)] px-3.5 text-[12.5px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)] ${className}`}
     >
-      <span className="relative flex h-[13px] w-[13px] items-center justify-center">
-        <AnimatePresence mode="wait" initial={false}>
-          {copied ? (
-            <motion.span
-              key="check"
-              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.65, rotate: -18 }}
-              animate={{ opacity: 1, scale: 1, rotate: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.65, rotate: 12 }}
-              transition={iconTransition}
-              className="flex items-center justify-center"
-            >
-              <Check size={13} className="text-[#1ed760]" aria-hidden="true" />
-            </motion.span>
-          ) : (
-            <motion.span
-              key="copy"
-              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.65 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.65 }}
-              transition={iconTransition}
-              className="flex items-center justify-center"
-            >
-              <Copy size={13} aria-hidden="true" />
-            </motion.span>
-          )}
-        </AnimatePresence>
+      <span className="relative grid h-[13px] w-[13px] place-items-center">
+        <motion.span
+          aria-hidden={!copied}
+          initial={false}
+          animate={{
+            opacity: copied ? 1 : 0,
+            scale: prefersReduced ? 1 : copied ? 1 : 0.65,
+            rotate: prefersReduced ? 0 : copied ? 0 : -14,
+          }}
+          transition={iconTransition}
+          className="col-start-1 row-start-1 flex items-center justify-center"
+        >
+          <Check size={13} className="text-[#1ed760]" aria-hidden="true" />
+        </motion.span>
+        <motion.span
+          aria-hidden={copied}
+          initial={false}
+          animate={{
+            opacity: copied ? 0 : 1,
+            scale: prefersReduced ? 1 : copied ? 0.65 : 1,
+            rotate: prefersReduced ? 0 : copied ? 14 : 0,
+          }}
+          transition={iconTransition}
+          className="col-start-1 row-start-1 flex items-center justify-center"
+        >
+          <Copy size={13} aria-hidden="true" />
+        </motion.span>
       </span>
 
-      <AnimatePresence mode="wait" initial={false}>
+      <span className="relative grid place-items-center whitespace-nowrap">
         <motion.span
-          key={copied ? 'copied' : 'idle'}
-          initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 3 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -3 }}
-          transition={prefersReduced ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          aria-hidden={!copied}
+          initial={false}
+          animate={{
+            opacity: copied ? 1 : 0,
+            y: prefersReduced ? 0 : copied ? 0 : 4,
+          }}
+          transition={labelTransition}
+          className="col-start-1 row-start-1"
         >
-          {copied ? copiedLabel : label}
+          {copiedLabel}
         </motion.span>
-      </AnimatePresence>
+        <motion.span
+          aria-hidden={copied}
+          initial={false}
+          animate={{
+            opacity: copied ? 0 : 1,
+            y: prefersReduced ? 0 : copied ? -4 : 0,
+          }}
+          transition={labelTransition}
+          className="col-start-1 row-start-1"
+        >
+          {label}
+        </motion.span>
+      </span>
     </motion.button>
   );
 }

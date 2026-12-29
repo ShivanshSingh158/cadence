@@ -1,12 +1,11 @@
 const crypto = require('crypto');
 const { checkDistributedRateLimit } = require('./_rate_limit');
 
-const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
-const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
-  (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
+  '';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const DIGITS = '23456789';
@@ -61,11 +60,6 @@ async function readJsonBody(req) {
 
 module.exports = async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  if (!SUPABASE_URL || !SUPABASE_KEY) {
-    res.status(503).json({ error: 'Shortener service not configured' });
-    return;
-  }
-
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -105,11 +99,14 @@ module.exports = async (req, res) => {
     return;
   }
 
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    res.status(503).json({ error: 'Shortener service not configured' });
+    return;
+  }
+
   const idempotencyKey = String(req.headers['idempotency-key'] || '').trim().slice(0, 128);
-  const requestedCode = String(payload.preferredCode || '').trim().toLowerCase();
-  const shortCode = /^[a-z0-9]{6,16}$/.test(requestedCode)
-    ? requestedCode
-    : deterministicCode(kind, slug, idempotencyKey);
+  // Always derive short codes server-side to prevent unauthenticated squatting/spoofing.
+  const shortCode = deterministicCode(kind, slug, idempotencyKey);
 
   const safeExtra =
     payload.extra && typeof payload.extra === 'object' && !Array.isArray(payload.extra)

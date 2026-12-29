@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared Cadence widget dimensions (4dp grid, accessible font floor >= 11sp) -->
+    <dimen name="widget_radius_sm">12dp</dimen>
+    <dimen name="widget_radius_md">16dp</dimen>
+    <dimen name="widget_radius_lg">20dp</dimen>
+    <dimen name="widget_artwork_sm">40dp</dimen>
+    <dimen name="widget_artwork_md">56dp</dimen>
+    <dimen name="widget_pad_sm">8dp</dimen>
+    <dimen name="widget_pad_md">12dp</dimen>
+    <dimen name="widget_pad_lg">16dp</dimen>
+    <dimen name="widget_text_caption">11sp</dimen>
+    <dimen name="widget_text_subtitle">12sp</dimen>
+    <dimen name="widget_text_title">14sp</dimen>
+</resources>

@@ -1,0 +1,75 @@
+apply from: '../../SharedModules/constants.gradle'
+apply plugin: 'com.android.library'
+
+android {
+    namespace = 'com.liskovsoft.youtubeapi'
+
+    compileSdk = project.ext.compileSdkVersion
+    testOptions.unitTests.includeAndroidResources = true
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    defaultConfig {
+        minSdk = project.ext.minSdkVersion
+        // Robolectric 4.16.1 (latest) supports package targets through API 36. This library's
+        // target is test metadata only; the consuming app still targets API 37.
+        targetSdk = Math.min(project.ext.targetSdkVersion, 36)
+        versionCode 15
+        versionName "0.1.5"
+
+        // required for androidTest support
+        // more info: https://developer.android.com/training/testing/unit-testing/instrumented-unit-tests
+        // small tests: https://stackoverflow.com/questions/4671923/what-is-the-purpose-of-smalltest-mediumtest-and-largetest-annotations-in-an
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // consumerProguardFiles 'proguard-rules.txt' // embed this file to aar
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+
+    testImplementation 'co.infinum:retromock:' + retromockVersion
+    testImplementation 'junit:junit:' + junitVersion
+    testImplementation 'org.robolectric:robolectric:' + robolectricVersion
+
+    implementation 'commons-io:commons-io:' + commonsIOVersion
+    implementation dependencies.project(':sharedutils')
+    implementation dependencies.project(':mediaserviceinterfaces')
+
+    implementation 'com.squareup.retrofit2:retrofit:' + retrofitVersion
+    implementation 'com.squareup.retrofit2:converter-gson:' + retrofitVersion
+    implementation 'com.google.code.gson:gson:' + gsonVersion
+    implementation 'com.jayway.jsonpath:json-path:' + jsonPathVersion
+
+    // Cadence FOSS/slim patch: cronet-okhttp, cronet-api, j2v8 (EPL-1.0), and com.grack:nanojson
+    // intentionally excluded. Uses CadenceHttpClient HTTP/2 pool, QuickJS-KT (MIT) + Rhino (MPL-2.0),
+    // and repo's TeamNewPipe:nanojson.
+    compileOnly 'com.github.TeamNewPipe:nanojson:c7a6c1c08d16b6d5ecded34758e6415e07be2166'
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+
+    implementation 'io.reactivex.rxjava3:rxandroid:' + rxAndroidVersion
+    implementation 'io.reactivex.rxjava3:rxjava:' + rxJavaVersion
+
+    implementation 'androidx.annotation:annotation:' + annotationXVersion
+
+    // Add kotlin support libs
+    implementation 'androidx.core:core-ktx:' + kotlinCoreXVersion
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:' + kotlinxVersion // was wrongly keyed to kotlinVersion
+
+    // https://github.com/florianingerl/com.florianingerl.util.regex
+    implementation 'com.github.florianingerl.util:regex:' + florianingerlRegexVersion
+
+    // NewPipe pot
+    implementation 'androidx.webkit:webkit:' + webkitVersion
+}
