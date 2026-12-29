@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.44",
-  "latestVersionCode": 205,
+  "latestVersionName": "1.4.45",
+  "latestVersionCode": 206,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2026-12-29",
   "sizeMb": "29.8",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.44/cadence-music-v1.4.44-arm64.apk",
-  "sha256": "9514fc77ec96ae557f6bcb9fdcef5140a96e9b6d43a7b7a2fc8bb2556fa24a4b",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/cadence-music-v1.4.45-arm64.apk",
+  "sha256": "1cdb3bd50cf55adc4197f4327714dd688765f126f3962057482dae72a934f374",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.44 for the new Video & Podcast Hub (MediaServiceCore + single-flight stream circuit breaker), instant inline video handoff, faster prefetch & caching, and UI polish.",
+  "message": "Update to Cadence Music v1.4.45 for upgraded Queue partitioning, adaptive tablet/side-panel polish, unified shimmer loading, and Home/Podcast/Player refinements.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "New Video & Podcast Hub powered by MediaServiceCore with a single-flight stream circuit breaker for faster, more reliable YouTube playback and fallback",
-        "Instant inline episode video handoff, upgraded VideoStreamCache & prefetching, and smarter DevicePerformanceGovernor throttling",
-        "UI & library polish across MiniPlayer, LibrarySourceFilter, SaveToCollectionSheet, TabletFloatingBottomDock, and smaller 29.8 MB APK (10.6 MB delta patch from v1.4.43)"
+        "Upgraded Queue with new QueueDisplayPartitioner separating manual next items, active playback, and upcoming tracks across PlayerConnection and MusicService",
+        "Adaptive & tablet layout polish across NowPlayingSidePanel, TabletFloatingBottomDock, CadenceWindowLayout, and unified CadenceShimmer loading skeletons",
+        "Home, Podcasts, Search & menu refinements plus MiniPlayer and inline video polish (9.8 MB delta patch from v1.4.44)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.44/cadence-music-v1.4.44-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/cadence-music-v1.4.45-arm64.apk",
       "sizeMb": "29.8",
-      "sha256": "9514fc77ec96ae557f6bcb9fdcef5140a96e9b6d43a7b7a2fc8bb2556fa24a4b"
+      "sha256": "1cdb3bd50cf55adc4197f4327714dd688765f126f3962057482dae72a934f374"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 204,
-      "baseSha256": "86606be1eff782ad112d7daafae5fec071289fe29ee913bdc8c7873d8cac63bd",
+      "baseVersionCode": 205,
+      "baseSha256": "9514fc77ec96ae557f6bcb9fdcef5140a96e9b6d43a7b7a2fc8bb2556fa24a4b",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.44/patch-204-to-205-arm64.cadpat",
-      "sizeMb": "10.6",
-      "sha256": "527fc4e5cccb6c1222a5fc912fabca1e791156623406ad3a946155205d7bb410"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.45/patch-205-to-206-arm64.cadpat",
+      "sizeMb": "9.8",
+      "sha256": "cf088410e63372ef4a0e5f756c312fc34a68997a904f1effc3ca27a124b9ec96"
     }
   ]
 }
