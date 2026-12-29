@@ -25,6 +25,7 @@ jobs:
   build-and-test:
     name: Unit Tests & FOSS Debug Build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     defaults:
@@ -62,11 +63,11 @@ jobs:
           for ver in "13-robolectric-9030017-i7" "15-robolectric-12650502-i7"; do
             dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ver"
             jar="$dir/android-all-instrumented-$ver.jar"
-            if [ ! -f "$jar" ]; then
+            if [ ! -s "$jar" ]; then
               mkdir -p "$dir"
-              curl -fsSL --retry 4 --retry-delay 3 \
+              curl -fsSL --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 3 \
                 "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$ver/android-all-instrumented-$ver.jar" \
-                -o "$jar" || true
+                -o "$jar.tmp" && mv "$jar.tmp" "$jar" || rm -f "$jar.tmp"
             fi
           done
 
@@ -107,6 +108,7 @@ jobs:
     needs: build-and-test
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     permissions:
       contents: write
     defaults:
