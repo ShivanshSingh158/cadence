@@ -71,12 +71,66 @@ module.exports = async (req, res) => {
   const proto = req.headers['x-forwarded-proto'] || 'https';
   const reqUrl = new URL(req.url, `${proto}://${host}`);
 
+  const mode = (reqUrl.searchParams.get('mode') || '').trim().toLowerCase();
   const code = (reqUrl.searchParams.get('code') || '').trim();
   let title = (reqUrl.searchParams.get('title') || '').trim();
   let creator = (reqUrl.searchParams.get('creator') || '').trim();
   let badge = (reqUrl.searchParams.get('badge') || 'CADENCE').trim();
   let img = sanitizeOgImageUrl(reqUrl.searchParams.get('img') || '');
   const tsLabel = parseTimestampLabel(reqUrl.searchParams.get('at'), reqUrl.searchParams.get('t'));
+
+  const ALLOWED_COVER_HOST = /(?:^|\.)(?:ytimg\.com|googleusercontent\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|supabase\.co)$/i;
+
+  // Fast full-bleed 600x600 square cover crop (strips YouTube Art Track sidebars & letterbox bars!)
+  if (mode === 'cover' && img) {
+    let coverHostAllowed = false;
+    try {
+      coverHostAllowed = ALLOWED_COVER_HOST.test(new URL(img).hostname);
+    } catch {
+      coverHostAllowed = false;
+    }
+    if (!coverHostAllowed) {
+      res.status(400).end();
+      return;
+    }
+    try {
+      const ogMod = await import('@vercel/og');
+      const ImageResponse = ogMod.ImageResponse || (ogMod.default && ogMod.default.ImageResponse);
+      if (!ImageResponse) throw new Error('Missing ImageResponse');
+      const coverTree = el(
+        'div',
+        {
+          style: {
+            width: '600px',
+            height: '600px',
+            display: 'flex',
+            overflow: 'hidden',
+            background: '#09090b'
+          }
+        },
+        el('img', {
+          src: img,
+          width: 600,
+          height: 600,
+          style: {
+            width: '600px',
+            height: '600px',
+            objectFit: 'cover'
+          }
+        })
+      );
+      const coverResp = new ImageResponse(coverTree, { width: 600, height: 600 });
+      const coverBuf = await coverResp.arrayBuffer();
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800');
+      res.status(200).send(Buffer.from(coverBuf));
+      return;
+    } catch {
+      res.writeHead(302, { Location: img });
+      res.end();
+      return;
+    }
+  }
 
   if (code && (!title || !img)) {
     try {
@@ -113,30 +167,23 @@ module.exports = async (req, res) => {
     const ImageResponse = ogMod.ImageResponse || (ogMod.default && ogMod.default.ImageResponse);
     if (!ImageResponse) throw new Error('Missing ImageResponse');
 
-    const logoMark = el(
-      'svg',
-      { viewBox: '0 0 100 100', width: 38, height: 38, fill: 'none' },
-      el('path', {
-        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#a855f7'
-      }),
-      el('path', {
-        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#c084fc'
-      })
+    // Unified Cadence Music 4-bar equalizer mark (no legacy purple logo!)
+    const eqMarkSmall = el(
+      'div',
+      { style: { display: 'flex', alignItems: 'center', gap: '4px' } },
+      el('div', { style: { width: '5px', height: '14px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '5px', height: '26px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '5px', height: '18px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '5px', height: '28px', borderRadius: '99px', background: '#1ed760' } })
     );
 
-    const monogramMark = el(
-      'svg',
-      { viewBox: '0 0 100 100', width: 112, height: 112, fill: 'none' },
-      el('path', {
-        d: 'M10,16.5 C10,7.2 20.1,1.6 28.1,6.3 L85.5,39.7 C87.8,41.0 89.4,42.8 90.2,44.8 C75.2,52.8 64.5,60.5 52.8,56.5 C40.5,52.2 31.5,36.8 10,44.5 Z',
-        fill: '#a855f7'
-      }),
-      el('path', {
-        d: 'M10,54.8 C30.8,46.8 40.2,61.6 53.0,66.2 C66.2,70.9 77.2,62.4 90.8,53.8 C90.4,56.8 88.6,59.6 85.5,61.4 L28.1,94.7 C20.1,99.4 10,93.8 10,84.5 Z',
-        fill: '#c084fc'
-      })
+    const eqMarkLarge = el(
+      'div',
+      { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
+      el('div', { style: { width: '16px', height: '46px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '16px', height: '86px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '16px', height: '60px', borderRadius: '99px', background: '#1ed760' } }),
+      el('div', { style: { width: '16px', height: '94px', borderRadius: '99px', background: '#1ed760' } })
     );
 
     const rootTree = el(
@@ -148,9 +195,8 @@ module.exports = async (req, res) => {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '54px 62px',
-          background: 'linear-gradient(135deg, #1b0f35 0%, #09080e 52%, #0a1f17 100%)',
-          border: '1px solid rgba(255, 255, 255,0.18)',
+          padding: '56px 96px',
+          background: 'linear-gradient(155deg, #163024 0%, #0d1210 52%, #09090b 100%)',
           color: '#ffffff',
           fontFamily: 'sans-serif'
         }
@@ -173,11 +219,11 @@ module.exports = async (req, res) => {
               gap: '14px',
               fontSize: '28px',
               fontWeight: 700,
-              letterSpacing: '-0.5px',
-              color: '#ffffff'
+              letterSpacing: '-0.3px',
+              color: 'rgba(255, 255, 255, 0.94)'
             }
           },
-          logoMark,
+          eqMarkSmall,
           'Cadence Music'
         ),
         el(
@@ -185,12 +231,12 @@ module.exports = async (req, res) => {
           {
             style: {
               display: 'flex',
-              fontSize: '18px',
+              fontSize: '16px',
               fontWeight: 700,
-              letterSpacing: '1.2px',
-              color: '#1ed760',
-              backgroundColor: 'rgba(29, 185, 84,0.14)',
-              border: '1px solid rgba(30, 215, 96,0.28)',
+              letterSpacing: '1.4px',
+              color: 'rgba(255, 255, 255, 0.90)',
+              backgroundColor: 'rgba(0, 0, 0, 0.30)',
+              border: '1px solid rgba(255, 255, 255, 0.16)',
               padding: '8px 18px',
               borderRadius: '999px'
             }
@@ -204,39 +250,39 @@ module.exports = async (req, res) => {
           style: {
             display: 'flex',
             alignItems: 'center',
-            gap: '44px'
+            gap: '48px'
           }
         },
         img
           ? el('img', {
               src: img,
-              width: 264,
-              height: 264,
+              width: 268,
+              height: 268,
               style: {
-                width: '264px',
-                height: '264px',
-                borderRadius: '26px',
+                width: '268px',
+                height: '268px',
+                borderRadius: '24px',
                 objectFit: 'cover',
-                border: '1px solid rgba(255, 255, 255,0.24)',
-                boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
+                border: '1px solid rgba(255, 255, 255, 0.16)',
+                boxShadow: '0 24px 56px rgba(0, 0, 0, 0.52)'
               }
             })
           : el(
               'div',
               {
                 style: {
-                  width: '248px',
-                  height: '248px',
-                  borderRadius: '34px',
+                  width: '252px',
+                  height: '252px',
+                  borderRadius: '28px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: '#111018',
-                  border: '1px solid rgba(196, 181, 253, 0.18)',
-                  boxShadow: '0 24px 56px rgba(0, 0, 0, 0.56)'
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  boxShadow: '0 24px 56px rgba(0, 0, 0, 0.45)'
                 }
               },
-              monogramMark
+              eqMarkLarge
             ),
         el(
           'div',
@@ -265,9 +311,9 @@ module.exports = async (req, res) => {
             'div',
             {
               style: {
-                fontSize: '27px',
+                fontSize: '26px',
                 fontWeight: 500,
-                color: '#b3b3b3'
+                color: 'rgba(255, 255, 255, 0.72)'
               }
             },
             creator
@@ -279,7 +325,7 @@ module.exports = async (req, res) => {
                   style: {
                     display: 'flex',
                     alignSelf: 'flex-start',
-                    fontSize: '21px',
+                    fontSize: '20px',
                     fontWeight: 700,
                     color: '#000000',
                     backgroundColor: '#1ed760',
@@ -299,13 +345,13 @@ module.exports = async (req, res) => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTop: '1px solid rgba(255, 255, 255,0.14)',
+            borderTop: '1px solid rgba(255, 255, 255, 0.12)',
             paddingTop: '20px',
-            fontSize: '21px',
-            color: '#b3b3b3'
+            fontSize: '20px',
+            color: 'rgba(255, 255, 255, 0.62)'
           }
         },
-        el('span', null, 'Open directly in Cadence Music'),
+        el('span', null, 'Listen on Cadence Music'),
         el('span', { style: { color: '#1ed760', fontWeight: 700 } }, host)
       )
     );
