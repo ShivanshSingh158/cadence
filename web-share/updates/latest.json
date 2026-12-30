@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.42",
-  "latestVersionCode": 203,
+  "latestVersionName": "1.4.47",
+  "latestVersionCode": 208,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
-  "releaseDate": "2026-12-28",
-  "sizeMb": "40.6",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/cadence-music-v1.4.42-arm64.apk",
-  "sha256": "a6f66adf2a2449c764fbe82f928402e4e0a24a18b060a0f0c71c44c4c91cbb39",
+  "releaseDate": "2026-12-30",
+  "sizeMb": "29.7",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/cadence-music-v1.4.47-arm64.apk",
+  "sha256": "60d052e223395ab9c924b667a71e1bef6d398ff299744afdb8b5a694cee233f9",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.42 for the 100% direct-YouTube Podcasts feed, Watch Later sync, live Up-Next video auto-queue, persistent 0 ms offline caching, and dozens of reliability and UI fixes.",
+  "message": "Update to Cadence Music v1.4.47 for the SpotifyFastScroller crash fix, opaque playlist headers, continuous seam Play button across all playlists/albums, vertical Releases list, single-row Library pills, distinct Show/Creator follows, and Osho integration fixes.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "100% direct-YouTube Podcasts feed with authenticated Gmail subscriptions, Watch Later sync, personal By Topic shelves, and endless pagination (zero random US dump)",
-        "Live Up-Next video/podcast auto-queue, persistent 30-min/7-day SWR offline caching with exact scroll & player mode restore, and dedicated Podcast cache control in Settings",
-        "Pinned sticky Podcasts header, rounded 12-row options sheet, Hero Play/scrubber hit-test fix, safe download delete/retry, and metered hotspot protection (10.0 MB delta patch from v1.4.41)"
+        "Fixed Library SpotifyFastScroller crash (no more read-only snapshot state write) plus Osho catalog, download & like fixes",
+        "Continuous 1:1 scroll-linked green Play button across all 8 playlists, both albums & Artist Songs, plus opaque scrolled TopAppBars, fade-on-scroll Search icon & visible Spotify icon",
+        "Single-row morphing Library pills, vertical Releases/Discography list, distinct Podcast Show vs Creator follows, text-only SpotifyAlbum rows with options sheet & Offline Backup polish (10.3 MB delta patch from v1.4.46)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/cadence-music-v1.4.42-arm64.apk",
-      "sizeMb": "40.6",
-      "sha256": "a6f66adf2a2449c764fbe82f928402e4e0a24a18b060a0f0c71c44c4c91cbb39"
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/cadence-music-v1.4.47-arm64.apk",
+      "sizeMb": "29.7",
+      "sha256": "60d052e223395ab9c924b667a71e1bef6d398ff299744afdb8b5a694cee233f9"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 202,
-      "baseSha256": "3af13f7c069efbf15a84aa9d762c0472529a2b39bb2822db56f8e727a78d8766",
+      "baseVersionCode": 207,
+      "baseSha256": "06a49972af35c7d909160a906d5f8545f263a06fe34d2b9ffa00b4e9b724c8a2",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.42/patch-202-to-203-arm64.cadpat",
-      "sizeMb": "10.0",
-      "sha256": "29d5e9dd9bb8df5f652ce7ab3c0c98c268db32a290d7726b79f6aefc3e26ead6"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/patch-207-to-208-arm64.cadpat",
+      "sizeMb": "10.3",
+      "sha256": "68bc9323b1768fe863cee9d6e3a1d730fde5ab8ba9cfb012bedb6198bf0da6a0"
     }
   ]
 }
