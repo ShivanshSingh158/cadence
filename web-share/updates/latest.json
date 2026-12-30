@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.47",
-  "latestVersionCode": 208,
+  "latestVersionName": "1.4.48",
+  "latestVersionCode": 209,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
-  "releaseDate": "2026-12-30",
+  "releaseDate": "2026-12-31",
   "sizeMb": "29.7",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/cadence-music-v1.4.47-arm64.apk",
-  "sha256": "60d052e223395ab9c924b667a71e1bef6d398ff299744afdb8b5a694cee233f9",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.48/cadence-music-v1.4.48-arm64.apk",
+  "sha256": "e13e3a8d9c56e7bfd3f8bf1c85f072eb36f15c4fd0f187ea586f4cbdc2632645",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.47 for the SpotifyFastScroller crash fix, opaque playlist headers, continuous seam Play button across all playlists/albums, vertical Releases list, single-row Library pills, distinct Show/Creator follows, and Osho integration fixes.",
+  "message": "Update to Cadence Music v1.4.48 for inline podcast video & player upgrades, Home/Spotify album & share card polish, and VideoHub, Osho & InnerTube updates.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Fixed Library SpotifyFastScroller crash (no more read-only snapshot state write) plus Osho catalog, download & like fixes",
-        "Continuous 1:1 scroll-linked green Play button across all 8 playlists, both albums & Artist Songs, plus opaque scrolled TopAppBars, fade-on-scroll Search icon & visible Spotify icon",
-        "Single-row morphing Library pills, vertical Releases/Discography list, distinct Podcast Show vs Creator follows, text-only SpotifyAlbum rows with options sheet & Offline Backup polish (10.3 MB delta patch from v1.4.46)"
+        "Upgraded inline podcast video & player controls (seamless video surface host, feed autoplay, prefetching, sleep timer & widget 15s skip icons)",
+        "Refreshed Home skeletons, Spotify browse/home sections, album screens & richer Song/Playlist share card rendering",
+        "Improved saved episode sheets, date formatting, VideoHub/Osho playback & InnerTube/QuickJS updates (9.7 MB delta patch from v1.4.47)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/cadence-music-v1.4.47-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.48/cadence-music-v1.4.48-arm64.apk",
       "sizeMb": "29.7",
-      "sha256": "60d052e223395ab9c924b667a71e1bef6d398ff299744afdb8b5a694cee233f9"
+      "sha256": "e13e3a8d9c56e7bfd3f8bf1c85f072eb36f15c4fd0f187ea586f4cbdc2632645"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 207,
-      "baseSha256": "06a49972af35c7d909160a906d5f8545f263a06fe34d2b9ffa00b4e9b724c8a2",
+      "baseVersionCode": 208,
+      "baseSha256": "60d052e223395ab9c924b667a71e1bef6d398ff299744afdb8b5a694cee233f9",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.47/patch-207-to-208-arm64.cadpat",
-      "sizeMb": "10.3",
-      "sha256": "68bc9323b1768fe863cee9d6e3a1d730fde5ab8ba9cfb012bedb6198bf0da6a0"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.48/patch-208-to-209-arm64.cadpat",
+      "sizeMb": "9.7",
+      "sha256": "f060cb0895a4dbc0f1049baca04e033795203e10ce76ae386be911f488da2ecc"
     }
   ]
 }
