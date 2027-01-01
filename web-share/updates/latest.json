@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.49",
-  "latestVersionCode": 210,
+  "latestVersionName": "1.4.50",
+  "latestVersionCode": 211,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
-  "releaseDate": "2026-12-31",
-  "sizeMb": "29.1",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.49/cadence-music-v1.4.49-arm64.apk",
-  "sha256": "dcbfda7385cf700c8c7853f8bbe89a1d9f7e66226bc6ed046ee6c68b3e0082e6",
+  "releaseDate": "2027-01-01",
+  "sizeMb": "29.2",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.50/cadence-music-v1.4.50-arm64.apk",
+  "sha256": "ceb154b34c58b2d199176ce3fede2b396915ec78bc67ad3ba53e693000caecb0",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.49 for major podcast engine & playback upgrades, new-episode notifications, refreshed player/MusicFlow/widget controls, and PoToken/InnerTube improvements.",
+  "message": "Update to Cadence Music v1.4.50 for instant home-screen widget sync (metadata-first updates, crossfade/automix & wake sync), two-way Spotify library sync, podcast/player upgrades, and major modularity improvements.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Major podcast engine & playback upgrade: channel disk cache, HLS/DASH & layered caching, adaptive client order, inline video sheets & VideoHub watch-history sync",
-        "New-episode notification controls & settings sheet, refreshed media notification/widget icons, SharedPlayerControls, Thumbnail, PlayingIndicator & MusicFlow updates",
-        "Unified Search, DownloadCoordinator, AudioFocusPolicy, Automotive browse/artwork & PoToken (bgutils.js) reliability fixes (9.7 MB delta patch from v1.4.48)"
+        "Instant home-screen widget sync: title, artist & play/pause update immediately (<10ms) with non-blocking artwork & tile loading, plus crossfade, automix, screen-wake & app-background sync fixes",
+        "Added CadenceSaveCoordinator, SpotifyTwoWaySyncManager & LibrarySyncQueue, refreshed Home/Library activity tracking, PodcastShowDiskCache, OshoStreamRegistry & WordMeaningSheet",
+        "Refactored core playback, InnerTube, Automix/Blend, Lyrics & database modules for smoother performance and faster builds (9.2 MB delta patch from v1.4.49)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.49/cadence-music-v1.4.49-arm64.apk",
-      "sizeMb": "29.1",
-      "sha256": "dcbfda7385cf700c8c7853f8bbe89a1d9f7e66226bc6ed046ee6c68b3e0082e6"
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.50/cadence-music-v1.4.50-arm64.apk",
+      "sizeMb": "29.2",
+      "sha256": "ceb154b34c58b2d199176ce3fede2b396915ec78bc67ad3ba53e693000caecb0"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 209,
-      "baseSha256": "e13e3a8d9c56e7bfd3f8bf1c85f072eb36f15c4fd0f187ea586f4cbdc2632645",
+      "baseVersionCode": 210,
+      "baseSha256": "dcbfda7385cf700c8c7853f8bbe89a1d9f7e66226bc6ed046ee6c68b3e0082e6",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.49/patch-209-to-210-arm64.cadpat",
-      "sizeMb": "9.7",
-      "sha256": "9331deb77f3b2867197d795b51fdadd4e170db2082e0af35ca9ff9b2e42858b2"
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.50/patch-210-to-211-arm64.cadpat",
+      "sizeMb": "9.2",
+      "sha256": "fff454043331c68d1bdfe29b146504e71382266af09602813c0631753223b860"
     }
   ]
 }
