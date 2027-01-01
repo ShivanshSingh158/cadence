@@ -1,39 +1,39 @@
 {
-  "latestVersionName": "1.4.54",
-  "latestVersionCode": 215,
+  "latestVersionName": "1.4.55",
+  "latestVersionCode": 216,
   "minSupportedVersionCode": 190,
   "forceUpdate": false,
   "releaseDate": "2027-01-01",
   "sizeMb": "29.2",
-  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.54/cadence-music-v1.4.54-arm64.apk",
-  "sha256": "4faf0269a292e252057a737e05f1251715faf2eac796f5dace9672b7b2bb58c4",
+  "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.55/cadence-music-v1.4.55-arm64.apk",
+  "sha256": "d4902faa38bf86cde03249f512ba463bc709b16c826539710d0a58a0cab0bf0f",
   "title": "New update available",
-  "message": "Update to Cadence Music v1.4.54 for improved Player polish, Spotify playlist caching & two-way save sync, and Album/SpotifyAlbum artist navigation refinements.",
+  "message": "Update to Cadence Music v1.4.55 for upgraded Podcasts UI & feed components, reliable YouTube/channel sync & avatar loading, and VideoHub/cache improvements.",
   "changelog": [
     {
       "title": "What's new",
       "items": [
-        "Improved Spotify two-way sync, playlist cache & save coordination (CadenceSaveCoordinator, SpotifyTwoWaySyncManager, SpotifyPlaylistCache & SpotifyPlaylistDetailViewModel)",
-        "Refined AlbumScreen & SpotifyAlbumScreen artist navigation and redirect handling (with unit test coverage)",
-        "Polished Player screen behavior and reliability (9.3 MB delta patch from v1.4.53)"
+        "Upgraded Podcasts experience across PodcastsScreen, PodcastFeedComponents, PodcastEpisodeScreen, PodcastChannelScreen & ChoosePodcastsScreen",
+        "Improved podcast sync & caching (PodcastsViewModel, PodcastChannelDiskCache, PodcastHomeSnapshotCache, PodcastContentRepository, PodcastYouTubeSyncManager & VideoStreamCache)",
+        "Refined VideoHub playback, MediaClient, MediaAvatarDirectory & write recovery (9.3 MB delta patch from v1.4.54)"
       ]
     }
   ],
   "variants": {
     "arm64-v8a": {
-      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.54/cadence-music-v1.4.54-arm64.apk",
+      "apkUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.55/cadence-music-v1.4.55-arm64.apk",
       "sizeMb": "29.2",
-      "sha256": "4faf0269a292e252057a737e05f1251715faf2eac796f5dace9672b7b2bb58c4"
+      "sha256": "d4902faa38bf86cde03249f512ba463bc709b16c826539710d0a58a0cab0bf0f"
     }
   },
   "patches": [
     {
-      "baseVersionCode": 214,
-      "baseSha256": "345c8ab4d6714d3e2fdb0218ff25e3474847e222ebb2077a1e30f6d60564af2a",
+      "baseVersionCode": 215,
+      "baseSha256": "4faf0269a292e252057a737e05f1251715faf2eac796f5dace9672b7b2bb58c4",
       "abi": "arm64-v8a",
-      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.54/patch-214-to-215-arm64.cadpat",
+      "patchUrl": "https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.55/patch-215-to-216-arm64.cadpat",
       "sizeMb": "9.3",
-      "sha256": "e7bcfa797efec1a9c2e327b9504a904767aca75e2cb8f4f5df39e06341836285"
+      "sha256": "c3c314cc7d6b553e9c6532502f9973871c982cefccd3b9b7f98039eb3f9baeaf"
     }
   ]
 }
