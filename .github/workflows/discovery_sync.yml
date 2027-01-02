@@ -42,6 +42,20 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python -m scripts.discovery_pipeline.run_sync
 
+      - name: Verify Discovery Bundle Parity & Sanity Gate
+        run: |
+          python - <<'PY'
+          import gzip, hashlib, json, pathlib
+          raw = pathlib.Path("web-share/discovery/latest_v2.json").read_bytes()
+          gz = gzip.decompress(pathlib.Path("web-share/discovery/latest_v2.json.gz").read_bytes())
+          assert hashlib.sha256(raw).hexdigest() == hashlib.sha256(gz).hexdigest(), "latest_v2.json/.gz mismatch"
+          obj = json.loads(raw.decode("utf-8"))
+          assert obj.get("schema_version") == 2
+          assert len(obj.get("podcasts_fresh", [])) >= 5, "Too few fresh podcasts"
+          assert len(obj.get("channels", [])) + len(obj.get("discourse_channels", [])) >= 1, "Empty channels list"
+          print("DISCOVERY_BUNDLE_GATE_OK")
+          PY
+
       - name: Publish updated bundle to web-share CDN
         run: |
           git config user.name "cadence-discovery-bot"

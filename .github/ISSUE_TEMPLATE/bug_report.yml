@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a bug or crash in Cadence Music
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Please remove any cookies, tokens, emails, or private server URLs before submitting.**
+  - type: input
+    id: version
+    attributes:
+      label: Cadence Music version
+      placeholder: e.g. 1.4.44 (205) arm64-v8a
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android version
+      placeholder: e.g. Pixel 8, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted crash / debug log (optional)
+      render: text

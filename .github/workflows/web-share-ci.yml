@@ -5,11 +5,13 @@ on:
     branches: ["main"]
     paths:
       - "web-share/**"
+      - "scripts/api_canary.mjs"
       - ".github/workflows/web-share-ci.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "web-share/**"
+      - "scripts/api_canary.mjs"
       - ".github/workflows/web-share-ci.yml"
 
 concurrency:
@@ -41,11 +43,38 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Syntax Check Serverless APIs
+      - name: Syntax Check Serverless APIs & Canary
         run: |
           for f in api/*.js; do
             node --check "$f"
           done
+          node --check ../scripts/api_canary.mjs
+
+      - name: Validate Manifest Schema & Discovery Bundle Parity
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const zlib = require('node:zlib');
+          const crypto = require('node:crypto');
+          const latest = JSON.parse(fs.readFileSync('updates/latest.json', 'utf8'));
+          if (!/^[0-9a-f]{64}$/.test(String(latest.sha256 || ''))) {
+            throw new Error('latest.json sha256 must be lowercase 64-hex');
+          }
+          if (latest.forceUpdate && !String(latest.apkUrl || '').startsWith('https://')) {
+            throw new Error('forceUpdate requires https:// apkUrl');
+          }
+          if (latest.minSupportedVersionCode > latest.latestVersionCode) {
+            throw new Error('minSupportedVersionCode exceeds latestVersionCode');
+          }
+          const raw = fs.readFileSync('discovery/latest_v2.json');
+          const gz = zlib.gunzipSync(fs.readFileSync('discovery/latest_v2.json.gz'));
+          const h1 = crypto.createHash('sha256').update(raw).digest('hex');
+          const h2 = crypto.createHash('sha256').update(gz).digest('hex');
+          if (h1 !== h2) {
+            throw new Error(`discovery bundle mismatch: json=${h1} gz=${h2}`);
+          }
+          console.log('MANIFEST_AND_DISCOVERY_PARITY_OK');
+          NODE
 
       - name: Typecheck, Build & Smoke Test
         run: npm run verify

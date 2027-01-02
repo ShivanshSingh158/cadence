@@ -56,14 +56,30 @@ def build_home_bundle(
     }
 
 
+def validate_bundle_sanity(bundle: Dict, min_fresh: int = 5, min_channels: int = 1) -> None:
+    if bundle.get("schema_version") != 2:
+        raise ValueError(f"Unexpected discovery schema_version: {bundle.get('schema_version')}")
+    fresh_count = len(bundle.get("podcasts_fresh") or [])
+    channel_count = len(bundle.get("channels") or []) + len(bundle.get("discourse_channels") or [])
+    if fresh_count < min_fresh or channel_count < min_channels:
+        raise ValueError(
+            f"Discovery bundle failed sanity gate (podcasts_fresh={fresh_count} < {min_fresh}, "
+            f"channels={channel_count} < {min_channels}); refusing to overwrite live CDN bundle."
+        )
+
+
 def write_vercel_bundle(bundle: Dict, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
-    output_path.write_text(serialized, encoding="utf-8")
-    # Also emit .json.gz alongside for R2/CDN inspection when needed
+    tmp_json = output_path.with_suffix(".json.tmp")
+    tmp_json.write_text(serialized, encoding="utf-8")
+    os.replace(tmp_json, output_path)
+    # Also emit .json.gz atomically alongside for R2/CDN inspection when needed
     gz_path = output_path.with_suffix(".json.gz")
-    with gzip.open(gz_path, "wb") as f:
+    tmp_gz = output_path.with_suffix(".json.gz.tmp")
+    with gzip.open(tmp_gz, "wb") as f:
         f.write(serialized.encode("utf-8"))
+    os.replace(tmp_gz, gz_path)
 
 
 def upsert_supabase_catalog(
