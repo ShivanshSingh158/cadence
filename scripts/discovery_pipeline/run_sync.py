@@ -5,7 +5,12 @@ from pathlib import Path
 
 from .compute_embeddings import compute_multilingual_embeddings, compute_role_locked_similarities
 from .fetch_uulf import collect_all_candidates
-from .publish_bundle import build_home_bundle, upsert_supabase_catalog, write_vercel_bundle
+from .publish_bundle import (
+    build_home_bundle,
+    upsert_supabase_catalog,
+    validate_bundle_sanity,
+    write_vercel_bundle,
+)
 
 
 def main() -> None:
@@ -22,6 +27,8 @@ def main() -> None:
     similar_map = compute_role_locked_similarities(catalog_items, embeddings, top_k=10)
 
     bundle = build_home_bundle(collected, similar_map)
+    if os.getenv("ALLOW_PARTIAL_BUNDLE", "0") != "1":
+        validate_bundle_sanity(bundle)
     bundle_path = repo_root / "web-share" / "discovery" / "latest_v2.json"
     write_vercel_bundle(bundle, bundle_path)
 

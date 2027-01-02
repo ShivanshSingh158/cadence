@@ -11,27 +11,36 @@ export interface ReleaseManifest {
   title?: string;
   message: string;
   changelog: Array<{ title: string; items: string[] }>;
+  variants?: Record<string, { apkUrl: string; sizeMb?: string; sha256?: string }>;
+  patches?: Array<{
+    baseVersionCode: number;
+    baseSha256: string;
+    abi: string;
+    patchUrl: string;
+    sizeMb?: string;
+    sha256?: string;
+  }>;
 }
 
 export const FALLBACK_RELEASE: ReleaseManifest = {
-  latestVersionName: '1.4.31',
-  latestVersionCode: 192,
+  latestVersionName: '1.4.57',
+  latestVersionCode: 218,
   minSupportedVersionCode: 190,
   forceUpdate: false,
-  releaseDate: '2026-12-26',
-  sizeMb: '40.3',
-  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.31/cadence-music-v1.4.31-arm64.apk',
-  sha256: '7a0f976b9d6f97f89a2ad5c1d7474aceeaf4e95c49c87c45927c18386226401f',
+  releaseDate: '2027-01-01',
+  sizeMb: '29.2',
+  apkUrl: 'https://github.com/ShivanshSingh158/cadence/releases/download/v1.4.57/cadence-music-v1.4.57-arm64.apk',
+  sha256: '021066dcbbc30f222629c4b0bbd69a2514ec0741ef90214cbb26a987773e642b',
   title: 'New update available',
   message:
-    'Redesigned Listening Stats, cleaner Spotify-style Settings, unified downloads, hardened updater & backup restore, and smoother playback.',
+    'Update to Cadence Music v1.4.57 for Artist Releases/Items & Discovery UI polish, refined MiniPlayer/Tablet dock & motion tokens, and Podcast/Queue/InnerTube updates.',
   changelog: [
     {
       title: "What's new",
       items: [
-        'Redesigned Listening Stats with plays-only Top 10 songs/artists and dedicated Podcast episodes',
-        'Decluttered Settings into a clean Spotify-style layout and fixed download cancel/retry flows',
-        'Hardened in-app updater, delta patcher, signing-cert verification, and backup restore safety',
+        'Polished ArtistAlbumsScreen, ArtistItemsScreen (plus derivedStateOf fix), DiscoveryUiKit, HomeHeader & MainActivity layout',
+        'Refined MiniPlayer, NowPlayingSidePanel, TabletFloatingBottomDock, SpotifyPlayerComponents, CadenceMotion & CadenceTokens',
+        'Updated PodcastsScreen, PodcastChannelScreen, YouTubeQueue, MusicService.Queue & InnerTube YouTube.Part05 (9.3 MB delta patch from v1.4.56)',
       ],
     },
   ],

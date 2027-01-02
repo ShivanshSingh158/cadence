@@ -20,6 +20,14 @@ interface DownloadPageProps {
 export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPageProps) {
   const dateLabel = formatReleaseDate(release.releaseDate);
   const items = release.changelog?.[0]?.items ?? ['Performance improvements and bug fixes'];
+  const arm64Variant = release.variants?.['arm64-v8a'];
+  const universalVariant =
+    release.variants?.['universal'] ??
+    (release.apkUrl && !/arm64|armeabi|x86/i.test(release.apkUrl)
+      ? { apkUrl: release.apkUrl, sizeMb: release.sizeMb, sha256: release.sha256 }
+      : undefined);
+  const isArm64Only = Boolean(!universalVariant && /arm64/i.test(arm64Variant?.apkUrl || release.apkUrl || ''));
+  const patchSizeLabel = release.patches?.[0]?.sizeMb ? `~${release.patches[0].sizeMb} MB` : 'a small delta patch';
 
   return (
     <div className="mx-auto min-h-[calc(100svh-160px)] max-w-[1160px] px-5 pt-32 pb-24 sm:px-6">
@@ -75,9 +83,18 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
                   className="sheen-pill inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
                 >
                   <Download size={18} strokeWidth={2.2} aria-hidden="true" />
-                  <span>Download APK</span>
+                  <span>{isArm64Only ? 'Download arm64 APK' : 'Download APK'}</span>
                 </a>
               </MagneticButton>
+              {arm64Variant?.apkUrl && universalVariant?.apkUrl && (
+                <a
+                  href={universalVariant.apkUrl}
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.18)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
+                >
+                  <span>Universal APK ({universalVariant.sizeMb || release.sizeMb} MB)</span>
+                </a>
+              )}
               <a
                 href={OPEN_APP_INTENT}
                 className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-[rgba(255,255,255,0.18)] px-6 text-[15px] font-semibold text-[#ffffff] transition-colors hover:bg-[rgba(255,255,255,0.09)]"
@@ -86,6 +103,18 @@ export function DownloadPage({ release, onNavigate, onAnnounce }: DownloadPagePr
                 <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
               </a>
             </div>
+            <p className="mt-4 max-w-[54ch] text-[13px] leading-[1.55] text-[#9b96ad]">
+              {isArm64Only ? (
+                <>
+                  Current build targets <strong className="text-[#c4c0d2]">arm64-v8a</strong> (most Android phones made after 2018).{' '}
+                </>
+              ) : (
+                <>
+                  Modern phones automatically pick the smaller <strong className="text-[#c4c0d2]">arm64-v8a</strong> build when available.{' '}
+                </>
+              )}
+              Already installed? The in-app updater fetches {patchSizeLabel} instead of the full {release.sizeMb} MB APK.
+            </p>
           </BlurFade>
 
           {/* Scannable desktop-to-phone APK QR handoff */}

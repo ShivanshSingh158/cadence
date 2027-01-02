@@ -10,10 +10,10 @@ interface VersionData {
   minSupportedVersionCode?: number;
   forceUpdate?: boolean;
   releaseDate?: string;
-  sizeMb?: number;
+  sizeMb?: string | number;
   sha256?: string;
-  changelog?: string[];
-  variants?: Record<string, { sizeMb?: number }>;
+  changelog?: Array<{ title?: string; items?: string[] }>;
+  variants?: Record<string, { apkUrl?: string; sizeMb?: string | number; sha256?: string }>;
 }
 
 interface RemoteDiagnostics {

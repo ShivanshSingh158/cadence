@@ -1,4 +1,5 @@
 const zlib = require('zlib');
+const { resolveSafePublicOrigin } = require('./_admin_auth');
 
 const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
 const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
@@ -392,9 +393,8 @@ function kindMeta(kind, slug) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const reqUrl = new URL(req.url, `${proto}://${host}`);
+  const { host, proto } = resolveSafePublicOrigin(req);
+  const reqUrl = new URL(req.url || '/', `${proto}://${host}`);
 
   const kind = (reqUrl.searchParams.get('kind') || '').toLowerCase();
   const rawSlug = decodeURIComponent(
@@ -1070,7 +1070,7 @@ module.exports = async (req, res) => {
       <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">${timeChip ? escapeHtml('Copy at ' + formatMs(tsMs)) : 'Copy link'}</button>
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
-    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
+    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + encodeURIComponent(reqUrl.searchParams.get('v')) : ''))}">Copy link without timestamp</button></div>` : ''}
 
     ${platformLinksHtml}
 
@@ -1083,27 +1083,7 @@ module.exports = async (req, res) => {
     </div>
   </main>
 
-  <script>
-    (function () {
-      var btns = document.querySelectorAll('[data-copy-url]');
-      var status = document.querySelector('[data-status]');
-      if (!btns || !btns.length) return;
-      btns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var url = btn.getAttribute('data-copy-url') || window.location.href;
-          if (!navigator.clipboard) return;
-          navigator.clipboard.writeText(url).then(function () {
-            var prev = btn.textContent;
-            btn.textContent = 'Copied';
-            if (status) status.textContent = 'Share link copied to clipboard.';
-            setTimeout(function () { btn.textContent = prev; }, 1800);
-          }).catch(function () {
-            if (status) status.textContent = 'Could not copy share link.';
-          });
-        });
-      });
-    })();
-  </script>
+  <script src="/share-copy.js" defer></script>
 </body>
 </html>`;
 

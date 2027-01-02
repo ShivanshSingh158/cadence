@@ -255,6 +255,45 @@ module.exports = async (req, res) => {
     }
 
     if (rpcStatus) {
+      const hasWebhook = Boolean(
+        process.env.ALERT_DISCORD_WEBHOOK_URL ||
+          (process.env.ALERT_TELEGRAM_BOT_TOKEN && process.env.ALERT_TELEGRAM_CHAT_ID),
+      );
+      if (hasWebhook) {
+        const isNewRpc = rpcStatus === 'new';
+        const reopenedRpc = rpcStatus === 'reopened';
+        const fpEncRpc = encodeURIComponent(sanitized.fingerprint);
+        try {
+          const metaResp = await supaFetch(
+            `/rest/v1/diagnostic_issues?fingerprint=eq.${fpEncRpc}&select=occurrence_count,last_alerted_at&limit=1`,
+          );
+          const metaRow = metaResp.ok ? (await metaResp.json())[0] || null : null;
+          const occCount = metaRow?.occurrence_count || (isNewRpc ? 1 : 0);
+          if (
+            shouldSendAlert({
+              isNew: isNewRpc,
+              reopened: reopenedRpc,
+              occurrenceCount: occCount,
+              lastAlertedAt: metaRow?.last_alerted_at || null,
+            })
+          ) {
+            const alerted = await sendAlertNotification(sanitized, {
+              isNew: isNewRpc,
+              reopened: reopenedRpc,
+              occurrenceCount: occCount || 1,
+            });
+            if (alerted) {
+              await supaFetch(`/rest/v1/diagnostic_issues?fingerprint=eq.${fpEncRpc}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({ last_alerted_at: new Date().toISOString() }),
+              });
+            }
+          }
+        } catch {
+          // Alerting failures must never drop accepted diagnostic reports
+        }
+      }
       if (Math.random() < 0.01) {
         supaFetch('/rest/v1/rpc/purge_old_diagnostic_reports', {
           method: 'POST',

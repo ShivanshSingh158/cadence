@@ -1,5 +1,21 @@
+const crypto = require('crypto');
+const { resolveSafePublicOrigin } = require('./_admin_auth');
+const { checkDistributedRateLimit } = require('./_rate_limit');
+
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://rjehzqrubwrenyctfjcf.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy';
+const ALLOWED_COVER_HOST =
+  /(?:^|\.)(?:ytimg\.com|googleusercontent\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|supabase\.co)$/i;
+
+function isAllowedCoverUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && ALLOWED_COVER_HOST.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function el(type, props, ...children) {
   const flat = [];
@@ -67,29 +83,38 @@ function sanitizeOgImageUrl(rawUrl) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const reqUrl = new URL(req.url, `${proto}://${host}`);
+  const { host, proto } = resolveSafePublicOrigin(req);
+  const reqUrl = new URL(req.url || '/api/og', `${proto}://${host}`);
+
+  const clientIp = String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+  const ipHash = crypto.createHash('sha256').update(`og:${process.env.DIAG_INSTALL_SALT || 'ephemeral'}:${clientIp}`).digest('hex').slice(0, 20);
+  const rateOk = await checkDistributedRateLimit({
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    bucket: `og_m:${ipHash}`,
+    windowSec: 60,
+    maxHits: 60,
+  });
+  if (!rateOk) {
+    res.setHeader('Retry-After', '60');
+    res.status(429).end();
+    return;
+  }
 
   const mode = (reqUrl.searchParams.get('mode') || '').trim().toLowerCase();
   const code = (reqUrl.searchParams.get('code') || '').trim();
   let title = (reqUrl.searchParams.get('title') || '').trim();
   let creator = (reqUrl.searchParams.get('creator') || '').trim();
   let badge = (reqUrl.searchParams.get('badge') || 'CADENCE').trim();
-  let img = sanitizeOgImageUrl(reqUrl.searchParams.get('img') || '');
+  const rawImgParam = sanitizeOgImageUrl(reqUrl.searchParams.get('img') || '');
+  let img = isAllowedCoverUrl(rawImgParam) ? rawImgParam : '';
   const tsLabel = parseTimestampLabel(reqUrl.searchParams.get('at'), reqUrl.searchParams.get('t'));
 
-  const ALLOWED_COVER_HOST = /(?:^|\.)(?:ytimg\.com|googleusercontent\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|supabase\.co)$/i;
-
   // Fast full-bleed 600x600 square cover crop (strips YouTube Art Track sidebars & letterbox bars!)
-  if (mode === 'cover' && img) {
-    let coverHostAllowed = false;
-    try {
-      coverHostAllowed = ALLOWED_COVER_HOST.test(new URL(img).hostname);
-    } catch {
-      coverHostAllowed = false;
-    }
-    if (!coverHostAllowed) {
+  if (mode === 'cover') {
+    if (!img) {
       res.status(400).end();
       return;
     }
@@ -362,7 +387,7 @@ module.exports = async (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
     res.status(200).send(Buffer.from(arrBuf));
   } catch {
-    if (img) {
+    if (img && isAllowedCoverUrl(img)) {
       res.writeHead(302, { Location: img });
       res.end();
       return;

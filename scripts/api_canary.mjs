@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const REMOTE_CONFIG_PATH = path.join(REPO_ROOT, 'web-share', 'config', 'remote_v1.json');
+const LATEST_MANIFEST_PATH = path.join(REPO_ROOT, 'web-share', 'updates', 'latest.json');
 const OUTPUT_PATH = path.join(REPO_ROOT, 'web-share', 'status', 'api_status.json');
 const TRANSITIONS_PATH = path.join(REPO_ROOT, 'scripts', '.api_canary_transitions.json');
 
@@ -28,7 +29,15 @@ function loadPreviousStatus() {
   }
 }
 
-function buildChecks(remoteConfig) {
+function loadLatestManifest() {
+  try {
+    return JSON.parse(fs.readFileSync(LATEST_MANIFEST_PATH, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function buildChecks(remoteConfig, latestManifest = {}) {
   const pipedMirrors = Array.isArray(remoteConfig?.youtube?.pipedMirrors)
     ? remoteConfig.youtube.pipedMirrors.filter((u) => typeof u === 'string' && u.startsWith('https://'))
     : [];
@@ -50,6 +59,23 @@ function buildChecks(remoteConfig) {
       url: 'https://cadenceplay.vercel.app/api/version',
       method: 'GET',
       validateJson: (json) => Boolean(json && typeof json.latestVersionCode === 'number'),
+    },
+    {
+      id: 'cadence-share-version',
+      name: 'Legacy Share Version API',
+      group: 'Cadence',
+      url: 'https://cadence-share.vercel.app/api/version',
+      method: 'GET',
+      validateJson: (json) => Boolean(json && typeof json.latestVersionCode === 'number'),
+    },
+    {
+      id: 'cadence-assetlinks',
+      name: 'Android App Links assetlinks.json',
+      group: 'Cadence',
+      url: 'https://cadenceplay.vercel.app/.well-known/assetlinks.json',
+      method: 'GET',
+      validateJson: (json) =>
+        Array.isArray(json) && json.some((e) => e?.target?.package_name === 'com.oshostream.music'),
     },
     // YouTube stack
     {
@@ -154,6 +180,29 @@ function buildChecks(remoteConfig) {
     });
   });
 
+  if (typeof latestManifest?.apkUrl === 'string' && latestManifest.apkUrl.startsWith('https://')) {
+    checks.push({
+      id: 'release-apk-head',
+      name: 'Latest Release APK URL',
+      group: 'Release',
+      url: latestManifest.apkUrl,
+      method: 'HEAD',
+      redirect: 'manual',
+      acceptedStatuses: [200, 301, 302, 303, 307, 308],
+    });
+  }
+  if (Array.isArray(latestManifest?.patches) && latestManifest.patches[0]?.patchUrl?.startsWith('https://')) {
+    checks.push({
+      id: 'release-patch-head',
+      name: 'Latest Delta Patch URL',
+      group: 'Release',
+      url: latestManifest.patches[0].patchUrl,
+      method: 'HEAD',
+      redirect: 'manual',
+      acceptedStatuses: [200, 301, 302, 303, 307, 308],
+    });
+  }
+
   return checks;
 }
 
@@ -166,6 +215,7 @@ async function runCheck(check) {
       method: check.method || 'GET',
       headers: check.headers || {},
       body: check.body,
+      redirect: check.redirect || 'follow',
       signal: controller.signal,
     });
     const latencyMs = Date.now() - t0;
@@ -228,10 +278,11 @@ function computeOverall(services) {
 async function main() {
   const nowIso = new Date().toISOString();
   const remoteConfig = loadRemoteConfig();
+  const latestManifest = loadLatestManifest();
   const prev = loadPreviousStatus();
   const prevById = new Map((prev?.services || []).map((s) => [s.id, s]));
 
-  const checks = buildChecks(remoteConfig);
+  const checks = buildChecks(remoteConfig, latestManifest);
   const results = await Promise.all(
     checks.map(async (check) => {
       const prevSvc = prevById.get(check.id);

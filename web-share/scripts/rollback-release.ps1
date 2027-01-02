@@ -48,10 +48,12 @@ if ($YankCurrent) {
   $NextJson = $PrevObj | ConvertTo-Json -Depth 10
   $ApkUrl = $PrevObj.apkUrl
 } elseif ($VersionName -and $VersionCode -gt 0 -and $ApkUrl) {
+  $safeMin = [Math]::Min([int]($Current.minSupportedVersionCode), $VersionCode)
+  if ($safeMin -lt 0) { $safeMin = 0 }
   $Obj = [ordered]@{
     latestVersionName       = $VersionName
     latestVersionCode       = $VersionCode
-    minSupportedVersionCode = $VersionCode
+    minSupportedVersionCode = $safeMin
     forceUpdate             = $false
     yanked                  = $false
     releaseDate             = (Get-Date -Format "yyyy-MM-dd")
@@ -75,9 +77,22 @@ if (-not $YankCurrent) {
   if (-not $Parsed.apkUrl -or -not $Parsed.apkUrl.StartsWith("https://")) {
     throw "Refusing rollback: apkUrl must be a valid https:// URL."
   }
-  $resp = Invoke-WebRequest -Uri $Parsed.apkUrl -Method Head -MaximumRedirection 0 -ErrorAction SilentlyContinue
-  $status = if ($resp) { [int]$resp.StatusCode } else { 0 }
-  if ($status -notin 200, 301, 302, 307, 308) {
+  $status = 0
+  try {
+    $req = [System.Net.HttpWebRequest]::Create($Parsed.apkUrl)
+    $req.Method = "HEAD"
+    $req.AllowAutoRedirect = $false
+    $req.Timeout = 10000
+    $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+    $status = [int]$resp.StatusCode
+    $resp.Close()
+  } catch [System.Net.WebException] {
+    if ($_.Exception.Response -ne $null) {
+      $status = [int]$_.Exception.Response.StatusCode
+      $_.Exception.Response.Close()
+    }
+  }
+  if ($status -notin 200, 301, 302, 303, 307, 308) {
     throw "Refusing rollback: apkUrl returned HTTP $status (expected 200 or 302)."
   }
   Write-Host "Verified apkUrl HTTP $status : $($Parsed.apkUrl)" -ForegroundColor Green

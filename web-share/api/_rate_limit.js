@@ -68,14 +68,16 @@ async function checkDistributedRateLimit({
 /** Opportunistic best-effort cleanup of expired rate-limit rows (1% sample rate). */
 async function maybePurgeExpiredRateLimits({ supabaseUrl, supabaseKey }) {
   if (!supabaseUrl || !supabaseKey || Math.random() >= 0.01) return;
+  const authHeaders = supabaseKey.startsWith('eyJ')
+    ? { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
+    : { apikey: supabaseKey };
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
     await fetch(`${supabaseUrl}/rest/v1/rpc/purge_expired_rate_limits`, {
       method: 'POST',
       headers: {
-        apikey: supabaseKey,
-        Authorization: `Bearer ${supabaseKey}`,
+        ...authHeaders,
         'Content-Type': 'application/json',
       },
       body: '{}',

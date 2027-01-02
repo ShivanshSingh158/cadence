@@ -220,7 +220,8 @@ export function AdminLoginGate({
             <div className="relative z-10 mt-5 flex items-center justify-center gap-2 border-t border-[rgba(196,181,253,0.08)] pt-4 text-[12px] text-[#9b94ab]">
               <ShieldCheck size={14} className="shrink-0 text-[#c084fc]" aria-hidden="true" />
               <span>
-                Passkey stays in this browser {remember ? '(saved locally)' : '(tab session only)'}.
+                Secured by an HttpOnly, SameSite=Strict session cookie{' '}
+                {remember ? '(30-day session).' : '(12-hour session).'}
               </span>
             </div>
           </div>

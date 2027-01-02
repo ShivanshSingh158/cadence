@@ -30,11 +30,22 @@ async function supaFetch(path, options = {}) {
   }
 }
 
+const MAX_ADMIN_BODY_BYTES = 64 * 1024;
+
 async function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
+  if (req.body && typeof req.body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(req.body), 'utf8') > MAX_ADMIN_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
+    return req.body;
+  }
   const chunks = [];
+  let total = 0;
   for await (const ch of req) {
-    chunks.push(typeof ch === 'string' ? Buffer.from(ch) : ch);
+    const buf = typeof ch === 'string' ? Buffer.from(ch) : ch;
+    total += buf.length;
+    if (total > MAX_ADMIN_BODY_BYTES) throw new Error('PAYLOAD_TOO_LARGE');
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   return raw ? JSON.parse(raw) : {};
@@ -85,7 +96,15 @@ module.exports = async (req, res) => {
         const auditResp = await supaFetch(
           `/rest/v1/admin_audit_logs?order=created_at.desc&limit=${auditLimit}`,
         );
-        const logs = auditResp.ok ? await auditResp.json() : [];
+        const rawLogs = auditResp.ok ? await auditResp.json() : [];
+        const logs = Array.isArray(rawLogs)
+          ? rawLogs.map((row) => ({
+              ...row,
+              fingerprint: row.fingerprint ?? row.target_fingerprint ?? null,
+              details: row.details ?? row.details_json ?? {},
+              ip_hash: row.ip_hash ?? row.actor_ip_hash ?? null,
+            }))
+          : [];
         res.status(200).json({ logs });
         return;
       }
@@ -242,7 +261,10 @@ module.exports = async (req, res) => {
       }
       const q = String(query.q || '').trim().slice(0, 64);
       if (q) {
-        filters.push(`title=ilike.*${encodeURIComponent(q.replace(/[%*]/g, ''))}*`);
+        const safeQ = q.replace(/[^a-zA-Z0-9\s.\-:/_]/g, '').trim();
+        if (safeQ) {
+          filters.push(`title=ilike.*${encodeURIComponent(safeQ)}*`);
+        }
       }
       const buildType = String(query.buildType || '').trim().toLowerCase();
       const sort = query.sort === 'count' ? 'occurrence_count.desc,last_seen_at.desc' : 'last_seen_at.desc';
@@ -514,7 +536,11 @@ module.exports = async (req, res) => {
     }
 
     res.status(405).json({ error: 'Method not allowed' });
-  } catch {
+  } catch (err) {
+    if (err && err.message === 'PAYLOAD_TOO_LARGE') {
+      res.status(413).json({ error: 'Payload too large' });
+      return;
+    }
     res.status(504).json({ error: 'Admin query failed' });
   }
 };

@@ -30,9 +30,12 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
     fetch('/.well-known/assetlinks.json', { headers: { Accept: 'application/json' } })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data: AssetLinkEntry[]) => {
-        if (!active || !Array.isArray(data) || !data[0]?.target) return;
-        if (data[0].target.package_name) setPackageName(data[0].target.package_name);
-        const fp = data[0].target.sha256_cert_fingerprints?.[0];
+        if (!active || !Array.isArray(data)) return;
+        const entry =
+          data.find((item) => item?.target?.package_name === 'com.oshostream.music') ?? data[0];
+        if (!entry?.target) return;
+        if (entry.target.package_name) setPackageName(entry.target.package_name);
+        const fp = entry.target.sha256_cert_fingerprints?.[0];
         if (fp) setFingerprint(fp);
       })
       .catch(() => {
