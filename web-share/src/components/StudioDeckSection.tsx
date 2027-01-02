@@ -54,7 +54,7 @@ const STUDIO_MODES: readonly StudioMode[] = [
     label: 'Video',
     headline: 'Watch podcasts your way.',
     description:
-      'Flip seamlessly between audio and video with exact resume timestamps and mini-window support.',
+      'Switch in one tap. Your timestamp stays locked, with a single audio track and mini-window support.',
     facts: [
       'Edge gestures for brightness & volume',
       'Per-episode playback speed memory',

@@ -129,7 +129,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
               <span className="mx-1.5 opacity-45" aria-hidden="true">·</span>
               {release.sizeMb} MB
               <span className="mx-1.5 hidden opacity-45 sm:inline" aria-hidden="true">·</span>
-              <span className="hidden sm:inline">ANDROID</span>
+              <span className="hidden sm:inline">ARM64 ANDROID</span>
             </span>
             <ArrowRight
               size={13}
@@ -148,7 +148,7 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
           <MaskReveal
             delay={0.08}
             lines={[
-              { text: 'Music first.' },
+              { text: 'Music & podcasts.' },
               { text: 'Zero noise.', accent: true },
             ]}
           />
@@ -156,9 +156,9 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
 
         <motion.p
           {...enterProps(0.2)}
-          className="mt-6 w-full max-w-[44ch] min-w-0 break-words text-[clamp(16px,1.5vw,18px)] leading-[1.58] text-white/[0.74]"
+          className="mt-6 w-full max-w-[46ch] min-w-0 break-words text-[clamp(16px,1.5vw,18px)] leading-[1.58] text-white/[0.74]"
         >
-          Ad-free songs, synced lyrics, video podcasts, and your saved playlists — built for Android.
+          A familiar dark Android player for songs, synced lyrics, and video podcasts — built to keep playing on shaky networks, with no ads and open-source GPLv3 code.
         </motion.p>
 
         <motion.div
@@ -171,17 +171,18 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
               className="sheen-pill tactile-press inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[#1ed760] px-7 text-[15px] font-bold text-[#000000] transition-[transform,filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-[0_14px_34px_rgba(30,215,96,0.3)]"
             >
               <Download size={17} strokeWidth={2.2} className="-translate-y-[1px]" aria-hidden="true" />
-              <span>Download APK</span>
+              <span>Download arm64 APK</span>
             </a>
           </MagneticButton>
 
-          <AppLink
-            href="/#studio-deck"
-            onNavigate={onNavigate}
+          <a
+            href="https://github.com/ShivanshSingh158/cadence"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[rgba(196,181,253,0.2)] bg-[#111018]/90 px-7 text-[15px] font-semibold text-[#ffffff] transition-colors hover:border-[rgba(30,215,96,0.45)] hover:bg-[#171521]"
           >
-            See previews
-          </AppLink>
+            View source on GitHub
+          </a>
         </motion.div>
 
         <motion.div
@@ -190,15 +191,15 @@ export function AmbientHero({ release, onNavigate }: AmbientHeroProps) {
         >
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            Android 8.0+
+            Free · GPLv3
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            No ads, ever
+            No ads
           </span>
           <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5">
             <Check size={14} strokeWidth={2.4} className="text-[#1ed760]" aria-hidden="true" />
-            Offline ready
+            Verified SHA-256
           </span>
         </motion.div>
       </motion.div>

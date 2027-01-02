@@ -159,8 +159,8 @@ export function SiteFooter({ onNavigate }: { onNavigate: (href: string) => void 
         </div>
 
         <div className="font-mono-meta mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(196,181,253,0.08)] pt-6 text-[11.5px] text-[#9b96ad]">
-          <span>&copy; {year} Cadence Music</span>
-          <span>Made for listeners on Android</span>
+          <span>&copy; {year} Cadence Music · GPLv3</span>
+          <span>Built on Echo Music &amp; Metrolist</span>
         </div>
       </div>
 

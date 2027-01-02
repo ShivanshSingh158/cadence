@@ -145,11 +145,48 @@ export interface DiagnosticReportRow {
   created_at: string;
 }
 
+export type BulkClearScope = 'fixed' | 'ignored' | 'filtered' | 'all' | 'selected';
+
+export interface DiagnosticStatusCounts {
+  open: number;
+  investigating: number;
+  fixed: number;
+  ignored: number;
+  all: number;
+}
+
 export interface DiagnosticSummary {
   openCount: number;
   fatal24h: number;
   affectedInstalls7d: number;
   topCategory: string;
+  statusCounts?: DiagnosticStatusCounts;
+}
+
+export interface ActiveUsersDailyPoint {
+  day: string;
+  active: number;
+  crashFree: number;
+}
+
+export interface VersionAdoptionRow {
+  label: string;
+  versionCode?: number;
+  count: number;
+  pct: number;
+}
+
+export interface ActiveUsersStats {
+  dau: number;
+  wau: number;
+  mau: number;
+  totalSeen: number;
+  affectedPhones7d?: number;
+  syncedAccounts: number;
+  crashFree7dInstalls: number;
+  crashFree7dPct: number | null;
+  dailySeries: ActiveUsersDailyPoint[];
+  versionAdoption: VersionAdoptionRow[];
 }
 
 export interface AdminToast {

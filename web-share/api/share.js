@@ -1,9 +1,8 @@
 const zlib = require('zlib');
+const { resolveSafePublicOrigin } = require('./_admin_auth');
 
-const REQUIRE_ENV_KEYS = process.env.REQUIRE_ENV_KEYS === '1';
-const SUPABASE_URL = process.env.SUPABASE_URL || (REQUIRE_ENV_KEYS ? '' : 'https://rjehzqrubwrenyctfjcf.supabase.co');
-const SUPABASE_ANON_KEY =
-  process.env.SUPABASE_ANON_KEY || (REQUIRE_ENV_KEYS ? '' : 'sb_publishable_02elDc5wKOpU54YOf3yDxw_spoZb7Dy');
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 
 function isSafeHttpsUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -124,17 +123,92 @@ function isAllowedPlatformUrl(rawUrl, expectedHost) {
   }
 }
 
-async function fetchStrictAppleMusicLink({ kind, title, creator }, timeoutMs = 2800) {
-  if (!title || !creator || (kind !== 'song' && kind !== 'album')) return null;
+function cleanArtistDisplay(name) {
+  return String(name || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .trim();
+}
+
+function isOpaqueId(str) {
+  const s = String(str || '').trim();
+  if (!s) return true;
+  if (/^[A-Za-z0-9]{22}$/.test(s)) return true; // Spotify ID
+  if (/^(?:PL|OLAK5uy_|RD|UU|FL|MPREb_|UC|ytv:|ytc_ep:|ytch:|SP_)/i.test(s)) return true;
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return true; // YouTube video ID
+  if (!/\s/.test(s) && s.length >= 16 && /[A-Z]/.test(s) && /[a-z0-9]/.test(s)) return true;
+  return false;
+}
+
+function upgradeItunesArtwork(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s || !isSafeHttpsUrl(s)) return '';
+  return s.replace(/\/[0-9]+x[0-9]+bb\.(jpg|jpeg|png|webp)$/i, '/600x600bb.$1');
+}
+
+async function fetchSpotifyOembed(kind, id, timeoutMs = 4200) {
+  const cleanId = String(id || '').replace(/^SP_(?:ALB_|ART_)?/i, '').trim();
+  if (!/^[A-Za-z0-9]{22}$/.test(cleanId)) return null;
+  const spType =
+    kind === 'album' ? 'album' :
+    kind === 'artist' ? 'artist' :
+    (kind === 'playlist' || kind === 'p') ? 'playlist' :
+    kind === 'song' ? 'track' :
+    null;
+  if (!spType) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const target = `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${spType}/${cleanId}`)}`;
+    const resp = await fetch(target, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; CadenceShareBot/1.0)',
+        Accept: 'application/json'
+      },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const thumb = isSafeHttpsUrl(data && data.thumbnail_url) ? data.thumbnail_url.trim() : '';
+    const spTitle = String((data && data.title) || '').trim();
+    return {
+      title: spTitle,
+      thumbnailUrl: thumb,
+      providerName: String((data && data.provider_name) || '').trim()
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchCleanYoutubeThumb(rawVid, timeoutMs = 2500) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(String(rawVid || ''))) return '';
+  const maxRes = `https://i.ytimg.com/vi/${rawVid}/maxresdefault.jpg`;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const resp = await fetch(maxRes, { method: 'HEAD', signal: controller.signal });
+    clearTimeout(timer);
+    if (resp.ok) return maxRes;
+  } catch {
+    // ignore timeout, fall through to mqdefault (16:9 with zero baked-in black bars)
+  }
+  return `https://i.ytimg.com/vi/${rawVid}/mqdefault.jpg`;
+}
+
+async function fetchStrictAppleMusicMatch({ kind, title, creator }, timeoutMs = 2800) {
+  const cleanedCreator = cleanArtistDisplay(creator);
+  if (!title || !cleanedCreator || (kind !== 'song' && kind !== 'album')) return null;
   const wantTitle = normalizeMatchText(title);
-  const wantArtist = primaryArtistToken(creator);
+  const wantArtist = primaryArtistToken(cleanedCreator);
   if (!wantTitle || !wantArtist) return null;
 
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const entity = kind === 'album' ? 'album' : 'song';
-    const term = `${title} ${creator}`.trim();
+    const term = `${title} ${cleanedCreator}`.trim();
     const resp = await fetch(
       `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=5`,
       {
@@ -154,8 +228,14 @@ async function fetchStrictAppleMusicLink({ kind, title, creator }, timeoutMs = 2
         continue;
       }
       const rawUrl = kind === 'album' ? item.collectionViewUrl : item.trackViewUrl;
+      const artworkUrl = upgradeItunesArtwork(item.artworkUrl100);
       if (isAllowedPlatformUrl(rawUrl, 'music.apple.com')) {
-        return rawUrl.trim();
+        return {
+          url: rawUrl.trim(),
+          artworkUrl,
+          artistName: String(item.artistName || '').trim(),
+          collectionName: String(item.collectionName || '').trim()
+        };
       }
     }
     return null;
@@ -199,7 +279,7 @@ async function fetchOptionalResolverLinks(sourceUrl, timeoutMs = 2000) {
   }
 }
 
-async function resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra }) {
+async function resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra, precomputedAppleMatch = null }) {
   if (kind !== 'song' && kind !== 'album') return [];
   const byId = new Map();
 
@@ -229,10 +309,10 @@ async function resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title
     });
   }
 
-  // 3. Strict-matched Apple Music URL (exact normalized title + primary artist only)
-  const appleUrl = await fetchStrictAppleMusicLink({ kind, title, creator });
-  if (appleUrl) {
-    byId.set('apple', { id: 'apple', label: 'Apple Music', url: appleUrl });
+  // 3. Strict-matched Apple Music URL (reuses precomputed match to avoid double iTunes calls)
+  const appleMatch = precomputedAppleMatch || (await fetchStrictAppleMusicMatch({ kind, title, creator }));
+  if (appleMatch && appleMatch.url) {
+    byId.set('apple', { id: 'apple', label: 'Apple Music', url: appleMatch.url });
   }
 
   // 4. Optional server-side managed resolver (only when env vars are set)
@@ -311,9 +391,8 @@ function kindMeta(kind, slug) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'cadenceplay.vercel.app';
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const reqUrl = new URL(req.url, `${proto}://${host}`);
+  const { host, proto } = resolveSafePublicOrigin(req);
+  const reqUrl = new URL(req.url || '/', `${proto}://${host}`);
 
   const kind = (reqUrl.searchParams.get('kind') || '').toLowerCase();
   const rawSlug = decodeURIComponent(
@@ -405,26 +484,64 @@ module.exports = async (req, res) => {
     }
   }
 
-  if ((kind === 'song' || kind === 'e' || kind === 's') && rawSlug) {
-    const rawVid = resolvedSlug.replace(/^ytv:/, '').replace(/^ytc_ep:/, '').split(':')[0];
-    const isYtId = kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:');
-    if (isYtId && rawVid) {
-      if (!imageUrl) {
-        imageUrl = `https://i.ytimg.com/vi/${rawVid}/hqdefault.jpg`;
-      }
-      if (!title || !creator) {
-        const oe = await fetchYoutubeOembed(rawVid);
-        if (oe) {
-          title = title || oe.title || '';
-          creator = creator || oe.author_name || '';
-          imageUrl = imageUrl || oe.thumbnail_url || '';
+  let isSquareArtwork = false;
+  let precomputedAppleMatch = null;
+
+  // Resolve Spotify playlists / albums / artists / tracks directly via public oEmbed (zero auth)
+  if ((kind === 'playlist' || kind === 'p' || kind === 'album' || kind === 'artist' || kind === 'song') && (!title || !imageUrl)) {
+    const spCandidate = String(resolvedSlug || rawSlug || '').replace(/^SP_(?:ALB_|ART_)?/i, '').trim();
+    if (/^[A-Za-z0-9]{22}$/.test(spCandidate)) {
+      const sp = await fetchSpotifyOembed(kind, spCandidate);
+      if (sp) {
+        if (!title && sp.title) title = sp.title;
+        if (!imageUrl && sp.thumbnailUrl) {
+          imageUrl = sp.thumbnailUrl;
+          isSquareArtwork = true;
         }
       }
     }
   }
 
+  let ytFallbackThumb = '';
+  if ((kind === 'song' || kind === 'e' || kind === 's') && rawSlug) {
+    const rawVid = resolvedSlug.replace(/^ytv:/, '').replace(/^ytc_ep:/, '').split(':')[0];
+    const isYtId = (kind === 'song' || resolvedSlug.startsWith('ytv:') || resolvedSlug.startsWith('ytc_ep:')) &&
+      /^[A-Za-z0-9_-]{11}$/.test(rawVid);
+    if (isYtId) {
+      if (!title || !creator) {
+        const oe = await fetchYoutubeOembed(rawVid);
+        if (oe) {
+          title = title || oe.title || '';
+          creator = creator || cleanArtistDisplay(oe.author_name || '');
+        }
+      }
+      // Never use YouTube's 4:3 hqdefault.jpg (it has baked-in black bars top & bottom!)
+      if (!imageUrl) {
+        ytFallbackThumb = await fetchCleanYoutubeThumb(rawVid);
+        imageUrl = ytFallbackThumb;
+      }
+      // For songs, use iTunes artwork ONLY when the match is unambiguous (multi-word exact artist OR exact full artist string),
+      // so we never swap a newer collab track's cover with an older same-title song!
+      if (kind === 'song' && title && creator) {
+        precomputedAppleMatch = await fetchStrictAppleMusicMatch({ kind: 'song', title, creator });
+        const wantNormArtist = normalizeMatchText(creator);
+        const gotNormArtist = precomputedAppleMatch ? normalizeMatchText(precomputedAppleMatch.artistName) : '';
+        const isExactUnambiguousArtist =
+          Boolean(precomputedAppleMatch) &&
+          (gotNormArtist === wantNormArtist ||
+            (wantNormArtist.split(' ').length >= 2 && gotNormArtist.startsWith(wantNormArtist)));
+        if (isExactUnambiguousArtist && precomputedAppleMatch.artworkUrl && (!imageUrl || imageUrl === ytFallbackThumb)) {
+          imageUrl = precomputedAppleMatch.artworkUrl;
+          isSquareArtwork = true;
+        }
+      }
+    }
+  }
+
+  creator = cleanArtistDisplay(creator);
+
   if (!title) {
-    if (resolvedSlug && !resolvedSlug.startsWith('yt')) {
+    if (resolvedSlug && !isOpaqueId(resolvedSlug)) {
       title = resolvedSlug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     } else {
       title = meta.fallbackTitle;
@@ -440,7 +557,9 @@ module.exports = async (req, res) => {
       if (meta.badge === 'AUDIOBOOK') return 'Audiobook';
       return 'Series';
     }
-    if (kind === 'p') return tracks.length > 0 ? `Playlist · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}` : 'Playlist';
+    if (kind === 'p' || kind === 'playlist') {
+      return tracks.length > 0 ? `Playlist · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}` : 'Playlist';
+    }
     if (kind === 'm') return 'Curated Mix';
     if (kind === 'song') return 'Song';
     if (kind === 'album') return 'Album';
@@ -452,7 +571,7 @@ module.exports = async (req, res) => {
     description = `“${String(extra.quote).slice(0, 140)}” — ${creator || title || 'Cadence Music'}`;
   } else if (kind === 'p' && tracks.length > 0) {
     description = `${creator || 'Cadence Music'} · ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
-  } else if (creator) {
+  } else if (creator && creator.toLowerCase() !== `${typeLabel.toLowerCase()} on cadence music`) {
     description = `${creator} · ${typeLabel}`;
   } else {
     description = `${typeLabel} · Cadence Music`;
@@ -479,6 +598,8 @@ module.exports = async (req, res) => {
   const cleanedSearchParams = new URLSearchParams(reqUrl.search);
   cleanedSearchParams.delete('kind');
   cleanedSearchParams.delete('slug');
+  cleanedSearchParams.delete('v');
+  cleanedSearchParams.delete('list');
   // Strip unsafe image URLs so schemes like javascript: never enter intent:// deep links
   if (cleanedSearchParams.has('img') && !isSafeHttpsUrl(cleanedSearchParams.get('img') || '')) {
     cleanedSearchParams.delete('img');
@@ -509,7 +630,7 @@ module.exports = async (req, res) => {
   else if (tParam) ogParams.set('t', tParam);
   const platformLinks = wantsJson
     ? []
-    : await resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra });
+    : await resolveVerifiedPlatformLinks({ kind, rawSlug, resolvedSlug, title, creator, extra, precomputedAppleMatch });
 
   const platformLinksHtml = platformLinks.length > 0
     ? `<div class="platforms">
@@ -522,17 +643,33 @@ module.exports = async (req, res) => {
 
   const ogCardUrl = kind ? `${proto}://${host}/api/og?${ogParams.toString()}` : '';
 
-  // Use crisp direct artwork for Messaging apps (compact Spotify-style side thumbnail card),
-  // reserving the rendered /api/og banner card for quotes or links without artwork.
+  // Use crisp full-bleed square artwork for Messaging apps (exact Spotify parity, zero black bars!).
+  // If a YouTube 16:9 Art Track thumb is used for a song, center-crop it cleanly to 600x600 via /api/og?mode=cover.
   const useRenderedOgBanner = Boolean(ogCardUrl && (extra.quote || !imageUrl));
-  const previewImageUrl = useRenderedOgBanner ? ogCardUrl : imageUrl;
+  const needsSquareCrop =
+    !useRenderedOgBanner &&
+    !isSquareArtwork &&
+    kind === 'song' &&
+    Boolean(imageUrl) &&
+    /^https:\/\/i\.ytimg\.com\//i.test(imageUrl);
+  const previewImageUrl = useRenderedOgBanner
+    ? ogCardUrl
+    : needsSquareCrop
+      ? `${proto}://${host}/api/og?mode=cover&img=${encodeURIComponent(imageUrl)}`
+      : imageUrl;
+  const ogIsSquare = !useRenderedOgBanner && (isSquareArtwork || needsSquareCrop);
   const ogImageTag = previewImageUrl
     ? useRenderedOgBanner
       ? `<meta property="og:image" content="${escapeHtml(previewImageUrl)}" />
        <meta property="og:image:width" content="1200" />
        <meta property="og:image:height" content="630" />
        <meta name="twitter:image" content="${escapeHtml(previewImageUrl)}" />`
-      : `<meta property="og:image" content="${escapeHtml(previewImageUrl)}" />
+      : ogIsSquare
+        ? `<meta property="og:image" content="${escapeHtml(previewImageUrl)}" />
+       <meta property="og:image:width" content="600" />
+       <meta property="og:image:height" content="600" />
+       <meta name="twitter:image" content="${escapeHtml(previewImageUrl)}" />`
+        : `<meta property="og:image" content="${escapeHtml(previewImageUrl)}" />
        <meta name="twitter:image" content="${escapeHtml(previewImageUrl)}" />`
     : '';
   const twitterCardType = useRenderedOgBanner ? 'summary_large_image' : 'summary';
@@ -932,7 +1069,7 @@ module.exports = async (req, res) => {
       <button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl)}">${timeChip ? escapeHtml('Copy at ' + formatMs(tsMs)) : 'Copy link'}</button>
       <a class="btn-sec" href="/download">Download APK</a>
     </div>
-    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + reqUrl.searchParams.get('v') : ''))}">Copy link without timestamp</button></div>` : ''}
+    ${timeChip ? `<div style="margin-top:8px;"><button type="button" class="btn-sec" data-copy-url="${escapeHtml(canonicalUrl.split('?')[0] + (reqUrl.searchParams.get('v') ? '?v=' + encodeURIComponent(reqUrl.searchParams.get('v')) : ''))}">Copy link without timestamp</button></div>` : ''}
 
     ${platformLinksHtml}
 
@@ -945,27 +1082,7 @@ module.exports = async (req, res) => {
     </div>
   </main>
 
-  <script>
-    (function () {
-      var btns = document.querySelectorAll('[data-copy-url]');
-      var status = document.querySelector('[data-status]');
-      if (!btns || !btns.length) return;
-      btns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var url = btn.getAttribute('data-copy-url') || window.location.href;
-          if (!navigator.clipboard) return;
-          navigator.clipboard.writeText(url).then(function () {
-            var prev = btn.textContent;
-            btn.textContent = 'Copied';
-            if (status) status.textContent = 'Share link copied to clipboard.';
-            setTimeout(function () { btn.textContent = prev; }, 1800);
-          }).catch(function () {
-            if (status) status.textContent = 'Could not copy share link.';
-          });
-        });
-      });
-    })();
-  </script>
+  <script src="/share-copy.js" defer></script>
 </body>
 </html>`;
 

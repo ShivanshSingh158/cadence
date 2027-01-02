@@ -52,6 +52,7 @@ create or replace function public.purge_old_diagnostic_reports(retention_days in
 returns integer
 language plpgsql
 security definer
+set search_path = public
 as $$
 declare
   deleted_count integer;
@@ -62,3 +63,6 @@ begin
   return deleted_count;
 end;
 $$;
+
+revoke execute on function public.purge_old_diagnostic_reports(integer) from public, anon, authenticated;
+grant execute on function public.purge_old_diagnostic_reports(integer) to service_role;

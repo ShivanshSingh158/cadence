@@ -30,9 +30,12 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
     fetch('/.well-known/assetlinks.json', { headers: { Accept: 'application/json' } })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data: AssetLinkEntry[]) => {
-        if (!active || !Array.isArray(data) || !data[0]?.target) return;
-        if (data[0].target.package_name) setPackageName(data[0].target.package_name);
-        const fp = data[0].target.sha256_cert_fingerprints?.[0];
+        if (!active || !Array.isArray(data)) return;
+        const entry =
+          data.find((item) => item?.target?.package_name === 'com.oshostream.music') ?? data[0];
+        if (!entry?.target) return;
+        if (entry.target.package_name) setPackageName(entry.target.package_name);
+        const fp = entry.target.sha256_cert_fingerprints?.[0];
         if (fp) setFingerprint(fp);
       })
       .catch(() => {
@@ -116,6 +119,9 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
                   className="min-h-[36px] px-4"
                 />
               </div>
+              <p className="mt-2 max-w-[62ch] text-[13.5px] leading-[1.55] text-[#9b96ad]">
+                A SHA-256 checksum is a fingerprint of the APK file. If even one byte changes during download or tampering, it won&apos;t match. Compare it with <code className="text-[#c4c0d2]">shasum -a 256</code>, <code className="text-[#c4c0d2]">certutil -hashfile</code>, or Obtainium before installing.
+              </p>
               <div className="mt-2.5 overflow-x-auto rounded-[14px] border border-[rgba(196,181,253,0.12)] bg-[#0c0b12] px-3.5 py-2.5">
                 <code className="block break-all text-[12.5px] leading-[1.6] text-[#c4c0d2] sm:break-normal sm:whitespace-nowrap">
                   {release.sha256}
@@ -123,6 +129,13 @@ export function VerifyPage({ release, onNavigate, onAnnounce }: VerifyPageProps)
               </div>
             </div>
           )}
+
+          <div className="mt-8 rounded-[18px] border border-[rgba(196,181,253,0.12)] bg-[#111018] p-5">
+            <h3 className="text-[15px] font-bold text-[#ffffff]">How small delta updates (.cadpat) work</h3>
+            <p className="mt-2 text-[14px] leading-[1.58] text-[#b3b3b3]">
+              Instead of re-downloading the full {release.sizeMb} MB APK every release, Cadence compares your installed APK against a <code className="text-[#c4c0d2]">CADPAT01</code> delta patch (~9 MB), verifies both the base and rebuilt SHA-256 hashes, checks the signing certificate matches your installed app, and falls back to the full APK automatically if anything doesn&apos;t match.
+            </p>
+          </div>
         </section>
       </BlurFade>
 

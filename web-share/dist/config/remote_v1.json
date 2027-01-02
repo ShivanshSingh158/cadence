@@ -21,7 +21,8 @@
     "screenOffVolumeKeysDefault": false,
     "enableLiveRadio": true,
     "enableHearthisMixes": true,
-    "enableSmartShuffle": true
+    "enableSmartShuffle": true,
+    "single_clock_video_v1": false
   },
   "smartShuffle": {
     "halfLifeDays": 14.0,
@@ -75,8 +76,8 @@
   },
   "diagnostics": {
     "enabled": true,
-    "autoUploadEnabled": true,
-    "heartbeatEnabled": true,
+    "autoUploadEnabled": false,
+    "heartbeatEnabled": false,
     "maxReportsPerDay": 10,
     "fatalMaxReportsPerDay": 5,
     "nonFatalMaxReportsPerDay": 10,

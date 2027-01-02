@@ -136,7 +136,7 @@ export function AudioVideoFlipCard({
           Watch where you listen with just one tap
         </h3>
         <p className="max-w-[44ch] text-[16px] leading-[1.6] text-[#c4c0d2]">
-          Move smoothly between background audio and fullscreen video without ever losing your place.
+          Switch between pocket audio and fullscreen video in one tap. Same timestamp, no second audio track.
         </p>
       </div>
     </div>

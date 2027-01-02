@@ -1,102 +1,131 @@
-import { AlertOctagon, Flame, Smartphone, Sparkles } from 'lucide-react';
-import { BlurFade } from '../../components/ui/BlurFade';
-import { SpotlightCard } from '../../components/ui/SpotlightCard';
-import { NumberTicker } from '../../components/ui/NumberTicker';
-import { categoryLabel, type DiagnosticSummary } from './adminTypes';
+import { AlertOctagon, ShieldCheck, Smartphone, Sparkles, TrendingUp, Users } from 'lucide-react';
+import { categoryLabel, type ActiveUsersStats, type DiagnosticSummary } from './adminTypes';
 
 interface AdminKpiStripProps {
   summary: DiagnosticSummary;
+  activeUsers: ActiveUsersStats | null;
+  activeUsersLoading: boolean;
   loading: boolean;
+  onOpenUsers?: () => void;
 }
 
-export function AdminKpiStrip({ summary, loading }: AdminKpiStripProps) {
-  const cards = [
-    {
-      label: 'Needs attention',
-      value: summary.openCount,
-      sub: summary.openCount === 0 ? 'All caught up' : 'Open or in progress',
-      icon: Sparkles,
-      accent: '#c084fc',
-      spot: 'rgba(168,85,247,0.2)',
-    },
-    {
-      label: 'Crashes today',
-      value: summary.fatal24h,
-      sub: summary.fatal24h === 0 ? 'No crashes in 24h' : 'Needs a quick look',
-      icon: AlertOctagon,
-      accent: summary.fatal24h > 0 ? '#ff5c6c' : '#1ed760',
-      spot: summary.fatal24h > 0 ? 'rgba(255,92,108,0.22)' : 'rgba(30,215,96,0.16)',
-      pulse: summary.fatal24h > 0,
-    },
-    {
-      label: 'Phones affected',
-      value: summary.affectedInstalls7d,
-      sub: 'Last 7 days',
-      icon: Smartphone,
-      accent: '#a855f7',
-      spot: 'rgba(192,132,252,0.18)',
-    },
-    {
-      label: 'Most common problem',
-      textValue: categoryLabel(summary.topCategory),
-      sub: summary.topCategory === 'NONE' ? 'Nothing reported yet' : 'Across all reports',
-      icon: Flame,
-      accent: '#1ed760',
-      spot: 'rgba(30,215,96,0.18)',
-    },
-  ];
+export function AdminKpiStrip({
+  summary,
+  activeUsers,
+  activeUsersLoading,
+  loading,
+  onOpenUsers,
+}: AdminKpiStripProps) {
+  const uniqueAffected7d =
+    typeof activeUsers?.affectedPhones7d === 'number'
+      ? activeUsers.affectedPhones7d
+      : summary.affectedInstalls7d;
+
+  const userLoading = activeUsersLoading && !activeUsers;
 
   return (
     <section
-      aria-label="Summary metrics"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      aria-label="Live metrics"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(196,181,253,0.12)] bg-[#111018] px-3 py-2 sm:px-4"
     >
-      {cards.map((card, i) => {
-        const Icon = card.icon;
-        return (
-          <BlurFade key={card.label} delay={i * 0.05} yOffset={14}>
-            <SpotlightCard
-              spotlightColor={card.spot}
-              className="h-full rounded-2xl border border-[rgba(196,181,253,0.12)] bg-[#111018] p-4 transition-colors hover:border-[rgba(196,181,253,0.24)] sm:p-5"
-            >
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <span className="text-[13px] font-medium text-[#b3b3b3]">{card.label}</span>
-                <span
-                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.05]"
-                  style={{ color: card.accent }}
-                >
-                  <Icon
-                    size={16}
-                    strokeWidth={2.1}
-                    className={card.pulse ? 'live-pulse' : ''}
-                    aria-hidden="true"
-                  />
-                </span>
-              </div>
+      {/* Left: Live Active Users (compact inline pills) */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <button
+          type="button"
+          onClick={onOpenUsers}
+          title="View 14-day active user trend & version adoption"
+          className="group inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1ed760] hover:underline"
+        >
+          <Users size={14} strokeWidth={2.2} aria-hidden="true" />
+          <span>Users</span>
+          <TrendingUp size={12} className="opacity-70 group-hover:opacity-100" aria-hidden="true" />
+        </button>
 
-              {loading ? (
-                <div className="admin-shimmer relative z-10 mt-3 h-9 w-24 rounded-lg" />
-              ) : 'textValue' in card ? (
-                <div
-                  className="relative z-10 mt-2.5 truncate text-[22px] font-extrabold tracking-[-0.025em] text-white"
-                  title={card.textValue}
-                >
-                  {card.textValue}
-                </div>
-              ) : (
-                <div
-                  className="relative z-10 mt-1.5 text-[34px] font-extrabold leading-[1.1] tracking-[-0.03em]"
-                  style={{ color: card.pulse ? '#ff5c6c' : '#ffffff' }}
-                >
-                  <NumberTicker value={card.value ?? 0} durationMs={700} />
-                </div>
-              )}
+        <MetricPill label="Today" value={activeUsers?.dau} loading={userLoading} accent="#1ed760" />
+        <MetricPill label="7d" value={activeUsers?.wau} loading={userLoading} accent="#c084fc" />
+        <MetricPill label="30d" value={activeUsers?.mau} loading={userLoading} accent="#a855f7" />
+        <MetricPill label="All" value={activeUsers?.totalSeen} loading={userLoading} accent="#ffffff" />
+        <MetricPill label="Cloud" value={activeUsers?.syncedAccounts} loading={userLoading} accent="#c084fc" />
 
-              <p className="relative z-10 mt-1.5 text-[12px] text-[#9b94ab]">{card.sub}</p>
-            </SpotlightCard>
-          </BlurFade>
-        );
-      })}
+        {activeUsers?.crashFree7dPct != null && (
+          <span className="font-mono-code inline-flex items-center gap-1 rounded-full bg-[rgba(30,215,96,0.12)] px-2 py-0.5 text-[11.5px] font-semibold text-[#1ed760]">
+            <ShieldCheck size={12} aria-hidden="true" />
+            {activeUsers.crashFree7dPct}% crash-free
+          </span>
+        )}
+      </div>
+
+      {/* Divider on wide screens */}
+      <div className="hidden h-4 w-px bg-[rgba(196,181,253,0.14)] xl:block" aria-hidden="true" />
+
+      {/* Right: Issues Summary */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <span className="inline-flex items-center gap-1.5 text-[12px] text-[#b3b3b3]">
+          <Sparkles size={13} className="text-[#c084fc]" aria-hidden="true" />
+          <span>Open</span>
+          <strong className="font-mono-code text-[13px] font-bold text-white">
+            {loading ? '–' : summary.openCount}
+          </strong>
+        </span>
+
+        <span className="inline-flex items-center gap-1.5 text-[12px] text-[#b3b3b3]">
+          <AlertOctagon
+            size={13}
+            className={summary.fatal24h > 0 ? 'live-pulse text-[#ff5c6c]' : 'text-[#1ed760]'}
+            aria-hidden="true"
+          />
+          <span>Crashes 24h</span>
+          <strong
+            className={`font-mono-code text-[13px] font-bold ${
+              summary.fatal24h > 0 ? 'text-[#ff5c6c]' : 'text-[#1ed760]'
+            }`}
+          >
+            {loading ? '–' : summary.fatal24h}
+          </strong>
+        </span>
+
+        <span
+          className="inline-flex items-center gap-1.5 text-[12px] text-[#b3b3b3]"
+          title="Deduplicated unique phones that sent at least one error report in the last 7 days"
+        >
+          <Smartphone size={13} className="text-[#a855f7]" aria-hidden="true" />
+          <span>Hit 7d</span>
+          <strong className="font-mono-code text-[13px] font-bold text-white">
+            {loading && userLoading ? '–' : uniqueAffected7d}
+          </strong>
+        </span>
+
+        <span className="hidden text-[12px] text-[#9b94ab] sm:inline">
+          Top:{' '}
+          <strong className="font-semibold text-[#e5e2ee]">
+            {loading ? '–' : categoryLabel(summary.topCategory)}
+          </strong>
+        </span>
+      </div>
     </section>
+  );
+}
+
+function MetricPill({
+  label,
+  value,
+  loading,
+  accent,
+}: {
+  label: string;
+  value?: number;
+  loading: boolean;
+  accent: string;
+}) {
+  return (
+    <span className="inline-flex items-baseline gap-1.5 text-[12px] text-[#9b94ab]">
+      <span>{label}</span>
+      <strong
+        className="font-mono-code text-[13.5px] font-bold"
+        style={{ color: accent }}
+      >
+        {loading ? '–' : value ?? 0}
+      </strong>
+    </span>
   );
 }

@@ -312,4 +312,125 @@ await adminAuthHandler(
 assert.equal(sessionCheck.statusCode, 200);
 assert.equal(sessionCheck.body.authenticated, true, 'GET /api/admin-auth must recognize valid signed cookie');
 
+// 12f. Bulk endpoints enforce auth, CSRF, and typed DELETE confirmation for scope=all
+const bulkNoAuth = createMockRes();
+await adminHandler(
+  {
+    method: 'POST',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app' },
+    body: { action: 'bulk_status', fingerprints: ['abc'], status: 'fixed' },
+  },
+  bulkNoAuth,
+);
+assert.equal(bulkNoAuth.statusCode, 401, 'POST /api/admin-reports must reject unauthenticated bulk calls with 401');
+
+const bulkCookieCsrf = createMockRes();
+await adminHandler(
+  {
+    method: 'POST',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://evil.example', cookie: cookiePair },
+    body: { action: 'bulk_status', fingerprints: ['abc'], status: 'fixed' },
+  },
+  bulkCookieCsrf,
+);
+assert.equal(bulkCookieCsrf.statusCode, 403, 'POST /api/admin-reports must block cross-origin cookie calls');
+
+// Temporarily stub DB env vars so DELETE scope=all reaches the typed confirm guard (never hits network)
+const prevSupaUrl = process.env.SUPABASE_URL;
+const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+process.env.SUPABASE_URL = 'https://stub.supabase.invalid';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'stub-key';
+delete require.cache[require.resolve(path.join(root, 'api/admin-reports.js'))];
+const adminHandlerWithDb = require(path.join(root, 'api/admin-reports.js'));
+const clearAllNoConfirm = createMockRes();
+await adminHandlerWithDb(
+  {
+    method: 'DELETE',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://cadenceplay.vercel.app', cookie: cookiePair },
+    body: { scope: 'all' },
+  },
+  clearAllNoConfirm,
+);
+if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = prevSupaUrl;
+if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+assert.equal(clearAllNoConfirm.statusCode, 400, 'DELETE scope=all without confirm=DELETE must fail with 400');
+
+// 13. Squad #12 hardening regression tests
+// 13a. version.js & config.js enforce 60s edge cache and reject POST with 405
+assert.ok(
+  String(verRes.headers['Cache-Control']).includes('s-maxage=60'),
+  'api/version.js must use 60s edge cache',
+);
+assert.ok(
+  String(cfgRes.headers['Cache-Control']).includes('s-maxage=60'),
+  'api/config.js must use 60s edge cache',
+);
+const verPostRes = createMockRes();
+versionHandler({ method: 'POST' }, verPostRes);
+assert.equal(verPostRes.statusCode, 405, 'api/version.js must reject POST with 405');
+const cfgPostRes = createMockRes();
+configHandler({ method: 'POST' }, cfgPostRes);
+assert.equal(cfgPostRes.statusCode, 405, 'api/config.js must reject POST with 405');
+
+// 13b. resolveSafePublicOrigin ignores spoofed X-Forwarded-Host headers
+const adminAuthHelper = require(path.join(root, 'api/_admin_auth.js'));
+const spoofOrigin = adminAuthHelper.resolveSafePublicOrigin({
+  headers: { 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' },
+});
+assert.equal(spoofOrigin.origin, 'https://cadenceplay.vercel.app', 'must reject spoofed x-forwarded-host');
+assert.equal(
+  adminAuthHelper.getAllowedOrigins({ headers: { host: 'evil.example' } }).has('https://evil.example'),
+  false,
+  'CSRF allowlist must never include arbitrary host header',
+);
+
+// 13c. api/og.js blocks untrusted image host SSRF/open-redirect
+const ogHandler = require(path.join(root, 'api/og.js'));
+const ogBadCover = createMockRes();
+await ogHandler(
+  {
+    url: '/api/og?mode=cover&img=https://evil.example/ssrf.png',
+    headers: { host: 'cadenceplay.vercel.app', 'x-forwarded-proto': 'https' },
+  },
+  ogBadCover,
+);
+assert.equal(ogBadCover.statusCode, 400, 'api/og.js mode=cover must reject untrusted host');
+
+// 13d. api/admin-reports.js enforces 64 KB body cap
+const adminBigBody = createMockRes();
+await adminHandlerWithDb(
+  {
+    method: 'PATCH',
+    url: '/api/admin-reports',
+    headers: { host: 'cadenceplay.vercel.app', origin: 'https://cadenceplay.vercel.app', cookie: cookiePair },
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.alloc(70 * 1024, 'a');
+    },
+  },
+  adminBigBody,
+);
+assert.equal(adminBigBody.statusCode, 413, 'api/admin-reports.js must reject >64KB body with 413');
+
+// 13e. discovery/latest_v2.json matches latest_v2.json.gz SHA-256
+const zlib = require('node:zlib');
+const cryptoMod = require('node:crypto');
+const rawDisc = fs.readFileSync(path.join(root, 'discovery/latest_v2.json'));
+const gzDisc = zlib.gunzipSync(fs.readFileSync(path.join(root, 'discovery/latest_v2.json.gz')));
+assert.equal(
+  cryptoMod.createHash('sha256').update(rawDisc).digest('hex'),
+  cryptoMod.createHash('sha256').update(gzDisc).digest('hex'),
+  'discovery/latest_v2.json and .gz must match byte-for-byte',
+);
+
+// 13f. diagnostics_schema.sql locks down SECURITY DEFINER purge RPC
+const diagSql = fs.readFileSync(path.join(root, 'sql/diagnostics_schema.sql'), 'utf8');
+assert.ok(diagSql.includes('set search_path = public'), 'purge_old_diagnostic_reports must pin search_path');
+assert.ok(
+  diagSql.includes('revoke execute on function public.purge_old_diagnostic_reports'),
+  'purge_old_diagnostic_reports must revoke execute from public/anon/authenticated',
+);
+
 console.log('ALL_SMOKE_TESTS_PASSED');

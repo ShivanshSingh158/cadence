@@ -117,6 +117,9 @@ $$;
 revoke execute on function public.upsert_diagnostic_report(
   text, text, text, text, text, text, text, text, integer, text, text, text, text, integer, text, boolean, text, jsonb
 ) from public, anon, authenticated;
+grant execute on function public.upsert_diagnostic_report(
+  text, text, text, text, text, text, text, text, integer, text, text, text, text, integer, text, boolean, text, jsonb
+) to service_role;
 
 -- Retention cleanup for daily heartbeat table (keep 45 days)
 create or replace function public.purge_old_diagnostic_daily(retention_days integer default 45)
@@ -136,3 +139,4 @@ end;
 $$;
 
 revoke execute on function public.purge_old_diagnostic_daily(integer) from public, anon, authenticated;
+grant execute on function public.purge_old_diagnostic_daily(integer) to service_role;

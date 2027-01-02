@@ -1,4 +1,4 @@
-import{j as $c}from"./index-BtcBfJEi.js";import{a as mi}from"./motion-vendor-BeRKeUZt.js";import"./react-vendor-D1vxIAn-.js";/**
+import{j as $c}from"./index-CEzPeblu.js";import{a as mi}from"./motion-vendor-r8DhkTGr.js";import"./react-vendor-CIlITi3O.js";/**
  * @license
  * Copyright 2010-2026 Three.js Authors
  * SPDX-License-Identifier: MIT

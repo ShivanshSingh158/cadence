@@ -33,15 +33,17 @@ async function checkDistributedRateLimit({
   const safeWindowSec = Math.max(1, Number(windowSec) || 60);
   const safeMaxHits = Math.max(1, Number(maxHits) || 10);
 
-  if (supabaseUrl && supabaseKey && supabaseKey.startsWith('eyJ')) {
+  if (supabaseUrl && supabaseKey) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const authHeaders = supabaseKey.startsWith('eyJ')
+      ? { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
+      : { apikey: supabaseKey };
     try {
       const resp = await fetch(`${supabaseUrl}/rest/v1/rpc/check_and_increment_rate_limit`, {
         method: 'POST',
         headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
+          ...authHeaders,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -68,14 +70,16 @@ async function checkDistributedRateLimit({
 /** Opportunistic best-effort cleanup of expired rate-limit rows (1% sample rate). */
 async function maybePurgeExpiredRateLimits({ supabaseUrl, supabaseKey }) {
   if (!supabaseUrl || !supabaseKey || Math.random() >= 0.01) return;
+  const authHeaders = supabaseKey.startsWith('eyJ')
+    ? { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
+    : { apikey: supabaseKey };
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
     await fetch(`${supabaseUrl}/rest/v1/rpc/purge_expired_rate_limits`, {
       method: 'POST',
       headers: {
-        apikey: supabaseKey,
-        Authorization: `Bearer ${supabaseKey}`,
+        ...authHeaders,
         'Content-Type': 'application/json',
       },
       body: '{}',

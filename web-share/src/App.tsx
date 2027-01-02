@@ -9,6 +9,7 @@ import { PreviewFilmstrip } from './components/PreviewFilmstrip';
 import { StudioDeckSection } from './components/StudioDeckSection';
 import { StickyDeck } from './components/StickyDeck';
 import { CapabilitiesAndOrb } from './components/CapabilitiesAndOrb';
+import { UnderTheHoodSection } from './components/UnderTheHoodSection';
 import { ReleaseCenterpiece } from './components/ReleaseCenterpiece';
 import { FaqSection, SiteFooter } from './components/FaqAndFooter';
 import { DownloadPage } from './pages/DownloadPage';
@@ -52,7 +53,8 @@ function AppContent() {
   }
 
   return (
-    <MotionPlaybackProvider onAnnounce={announce}>
+    <SmoothScrollProvider>
+      <MotionPlaybackProvider onAnnounce={announce}>
       <a href="#main-heading" className="skip-link">
         Skip to main content
       </a>
@@ -88,6 +90,7 @@ function AppContent() {
               <StudioDeckSection release={release} onNavigate={navigate} />
               <StickyDeck onAnnounce={announce} />
               <CapabilitiesAndOrb />
+              <UnderTheHoodSection />
               <ReleaseCenterpiece
                 release={release}
                 status={status}
@@ -145,15 +148,14 @@ function AppContent() {
 
       <SiteFooter onNavigate={navigate} />
     </MotionPlaybackProvider>
+    </SmoothScrollProvider>
   );
 }
 
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <SmoothScrollProvider>
-        <AppContent />
-      </SmoothScrollProvider>
+      <AppContent />
     </MotionConfig>
   );
 }

@@ -9,24 +9,39 @@ function getAllowedOrigins(req) {
   const allowed = new Set([
     'https://cadenceplay.vercel.app',
     'https://cadence-share.vercel.app',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:4173',
   ]);
+  if (process.env.VERCEL_ENV !== 'production') {
+    allowed.add('http://localhost:5173');
+    allowed.add('http://127.0.0.1:5173');
+    allowed.add('http://localhost:4173');
+  }
   if (process.env.VERCEL_URL) {
     allowed.add(`https://${process.env.VERCEL_URL}`);
   }
   if (process.env.VERCEL_BRANCH_URL) {
     allowed.add(`https://${process.env.VERCEL_BRANCH_URL}`);
   }
-  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').trim();
-  if (host && /^[a-z0-9.:-]+$/i.test(host)) {
-    const proto = String(req?.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
-    if (proto === 'https' || proto === 'http') {
-      allowed.add(`${proto}://${host}`);
+  return allowed;
+}
+
+/** Resolves a safe public origin (protocol + host) without trusting arbitrary X-Forwarded-Host headers. */
+function resolveSafePublicOrigin(req) {
+  const allowed = getAllowedOrigins(req);
+  const rawHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const rawProto = String(req?.headers?.['x-forwarded-proto'] || 'https')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (rawHost && (rawProto === 'https' || rawProto === 'http')) {
+    const candidate = `${rawProto}://${rawHost}`;
+    if (allowed.has(candidate)) {
+      return { proto: rawProto, host: rawHost, origin: candidate };
     }
   }
-  return allowed;
+  return { proto: 'https', host: 'cadenceplay.vercel.app', origin: 'https://cadenceplay.vercel.app' };
 }
 
 function isLocalhostRequest(req) {
@@ -232,6 +247,7 @@ async function writeAdminAuditLog({
 module.exports = {
   SESSION_COOKIE_NAME,
   getAllowedOrigins,
+  resolveSafePublicOrigin,
   getClientIpHash,
   createSignedSessionCookieValue,
   verifySignedSessionCookie,

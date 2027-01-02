@@ -15,7 +15,12 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
       'admin.logout',
       'issue.status_update',
       'issue.note_update',
-      'issue.delete'
+      'issue.delete',
+      'issue.bulk_status',
+      'issue.bulk_delete',
+      'issue.clear_fixed',
+      'issue.clear_ignored',
+      'issue.clear_all'
     )
   ),
   target_fingerprint text,

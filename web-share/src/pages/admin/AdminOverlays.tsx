@@ -1,10 +1,15 @@
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, Info, Trash2, X } from 'lucide-react';
 import type { AdminToast } from './adminTypes';
 
 interface DeleteConfirmModalProps {
   open: boolean;
+  heading?: string;
   title: string;
+  description?: string;
+  confirmLabel?: string;
+  requireTypedConfirm?: string;
   deleting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -12,12 +17,24 @@ interface DeleteConfirmModalProps {
 
 export function DeleteConfirmModal({
   open,
+  heading = 'Delete this bug report?',
   title,
+  description,
+  confirmLabel = 'Yes, delete',
+  requireTypedConfirm,
   deleting,
   onCancel,
   onConfirm,
 }: DeleteConfirmModalProps) {
   const prefersReduced = useReducedMotion();
+  const [typed, setTyped] = useState('');
+
+  useEffect(() => {
+    if (open) setTyped('');
+  }, [open]);
+
+  const confirmBlocked =
+    Boolean(requireTypedConfirm) && typed.trim() !== requireTypedConfirm;
 
   return (
     <AnimatePresence>
@@ -45,7 +62,7 @@ export function DeleteConfirmModal({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 360, damping: 28 }
             }
-            className="relative z-10 w-full max-w-[420px] rounded-2xl border border-[rgba(255,92,108,0.3)] bg-[#111018] p-6 shadow-[0_28px_72px_rgba(0,0,0,0.68)]"
+            className="relative z-10 w-full max-w-[440px] rounded-2xl border border-[rgba(255,92,108,0.3)] bg-[#111018] p-6 shadow-[0_28px_72px_rgba(0,0,0,0.68)]"
           >
             <div className="flex items-start gap-3.5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[rgba(255,92,108,0.14)] text-[#ff5c6c]">
@@ -56,13 +73,41 @@ export function DeleteConfirmModal({
                   id="delete-modal-title"
                   className="text-[18px] font-bold tracking-[-0.02em] text-[#ffffff]"
                 >
-                  Delete this bug report?
+                  {heading}
                 </h3>
                 <p className="mt-1.5 text-[14px] leading-[1.5] text-[#b3b3b3]">
-                  This permanently removes <span className="font-semibold text-[#ffffff]">{title}</span> and all saved phone samples from your database.
+                  {description ? (
+                    description
+                  ) : (
+                    <>
+                      This permanently removes{' '}
+                      <span className="font-semibold text-[#ffffff]">{title}</span> and all saved
+                      phone samples from your database.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
+
+            {requireTypedConfirm && (
+              <div className="mt-4">
+                <label
+                  htmlFor="typed-delete-confirm"
+                  className="block text-[12.5px] font-semibold text-[#e5e2ee]"
+                >
+                  Type <code className="font-mono-code text-[#ff9aa4]">{requireTypedConfirm}</code> to confirm
+                </label>
+                <input
+                  id="typed-delete-confirm"
+                  type="text"
+                  autoFocus
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  placeholder={requireTypedConfirm}
+                  className="font-mono-code mt-2 min-h-[40px] w-full rounded-xl border border-[rgba(255,92,108,0.32)] bg-[#09080e] px-3 text-[13.5px] text-white placeholder-[#6b657a] focus:border-[#ff5c6c]"
+                />
+              </div>
+            )}
 
             <div className="mt-6 flex items-center justify-end gap-2.5">
               <button
@@ -71,16 +116,16 @@ export function DeleteConfirmModal({
                 onClick={onCancel}
                 className="min-h-[40px] rounded-full border border-[rgba(196,181,253,0.16)] bg-[#171521] px-4 text-[13.5px] font-semibold text-[#e5e2ee] transition-colors hover:bg-[#221f30] disabled:opacity-50"
               >
-                Keep it
+                Cancel
               </button>
               <button
                 type="button"
-                disabled={deleting}
+                disabled={deleting || confirmBlocked}
                 onClick={onConfirm}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#ff5c6c] px-4 text-[13.5px] font-bold text-[#140407] transition-transform hover:brightness-110 active:scale-[0.97] disabled:opacity-60"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#ff5c6c] px-4 text-[13.5px] font-bold text-[#140407] transition-transform hover:brightness-110 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
-                <span>{deleting ? 'Deleting…' : 'Yes, delete'}</span>
+                <span>{deleting ? 'Clearing…' : confirmLabel}</span>
               </button>
             </div>
           </motion.div>
